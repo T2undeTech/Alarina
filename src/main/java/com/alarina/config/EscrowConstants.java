@@ -1,0 +1,156 @@
+package com.alarina.config;
+
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+
+/**
+ * Central constants class for all Alarina business rule values.
+ * Values are loaded from application.properties via @Value.
+ *
+ * All public fields are static so they can be referenced without injection:
+ *     EscrowConstants.INSPECTION_WINDOW_HOURS
+ *
+ * Spring loads instance values via @Value, then @PostConstruct copies them
+ * into the static fields. A separate validation step refuses to start the
+ * app if any configured value is invalid (negative, zero, or min > max).
+ */
+
+@Component
+public class EscrowConstants {
+
+    // ── PRIVATE INSTANCE FIELDS (Spring injects values here) ────────────
+
+    @Value("${alarina.escrow.inspection-window-hours:48}")
+    private long inspectionWindowHoursValue;
+
+    @Value("${alarina.escrow.fee-rate:0.02}")
+    private BigDecimal escrowFeeRateValue;
+
+    @Value("${alarina.fees.soft-block-threshold:5}")
+    private int softBlockThresholdValue;
+
+    @Value("${alarina.returns.max-negotiation-rounds:3}")
+    private int maxNegotiationRoundsValue;
+
+    @Value("${alarina.returns.seller-deadline-hours:48}")
+    private long sellerDeadlineHoursValue;
+
+    @Value("${alarina.transaction.min-amount:5000}")
+    private BigDecimal minTransactionAmountValue;
+
+    @Value("${alarina.transaction.max-amount:50000000}")
+    private BigDecimal maxTransactionAmountValue;
+
+    // ── PUBLIC STATIC CONSTANTS (referenced throughout the application) ──
+
+    /** Hours the buyer has to confirm receipt or raise a dispute. */
+    public static long INSPECTION_WINDOW_HOURS = 48L;
+
+    /** Total platform fee rate (split 50/50 — buyer pays half, seller pays half). */
+    public static BigDecimal ESCROW_FEE_RATE = new BigDecimal("0.02");
+
+    /** Minimum transaction amount in Nigerian Naira. */
+    public static BigDecimal MIN_TRANSACTION_AMOUNT = new BigDecimal("5000.00");
+
+    /** Maximum transaction amount in Nigerian Naira. */
+    public static BigDecimal MAX_TRANSACTION_AMOUNT = new BigDecimal("50000000.00");
+
+    /** Number of unpaid fees that triggers the soft new-transaction block. */
+    public static int SOFT_BLOCK_THRESHOLD = 5;
+
+    /** Maximum cost-negotiation rounds before auto-escalation to admin. */
+    public static int MAX_NEGOTIATION_ROUNDS = 3;
+
+    /** Hours before seller non-response triggers deadlock escalation. */
+    public static long SELLER_DEADLINE_HOURS = 48L;
+
+    /** Scheduled monitor execution interval in milliseconds (30 minutes). */
+    public static final long MONITOR_INTERVAL_MS = 1_800_000L;
+
+    /** Tolerance for Paystack amount mismatch, in Nigerian Naira. */
+    public static final BigDecimal AMOUNT_MISMATCH_TOLERANCE = new BigDecimal("1.00");
+
+    // ── HARD CEILINGS USED BY THE STARTUP SANITY CHECK ──────────────────
+
+    /** Absolute floor — no legitimate use case below this. */
+    private static final BigDecimal ABSOLUTE_MIN_AMOUNT = new BigDecimal("100.00");
+
+    /** Absolute ceiling — anything above must go through a code change + review. */
+    private static final BigDecimal ABSOLUTE_MAX_AMOUNT = new BigDecimal("100000000.00");
+
+    /** Fee rate must never exceed 10% — that would be predatory. */
+    private static final BigDecimal MAX_REASONABLE_FEE_RATE = new BigDecimal("0.10");
+
+    // ── COPY INJECTED VALUES INTO STATIC FIELDS AFTER SPRING INJECTION ──
+
+    /**
+     * Runs once after all @Value fields are injected. Validates the
+     * configured values and copies them into the static fields. If any
+     * value is invalid, throws — preventing the app from starting with
+     * dangerous business rules.
+     */
+    @PostConstruct
+    private void init() {
+        validate();
+
+        INSPECTION_WINDOW_HOURS = inspectionWindowHoursValue;
+        ESCROW_FEE_RATE         = escrowFeeRateValue;
+        SOFT_BLOCK_THRESHOLD    = softBlockThresholdValue;
+        MAX_NEGOTIATION_ROUNDS  = maxNegotiationRoundsValue;
+        SELLER_DEADLINE_HOURS   = sellerDeadlineHoursValue;
+        MIN_TRANSACTION_AMOUNT  = minTransactionAmountValue;
+        MAX_TRANSACTION_AMOUNT  = maxTransactionAmountValue;
+    }
+
+    /**
+     * Refuses to start the app if any configured value is invalid.
+     * This is a far stronger protection than 'final' — it catches typos,
+     * accidental edits, and malicious config tampering at startup.
+     */
+    private void validate() {
+        if (inspectionWindowHoursValue <= 0 || inspectionWindowHoursValue > 720) {
+            throw new IllegalStateException(
+                    "alarina.escrow.inspection-window-hours must be between 1 and 720 (got "
+                            + inspectionWindowHoursValue + ")");
+        }
+        if (escrowFeeRateValue.signum() <= 0 || escrowFeeRateValue.compareTo(MAX_REASONABLE_FEE_RATE) > 0) {
+            throw new IllegalStateException(
+                    "alarina.escrow.fee-rate must be greater than 0 and at most 0.10 (got "
+                            + escrowFeeRateValue + ")");
+        }
+        if (softBlockThresholdValue <= 0) {
+            throw new IllegalStateException(
+                    "alarina.fees.soft-block-threshold must be positive (got "
+                            + softBlockThresholdValue + ")");
+        }
+        if (maxNegotiationRoundsValue <= 0) {
+            throw new IllegalStateException(
+                    "alarina.returns.max-negotiation-rounds must be positive (got "
+                            + maxNegotiationRoundsValue + ")");
+        }
+        if (sellerDeadlineHoursValue <= 0 || sellerDeadlineHoursValue > 720) {
+            throw new IllegalStateException(
+                    "alarina.returns.seller-deadline-hours must be between 1 and 720 (got "
+                            + sellerDeadlineHoursValue + ")");
+        }
+        if (minTransactionAmountValue.compareTo(ABSOLUTE_MIN_AMOUNT) < 0) {
+            throw new IllegalStateException(
+                    "alarina.transaction.min-amount must be at least " + ABSOLUTE_MIN_AMOUNT
+                            + " NGN (got " + minTransactionAmountValue + ")");
+        }
+        if (maxTransactionAmountValue.compareTo(ABSOLUTE_MAX_AMOUNT) > 0) {
+            throw new IllegalStateException(
+                    "alarina.transaction.max-amount must not exceed " + ABSOLUTE_MAX_AMOUNT
+                            + " NGN (got " + maxTransactionAmountValue + ")");
+        }
+        if (minTransactionAmountValue.compareTo(maxTransactionAmountValue) >= 0) {
+            throw new IllegalStateException(
+                    "alarina.transaction.min-amount (" + minTransactionAmountValue
+                            + ") must be strictly less than max-amount ("
+                            + maxTransactionAmountValue + ")");
+        }
+    }
+}
