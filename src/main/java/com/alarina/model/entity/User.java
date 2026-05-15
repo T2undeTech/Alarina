@@ -1,0 +1,173 @@
+package com.alarina.model.entity;
+
+import com.alarina.model.enums.KycStatus;
+import com.alarina.model.enums.UserRole;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+
+/**
+ * A user account in Alarina — a buyer, seller, or admin.
+ *
+ * <p>KYC fields are stored inline on this table (decision: a user has
+ * exactly one KYC state, 1:1, with no independent history requirement).
+ *
+ * <p>Sensitive identity fields (bvn, nin) are stored as plain columns for
+ * now. In Phase 4.5 they will be wrapped with an AES-256 JPA converter so
+ * they are encrypted at rest. We are intentionally NOT encrypting them yet
+ * — one concern at a time.
+ */
+@Entity
+@Table(name = "users")
+public class User {
+
+    // ── IDENTITY ─────────────────────────────────────────────────────────
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    // ── AUTHENTICATION ───────────────────────────────────────────────────
+
+    /** Login identifier. Unique across all users. */
+    @Column(nullable = false, unique = true, length = 255)
+    private String email;
+
+    /** BCrypt-hashed password. Never store plaintext. Hashing added in 4.2. */
+    @Column(nullable = false, length = 255)
+    private String passwordHash;
+
+    // ── PROFILE ──────────────────────────────────────────────────────────
+
+    @Column(nullable = false, length = 150)
+    private String fullName;
+
+    /** Nigerian phone number, e.g. +2348012345678. */
+    @Column(nullable = false, length = 20)
+    private String phoneNumber;
+
+    /** The user's single role. Stored as a string, not an ordinal. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private UserRole role;
+
+    // ── KYC (inline, 1:1 with the user) ──────────────────────────────────
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private KycStatus kycStatus;
+
+    /** Bank Verification Number. Nullable until submitted. Encrypted in 4.5. */
+    @Column(length = 255)
+    private String bvn;
+
+    /** National Identification Number. Nullable until submitted. Encrypted in 4.5. */
+    @Column(length = 255)
+    private String nin;
+
+    /** When KYC reached VERIFIED. Null until verified. */
+    private Instant kycVerifiedAt;
+
+    // ── ACCOUNT STATE ────────────────────────────────────────────────────
+
+    /** A soft on/off switch for the account. Disabled users cannot log in. */
+    @Column(nullable = false)
+    private boolean enabled;
+
+    /** Count of unpaid platform fees — drives the soft-block rule. */
+    @Column(nullable = false)
+    private int unpaidFeeCount;
+
+    // ── AUDIT TIMESTAMPS ─────────────────────────────────────────────────
+
+    @Column(nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(nullable = false)
+    private Instant updatedAt;
+
+    // ── JPA LIFECYCLE CALLBACKS ──────────────────────────────────────────
+
+    /**
+     * Runs automatically just before this row is first INSERTed.
+     * Sets creation/update timestamps and safe defaults so that callers
+     * never have to remember to initialise them.
+     */
+    @PrePersist
+    protected void onCreate() {
+        Instant now = Instant.now();
+        this.createdAt = now;
+        this.updatedAt = now;
+        if (this.kycStatus == null) {
+            this.kycStatus = KycStatus.NOT_SUBMITTED;
+        }
+        // 'enabled' defaults to false (Java boolean default); new accounts
+        // are explicitly enabled by the registration service in Phase 4.3.
+    }
+
+    /**
+     * Runs automatically just before this row is UPDATEd.
+     * Keeps updatedAt honest without callers having to set it.
+     */
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = Instant.now();
+    }
+
+    // ── GETTERS AND SETTERS ──────────────────────────────────────────────
+    // JPA requires a no-arg constructor (implicit here) and accessors.
+    // We write them explicitly rather than using Lombok @Data because
+    // explicit accessors are easier to debug and step through while
+    // learning. Lombok can be introduced later if desired.
+
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+
+    public String getPasswordHash() { return passwordHash; }
+    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+
+    public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+
+    public String getPhoneNumber() { return phoneNumber; }
+    public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
+
+    public UserRole getRole() { return role; }
+    public void setRole(UserRole role) { this.role = role; }
+
+    public KycStatus getKycStatus() { return kycStatus; }
+    public void setKycStatus(KycStatus kycStatus) { this.kycStatus = kycStatus; }
+
+    public String getBvn() { return bvn; }
+    public void setBvn(String bvn) { this.bvn = bvn; }
+
+    public String getNin() { return nin; }
+    public void setNin(String nin) { this.nin = nin; }
+
+    public Instant getKycVerifiedAt() { return kycVerifiedAt; }
+    public void setKycVerifiedAt(Instant kycVerifiedAt) { this.kycVerifiedAt = kycVerifiedAt; }
+
+    public boolean isEnabled() { return enabled; }
+    public void setEnabled(boolean enabled) { this.enabled = enabled; }
+
+    public int getUnpaidFeeCount() { return unpaidFeeCount; }
+    public void setUnpaidFeeCount(int unpaidFeeCount) { this.unpaidFeeCount = unpaidFeeCount; }
+
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+}
