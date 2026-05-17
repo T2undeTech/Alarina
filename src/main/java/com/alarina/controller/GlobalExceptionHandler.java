@@ -16,6 +16,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.security.access.AccessDeniedException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -57,6 +58,13 @@ public class GlobalExceptionHandler {
             DisabledException ex, HttpServletRequest request) {
         return build(HttpStatus.FORBIDDEN, "Forbidden",
                 "This account is disabled", request);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> handleAccessDenied(
+            AccessDeniedException ex, HttpServletRequest request) {
+        return build(HttpStatus.FORBIDDEN, "Forbidden",
+                "You do not have permission to access this resource", request);
     }
 
     @ExceptionHandler(AuthenticationException.class)
