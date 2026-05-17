@@ -5,6 +5,8 @@ import com.alarina.model.entity.User;
 import com.alarina.model.enums.TransactionStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 
@@ -27,4 +29,14 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     /** All transactions currently in a given status. */
     List<Transaction> findByStatus(TransactionStatus status);
+
+    /**
+     * All transactions where the given user is either the buyer or the
+     * seller, sorted newest first. Used to populate the "my transactions"
+     * view that the user sees in their dashboard.
+     */
+    @Query("SELECT t FROM Transaction t "
+            + "WHERE t.buyer = :user OR t.seller = :user "
+            + "ORDER BY t.createdAt DESC")
+    List<Transaction> findByBuyerOrSeller(@Param("user") User user);
 }
