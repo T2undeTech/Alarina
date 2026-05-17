@@ -3,8 +3,10 @@ package com.alarina.config;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.stereotype.Component;
 
 @Validated
+@Component
 @ConfigurationProperties(prefix = "alarina.paystack")
 public class PaystackProperties {
 
