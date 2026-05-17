@@ -15,10 +15,14 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final NotificationService notificationService;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserService(UserRepository userRepository,
+                       PasswordEncoder passwordEncoder,
+                       NotificationService notificationService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.notificationService = notificationService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -48,7 +52,17 @@ public class UserService {
         user.setUnpaidFeeCount(0);
         // createdAt / updatedAt set by User.@PrePersist
 
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+
+        // Welcome notification — in-app only (no email until SMTP is configured)
+        notificationService.createInAppNotification(
+                saved,
+                "Welcome to Alarina",
+                "Hi " + saved.getFullName() + ", your account has been created. "
+                        + "Please complete your KYC verification to unlock full features."
+        );
+
+        return saved;
     }
 
     public User findByEmail(String email) {
