@@ -19,4 +19,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     /** All notifications in a given status — e.g. PENDING ones to send. */
     List<Notification> findByStatus(NotificationStatus status);
+
+    /** Add an unread-count for notification */
+    long countByRecipientAndStatusNot(User recipient, NotificationStatus status);
 }
