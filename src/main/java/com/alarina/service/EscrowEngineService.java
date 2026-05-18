@@ -26,6 +26,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.alarina.controller.dto.DispatchRequest;
+import com.alarina.model.entity.DeliveryConfirmation;
+import com.alarina.model.enums.DeliveryMode;
 
 /**
  * The escrow state machine. Owns the post-acceptance transaction
@@ -48,6 +51,8 @@ public class EscrowEngineService {
     private final PaymentRepository paymentRepository;
     private final TransactionFeeService transactionFeeService;
     private final NotificationService notificationService;
+    private final ManualDeliveryService manualDeliveryService;
+
 
     /**
      * Self-injection (via @Lazy to avoid circular construction) lets the
@@ -61,12 +66,14 @@ public class EscrowEngineService {
                                PaymentRepository paymentRepository,
                                TransactionFeeService transactionFeeService,
                                NotificationService notificationService,
+                               ManualDeliveryService manualDeliveryService,
                                @Lazy EscrowEngineService self) {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.paymentRepository = paymentRepository;
         this.transactionFeeService = transactionFeeService;
         this.notificationService = notificationService;
+        this.manualDeliveryService = manualDeliveryService;
         this.self = self;
     }
 
@@ -133,7 +140,7 @@ public class EscrowEngineService {
     // ── Seller dispatches: PAID → DISPATCHED ────────────────────────────
 
     @Transactional(rollbackFor = Exception.class)
-    public Transaction confirmDispatch(Long txId, User seller) {
+    public Transaction confirmDispatch(Long txId, User seller, DispatchRequest details) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
@@ -147,11 +154,19 @@ public class EscrowEngineService {
                             + tx.getStatus());
         }
 
+        // For LOCAL_DISPATCH, record the carrier and issue a delivery code
+        String deliveryCodeToNotify = null;
+        if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH) {
+            manualDeliveryService.createDelivery(tx, details);
+            DeliveryConfirmation confirmation = manualDeliveryService.createConfirmation(tx);
+            deliveryCodeToNotify = confirmation.getDeliveryCode();
+        }
+
         tx.setStatus(TransactionStatus.DISPATCHED);
         tx.setDispatchedAt(Instant.now());
         Transaction saved = transactionRepository.save(tx);
 
-        log.info("Transaction dispatched: txId={}", txId);
+        log.info("Transaction dispatched: txId={}, mode={}", txId, tx.getDeliveryMode());
 
         notificationService.createInAppNotification(
                 tx.getBuyer(),
@@ -160,6 +175,16 @@ public class EscrowEngineService {
                         + "\" (#" + tx.getId() + "). Expect delivery soon. "
                         + "You'll have " + EscrowConstants.INSPECTION_WINDOW_HOURS
                         + " hours after receipt to confirm or raise a dispute.");
+
+        if (deliveryCodeToNotify != null) {
+            notificationService.createInAppNotification(
+                    tx.getBuyer(),
+                    "Delivery Code Issued",
+                    "Your delivery code for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                            + ") is: " + deliveryCodeToNotify
+                            + ". Reveal this code to the dispatch rider ONLY when you have "
+                            + "physically received the item.");
+        }
 
         return saved;
     }
@@ -173,7 +198,7 @@ public class EscrowEngineService {
      * the buyer simply never confirms.
      */
     @Transactional(rollbackFor = Exception.class)
-    public Transaction confirmReceipt(Long txId, User buyer) {
+    public Transaction confirmReceipt(Long txId, User buyer, String deliveryCode) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
@@ -185,6 +210,17 @@ public class EscrowEngineService {
             throw new InvalidStateException(
                     "Transaction can only confirm receipt from DISPATCHED state. Current: "
                             + tx.getStatus());
+        }
+
+        // For LOCAL_DISPATCH, the code is required and must match
+        if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH) {
+            if (deliveryCode == null || deliveryCode.isBlank()) {
+                throw new EntityValidationException(
+                        "Delivery code is required to confirm receipt of "
+                                + "a LOCAL_DISPATCH transaction");
+            }
+            manualDeliveryService.verifyCode(txId, deliveryCode);
+            manualDeliveryService.markDeliveryCompleted(txId);
         }
 
         Instant now = Instant.now();
