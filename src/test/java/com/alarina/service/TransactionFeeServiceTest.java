@@ -18,7 +18,7 @@ class TransactionFeeServiceTest {
         // Calculation methods don't touch the database, so UserRepository
         // can be null for this test. Soft-block counter methods are tested
         // separately via integration tests later.
-        service = new TransactionFeeService(null);
+        service = new TransactionFeeService(null, null);
     }
 
     @Test
