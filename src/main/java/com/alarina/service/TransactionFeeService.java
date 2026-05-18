@@ -11,6 +11,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.alarina.model.entity.TransactionFee;
+import com.alarina.model.enums.FeePayer;
+import com.alarina.repository.TransactionFeeRepository;
+import com.alarina.model.entity.Transaction;
 
 /**
  * Owns fee math (calculations + breakdown) and soft-block counter state.
@@ -33,9 +37,12 @@ public class TransactionFeeService {
     private static final BigDecimal TWO = new BigDecimal("2");
 
     private final UserRepository userRepository;
+    private final TransactionFeeRepository feeRepository;
 
-    public TransactionFeeService(UserRepository userRepository) {
+    public TransactionFeeService(UserRepository userRepository,
+                                 TransactionFeeRepository feeRepository) {
         this.userRepository = userRepository;
+        this.feeRepository = feeRepository;
     }
 
     // ── Fee calculations (pure functions, no DB) ────────────────────────
@@ -79,6 +86,30 @@ public class TransactionFeeService {
         return new FeeBreakdown(
                 txAmount, buyerFee, sellerFee, totalFee,
                 buyerTotalPayment, sellerNetReceipt);
+    }
+
+    // ── Fee row persistence ─────────────────────────────────────────────
+
+    /**
+     * Persist a single fee row for one side of a transaction.
+     * Used by EscrowEngineService at completion to record both the
+     * buyer's and seller's fee shares as separate auditable rows.
+     */
+    @Transactional
+    public TransactionFee recordFee(Transaction tx, FeePayer payer,
+                                    BigDecimal amount, boolean paid) {
+        TransactionFee fee = new TransactionFee();
+        fee.setTransaction(tx);
+        fee.setPayer(payer);
+        fee.setAmount(amount);
+        fee.setPaid(paid);
+        if (paid) {
+            fee.setPaidAt(java.time.Instant.now());
+        }
+        TransactionFee saved = feeRepository.save(fee);
+        log.info("Recorded fee row: txId={}, payer={}, amount={}, paid={}",
+                tx.getId(), payer, amount, paid);
+        return saved;
     }
 
     // ── Soft-block counter management ───────────────────────────────────
