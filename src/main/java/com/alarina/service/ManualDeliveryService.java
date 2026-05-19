@@ -6,6 +6,8 @@ import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.DeliveryConfirmation;
 import com.alarina.model.entity.ManualDelivery;
 import com.alarina.model.entity.Transaction;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.transaction.annotation.Propagation;
 import com.alarina.model.enums.LogisticsStatus;
 import com.alarina.repository.DeliveryConfirmationRepository;
 import com.alarina.repository.ManualDeliveryRepository;
@@ -38,10 +40,19 @@ public class ManualDeliveryService {
     private final ManualDeliveryRepository manualDeliveryRepository;
     private final DeliveryConfirmationRepository deliveryConfirmationRepository;
 
+    /**
+     * Self-reference via @Lazy so calls to the REQUIRES_NEW method go
+     * through Spring's transactional proxy. Required for the failure
+     * counter to persist independently of the caller's transaction.
+     */
+    private final ManualDeliveryService self;
+
     public ManualDeliveryService(ManualDeliveryRepository manualDeliveryRepository,
-                                 DeliveryConfirmationRepository deliveryConfirmationRepository) {
+                                 DeliveryConfirmationRepository deliveryConfirmationRepository,
+                                 @Lazy ManualDeliveryService self) {
         this.manualDeliveryRepository = manualDeliveryRepository;
         this.deliveryConfirmationRepository = deliveryConfirmationRepository;
+        this.self = self;
     }
 
     // ── Code generation ─────────────────────────────────────────────────
@@ -123,6 +134,27 @@ public class ManualDeliveryService {
                         "No delivery confirmation found for transaction " + txId));
     }
 
+
+    /**
+     * Increment the failed-attempts counter in its OWN transaction so
+     * the value persists even when the calling transaction is rolled
+     * back (which happens because verifyCode throws to signal rejection).
+     * Without REQUIRES_NEW, every wrong-code attempt would silently
+     * reset the counter to its pre-attempt value.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void incrementFailedAttempts(Long txId) {
+        DeliveryConfirmation confirmation = deliveryConfirmationRepository.findByTransactionId(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "No delivery confirmation found for transaction " + txId));
+        confirmation.setFailedAttempts(confirmation.getFailedAttempts() + 1);
+        deliveryConfirmationRepository.save(confirmation);
+        log.warn("Invalid delivery code attempt: txId={}, failedAttempts={}",
+                txId, confirmation.getFailedAttempts());
+    }
+
+
+
     /**
      * Verifies the buyer's submitted code against the stored code.
      * Wrong codes are not silent — failedAttempts is incremented and an
@@ -142,10 +174,9 @@ public class ManualDeliveryService {
         // Case-insensitive match — codes are aural between buyer and rider
         if (submittedCode == null
                 || !submittedCode.trim().equalsIgnoreCase(confirmation.getDeliveryCode())) {
-            confirmation.setFailedAttempts(confirmation.getFailedAttempts() + 1);
-            deliveryConfirmationRepository.save(confirmation);
-            log.warn("Invalid delivery code attempt: txId={}, failedAttempts={}",
-                    txId, confirmation.getFailedAttempts());
+            // Persist the increment in a separate transaction; this transaction
+            // is about to be rolled back by the exception below.
+            self.incrementFailedAttempts(txId);
             throw new EntityValidationException("Invalid delivery code");
         }
 
