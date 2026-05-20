@@ -1,0 +1,452 @@
+package com.alarina.service;
+
+import com.alarina.config.EscrowConstants;
+import com.alarina.controller.dto.ReturnAcceptRequest;
+import com.alarina.exception.EntityValidationException;
+import com.alarina.exception.InvalidStateException;
+import com.alarina.model.entity.EscrowRecord;
+import com.alarina.model.entity.ReturnLogistics;
+import com.alarina.model.entity.ReturnRequest;
+import com.alarina.model.entity.Transaction;
+import com.alarina.model.entity.User;
+import com.alarina.model.enums.EscrowStatus;
+import com.alarina.model.enums.LogisticsStatus;
+import com.alarina.model.enums.ReturnStatus;
+import com.alarina.model.enums.TransactionStatus;
+import com.alarina.repository.EscrowRecordRepository;
+import com.alarina.repository.ReturnLogisticsRepository;
+import com.alarina.repository.ReturnRequestRepository;
+import com.alarina.repository.TransactionRepository;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The return-flow state machine. Owns the full reverse-logistics
+ * lifecycle: REQUESTED → ACCEPTED → IN_TRANSIT → COMPLETED, with
+ * REJECTED and ESCALATED as terminal off-ramps.
+ *
+ * <p>On COMPLETED, the EscrowRecord that was RELEASED in the forward
+ * flow is flipped to REFUNDED with refundedAt set. Actual money
+ * movement (Paystack refund call) is Phase 7 — this service records
+ * the platform's intent to refund; the webhook flow will execute it.
+ *
+ * <p>Negotiation rounds: either party can call proposeCost while the
+ * return is REQUESTED. After {@link EscrowConstants#MAX_NEGOTIATION_ROUNDS}
+ * proposals, the request auto-escalates so an admin can break the
+ * deadlock. The scheduled monitor handles the case where the seller
+ * simply never responds at all.
+ */
+@Service
+public class ReturnService {
+
+    private static final Logger log = LoggerFactory.getLogger(ReturnService.class);
+
+    private final ReturnRequestRepository returnRequestRepository;
+    private final ReturnLogisticsRepository returnLogisticsRepository;
+    private final TransactionRepository transactionRepository;
+    private final EscrowRecordRepository escrowRecordRepository;
+    private final NotificationService notificationService;
+    private final ReturnService self;
+
+    public ReturnService(ReturnRequestRepository returnRequestRepository,
+                         ReturnLogisticsRepository returnLogisticsRepository,
+                         TransactionRepository transactionRepository,
+                         EscrowRecordRepository escrowRecordRepository,
+                         NotificationService notificationService,
+                         @Lazy ReturnService self) {
+        this.returnRequestRepository = returnRequestRepository;
+        this.returnLogisticsRepository = returnLogisticsRepository;
+        this.transactionRepository = transactionRepository;
+        this.escrowRecordRepository = escrowRecordRepository;
+        this.notificationService = notificationService;
+        this.self = self;
+    }
+
+    // ── Buyer raises a return ───────────────────────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest raiseReturnRequest(Long txId, User buyer, String reason) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException("Only the buyer can raise a return");
+        }
+        if (tx.getStatus() != TransactionStatus.COMPLETED) {
+            throw new InvalidStateException(
+                    "Return can only be raised on a COMPLETED transaction. Current: "
+                            + tx.getStatus());
+        }
+
+        // Block if any return on this tx is currently active or already completed
+        List<ReturnRequest> existing = returnRequestRepository.findByTransaction(tx);
+        boolean hasBlocking = existing.stream().anyMatch(r ->
+                r.getStatus() == ReturnStatus.REQUESTED
+                        || r.getStatus() == ReturnStatus.ACCEPTED
+                        || r.getStatus() == ReturnStatus.IN_TRANSIT
+                        || r.getStatus() == ReturnStatus.COMPLETED);
+        if (hasBlocking) {
+            throw new InvalidStateException(
+                    "Transaction already has an active or completed return — "
+                            + "raise a dispute via the support channel instead.");
+        }
+
+        ReturnRequest rr = new ReturnRequest();
+        rr.setTransaction(tx);
+        rr.setReason(reason);
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Return raised: returnId={}, txId={}, buyerId={}",
+                saved.getId(), txId, buyer.getId());
+
+        notificationService.createInAppNotification(
+                tx.getSeller(),
+                "Return Requested",
+                "The buyer raised a return for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                        + "). Reason: " + reason + ". Please respond within "
+                        + EscrowConstants.SELLER_DEADLINE_HOURS + " hours.");
+
+        return saved;
+    }
+
+    // ── Cost negotiation (either party) ─────────────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest proposeCost(Long returnId, User actor,
+                                     BigDecimal cost, String message) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        boolean isBuyer = tx.getBuyer().getId().equals(actor.getId());
+        boolean isSeller = tx.getSeller().getId().equals(actor.getId());
+        if (!isBuyer && !isSeller) {
+            throw new AccessDeniedException(
+                    "Only the buyer or seller can propose return cost");
+        }
+        if (rr.getStatus() != ReturnStatus.REQUESTED) {
+            throw new InvalidStateException(
+                    "Cost can only be proposed while the return is in REQUESTED state. Current: "
+                            + rr.getStatus());
+        }
+
+        rr.setNegotiationRounds(rr.getNegotiationRounds() + 1);
+
+        if (rr.getNegotiationRounds() >= EscrowConstants.MAX_NEGOTIATION_ROUNDS) {
+            // Hit the round cap — auto-escalate
+            rr.setStatus(ReturnStatus.ESCALATED);
+            rr.setRespondedAt(Instant.now());
+            ReturnRequest saved = returnRequestRepository.save(rr);
+            log.info("Return auto-escalated at round cap: returnId={}, rounds={}",
+                    returnId, rr.getNegotiationRounds());
+            notifyEscalation(tx, "negotiation reached "
+                    + EscrowConstants.MAX_NEGOTIATION_ROUNDS + " rounds without agreement");
+            return saved;
+        }
+
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        // Notify the OTHER party of the proposal
+        User counterparty = isBuyer ? tx.getSeller() : tx.getBuyer();
+        StringBuilder body = new StringBuilder();
+        body.append("The ").append(isBuyer ? "buyer" : "seller")
+                .append(" proposed NGN ").append(cost)
+                .append(" for the return of \"").append(tx.getItemTitle()).append("\".");
+        if (message != null && !message.isBlank()) {
+            body.append(" Note: ").append(message).append(".");
+        }
+        body.append(" This is round ").append(rr.getNegotiationRounds())
+                .append(" of ").append(EscrowConstants.MAX_NEGOTIATION_ROUNDS).append(".");
+        notificationService.createInAppNotification(counterparty,
+                "Return Cost Proposal", body.toString());
+
+        return saved;
+    }
+
+    // ── Seller accepts ──────────────────────────────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest acceptReturn(Long returnId, User seller,
+                                      ReturnAcceptRequest details) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException("Only the seller can accept a return");
+        }
+        if (rr.getStatus() != ReturnStatus.REQUESTED) {
+            throw new InvalidStateException(
+                    "Return can only be accepted from REQUESTED state. Current: "
+                            + rr.getStatus());
+        }
+        if (details == null) {
+            throw new EntityValidationException(
+                    "Carrier details and cost are required to accept a return");
+        }
+
+        // Create the reverse-logistics record
+        ReturnLogistics logistics = new ReturnLogistics();
+        logistics.setReturnRequest(rr);
+        logistics.setCarrierName(details.carrierName().trim());
+        logistics.setCarrierPhone(details.carrierPhone().trim());
+        logistics.setCost(details.cost());
+        logistics.setStatus(LogisticsStatus.PENDING);
+        returnLogisticsRepository.save(logistics);
+
+        rr.setStatus(ReturnStatus.ACCEPTED);
+        rr.setRespondedAt(Instant.now());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Return accepted: returnId={}, txId={}, logisticsCost={}",
+                returnId, tx.getId(), details.cost());
+
+        notificationService.createInAppNotification(
+                tx.getBuyer(),
+                "Return Accepted",
+                "The seller accepted your return for \"" + tx.getItemTitle()
+                        + "\" via " + details.carrierName() + " at NGN " + details.cost()
+                        + ". Hand the item to the rider and mark it shipped to continue.");
+
+        return saved;
+    }
+
+    // ── Seller rejects ──────────────────────────────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest rejectReturn(Long returnId, User seller, String reason) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException("Only the seller can reject a return");
+        }
+        if (rr.getStatus() != ReturnStatus.REQUESTED) {
+            throw new InvalidStateException(
+                    "Return can only be rejected from REQUESTED state. Current: "
+                            + rr.getStatus());
+        }
+
+        rr.setStatus(ReturnStatus.REJECTED);
+        rr.setRespondedAt(Instant.now());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Return rejected: returnId={}, txId={}", returnId, tx.getId());
+
+        String body = "The seller rejected your return for \"" + tx.getItemTitle() + "\".";
+        if (reason != null && !reason.isBlank()) {
+            body += " Reason: " + reason + ".";
+        }
+        body += " You can escalate to a dispute if you disagree.";
+        notificationService.createInAppNotification(tx.getBuyer(), "Return Rejected", body);
+
+        return saved;
+    }
+
+    // ── Buyer ships ─────────────────────────────────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest markShipped(Long returnId, User buyer) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException("Only the buyer can mark a return as shipped");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "Return can only be marked shipped from ACCEPTED state. Current: "
+                            + rr.getStatus());
+        }
+
+        ReturnLogistics logistics = returnLogisticsRepository.findByReturnRequestId(returnId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "No return logistics for return " + returnId));
+        Instant now = Instant.now();
+        logistics.setStatus(LogisticsStatus.IN_TRANSIT);
+        logistics.setAssignedAt(now);
+        returnLogisticsRepository.save(logistics);
+
+        rr.setStatus(ReturnStatus.IN_TRANSIT);
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Return shipped: returnId={}, txId={}", returnId, tx.getId());
+
+        notificationService.createInAppNotification(
+                tx.getSeller(),
+                "Return Shipped",
+                "The buyer has shipped the return for \"" + tx.getItemTitle()
+                        + "\". Confirm receipt once it arrives.");
+
+        return saved;
+    }
+
+    // ── Seller confirms receipt (triggers refund flip) ──────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest confirmReceived(Long returnId, User seller) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException(
+                    "Only the seller can confirm return receipt");
+        }
+        if (rr.getStatus() != ReturnStatus.IN_TRANSIT) {
+            throw new InvalidStateException(
+                    "Return can only be confirmed received from IN_TRANSIT state. Current: "
+                            + rr.getStatus());
+        }
+
+        Instant now = Instant.now();
+
+        // Mark the logistics record delivered
+        ReturnLogistics logistics = returnLogisticsRepository.findByReturnRequestId(returnId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "No return logistics for return " + returnId));
+        logistics.setStatus(LogisticsStatus.DELIVERED);
+        logistics.setDeliveredAt(now);
+        returnLogisticsRepository.save(logistics);
+
+        // Mark the return completed
+        rr.setStatus(ReturnStatus.COMPLETED);
+        rr.setCompletedAt(now);
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        // Flip the escrow from RELEASED back to REFUNDED — the platform's
+        // intent to refund. Phase 7 webhook flow will execute the actual
+        // Paystack refund call and create the Refund row.
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "No escrow record for transaction " + tx.getId()));
+        escrow.setStatus(EscrowStatus.REFUNDED);
+        escrow.setRefundedAt(now);
+        escrowRecordRepository.save(escrow);
+
+        log.info("Return completed: returnId={}, txId={}, escrowStatus=REFUNDED",
+                returnId, tx.getId());
+
+        notificationService.createInAppNotification(
+                tx.getBuyer(),
+                "Refund Processing",
+                "Your return for \"" + tx.getItemTitle() + "\" is complete. "
+                        + "Your refund of NGN " + tx.getAgreedAmount()
+                        + " is being processed and will reach you shortly.");
+        notificationService.createInAppNotification(
+                tx.getSeller(),
+                "Return Completed",
+                "The return of \"" + tx.getItemTitle() + "\" has been confirmed. "
+                        + "The buyer's payment is being refunded.");
+
+        return saved;
+    }
+
+    // ── Manual escalation ──────────────────────────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest escalateReturn(Long returnId, User actor) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        boolean isBuyer = tx.getBuyer().getId().equals(actor.getId());
+        boolean isSeller = tx.getSeller().getId().equals(actor.getId());
+        if (!isBuyer && !isSeller) {
+            throw new AccessDeniedException(
+                    "Only the buyer or seller can escalate a return");
+        }
+        if (rr.getStatus() != ReturnStatus.REQUESTED) {
+            throw new InvalidStateException(
+                    "Return can only be escalated from REQUESTED state. Current: "
+                            + rr.getStatus());
+        }
+
+        rr.setStatus(ReturnStatus.ESCALATED);
+        rr.setRespondedAt(Instant.now());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Return manually escalated: returnId={}, by={}", returnId, actor.getId());
+
+        notifyEscalation(tx, "the " + (isBuyer ? "buyer" : "seller")
+                + " escalated the return for admin review");
+
+        return saved;
+    }
+
+    // ── Scheduled deadlock monitor ─────────────────────────────────────
+
+    /**
+     * Runs every {@link EscrowConstants#MONITOR_INTERVAL_MS}. Finds
+     * REQUESTED returns where the seller hasn't responded within
+     * SELLER_DEADLINE_HOURS and auto-escalates them. Each escalation
+     * runs in its own @Transactional boundary via self-injection.
+     */
+    @Scheduled(fixedRateString = "#{T(com.alarina.config.EscrowConstants).MONITOR_INTERVAL_MS}",
+            initialDelay = 90000)
+    public void runReturnDeadlockMonitor() {
+        Instant deadline = Instant.now()
+                .minus(EscrowConstants.SELLER_DEADLINE_HOURS, ChronoUnit.HOURS);
+
+        List<Long> overdueIds = returnRequestRepository.findByStatus(ReturnStatus.REQUESTED)
+                .stream()
+                .filter(r -> r.getCreatedAt().isBefore(deadline))
+                .map(ReturnRequest::getId)
+                .toList();
+
+        log.info("Return deadlock monitor: {} overdue REQUESTED return(s) to escalate",
+                overdueIds.size());
+
+        for (Long returnId : overdueIds) {
+            try {
+                self.autoEscalateOnDeadlock(returnId);
+            } catch (Exception e) {
+                log.error("Failed to auto-escalate return {}: {}",
+                        returnId, e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
+     * Public so it can be invoked via the @Lazy self proxy from the
+     * scheduled monitor — gives each escalation its own transaction.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void autoEscalateOnDeadlock(Long returnId) {
+        ReturnRequest rr = returnRequestRepository.findById(returnId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Return not found: " + returnId));
+        if (rr.getStatus() != ReturnStatus.REQUESTED) {
+            return;  // already moved on
+        }
+        rr.setStatus(ReturnStatus.ESCALATED);
+        rr.setRespondedAt(Instant.now());
+        returnRequestRepository.save(rr);
+        log.info("Return auto-escalated by monitor: returnId={}", returnId);
+        notifyEscalation(rr.getTransaction(),
+                "the seller didn't respond within "
+                        + EscrowConstants.SELLER_DEADLINE_HOURS + " hours");
+    }
+
+    // ── Helpers ─────────────────────────────────────────────────────────
+
+    private ReturnRequest loadReturn(Long returnId) {
+        return returnRequestRepository.findById(returnId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Return not found: " + returnId));
+    }
+
+    private void notifyEscalation(Transaction tx, String detail) {
+        String body = "The return for \"" + tx.getItemTitle()
+                + "\" has been escalated to a dispute — " + detail
+                + ". An admin will review and decide.";
+        notificationService.createInAppNotification(tx.getBuyer(), "Return Escalated", body);
+        notificationService.createInAppNotification(tx.getSeller(), "Return Escalated", body);
+    }
+}
