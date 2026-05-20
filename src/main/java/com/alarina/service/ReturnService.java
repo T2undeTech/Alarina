@@ -449,4 +449,23 @@ public class ReturnService {
         notificationService.createInAppNotification(tx.getBuyer(), "Return Escalated", body);
         notificationService.createInAppNotification(tx.getSeller(), "Return Escalated", body);
     }
+
+
+    /**
+     * Read-only fetch with party-or-admin authorization.
+     */
+    @Transactional(readOnly = true)
+    public ReturnRequest fetchForViewer(Long returnId, User viewer) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        boolean isParty = tx.getBuyer().getId().equals(viewer.getId())
+                || tx.getSeller().getId().equals(viewer.getId());
+        boolean isAdmin = viewer.getRole() != null
+                && viewer.getRole().name().equals("ADMIN");
+        if (!isParty && !isAdmin) {
+            throw new AccessDeniedException(
+                    "You don't have access to this return request");
+        }
+        return rr;
+    }
 }
