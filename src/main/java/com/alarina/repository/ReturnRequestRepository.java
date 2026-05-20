@@ -5,6 +5,7 @@ import com.alarina.model.entity.Transaction;
 import com.alarina.model.enums.ReturnStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.EntityGraph;
 
 import java.util.List;
 import java.util.Optional;
@@ -14,6 +15,17 @@ import java.util.Optional;
  */
 @Repository
 public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Long> {
+
+    /**
+     * Override findById to eagerly fetch the transaction and its buyer/seller
+     * — controllers' toView methods access nested fields on these relationships,
+     * which would otherwise fail with LazyInitializationException because
+     * spring.jpa.open-in-view=false closes the session before the controller
+     * runs.
+     */
+    @Override
+    @EntityGraph(attributePaths = {"transaction", "transaction.buyer", "transaction.seller"})
+    Optional<ReturnRequest> findById(Long id);
 
     /** The return request(s) for a transaction. */
     List<ReturnRequest> findByTransaction(Transaction transaction);
