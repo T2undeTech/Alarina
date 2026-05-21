@@ -1,0 +1,315 @@
+package com.alarina.service;
+
+import com.alarina.exception.EntityValidationException;
+import com.alarina.exception.InvalidStateException;
+import com.alarina.model.entity.Dispute;
+import com.alarina.model.entity.EscrowRecord;
+import com.alarina.model.entity.Transaction;
+import com.alarina.model.entity.User;
+import com.alarina.model.enums.DisputeOutcome;
+import com.alarina.model.enums.DisputeStatus;
+import com.alarina.model.enums.EscrowStatus;
+import com.alarina.model.enums.Role;
+import com.alarina.model.enums.TransactionStatus;
+import com.alarina.repository.DisputeRepository;
+import com.alarina.repository.EscrowRecordRepository;
+import com.alarina.repository.TransactionRepository;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The terminal-arbitration layer. Handles dispute creation (manual by
+ * a party, or auto-triggered when a return escalates), admin review,
+ * and resolution with side effects on the EscrowRecord.
+ *
+ * <p>Resolution semantics:
+ * <ul>
+ *   <li>FAVOUR_BUYER  — flip escrow to REFUNDED + refundedAt</li>
+ *   <li>FAVOUR_SELLER — flip escrow to RELEASED + releasedAt</li>
+ *   <li>PARTIAL_REFUND — no automatic escrow change; the admin records
+ *       the split amount in resolution notes. Phase 7 will hook real
+ *       Paystack split-refund APIs.</li>
+ * </ul>
+ */
+@Service
+public class DisputeService {
+
+    private static final Logger log = LoggerFactory.getLogger(DisputeService.class);
+
+    /** Transaction states where a party can raise a manual dispute. */
+    private static final Set<TransactionStatus> DISPUTABLE_STATUSES = Set.of(
+            TransactionStatus.PAID,
+            TransactionStatus.DISPATCHED,
+            TransactionStatus.DELIVERED,
+            TransactionStatus.COMPLETED,
+            TransactionStatus.REFUNDED
+    );
+
+    private final DisputeRepository disputeRepository;
+    private final TransactionRepository transactionRepository;
+    private final EscrowRecordRepository escrowRecordRepository;
+    private final NotificationService notificationService;
+
+    public DisputeService(DisputeRepository disputeRepository,
+                          TransactionRepository transactionRepository,
+                          EscrowRecordRepository escrowRecordRepository,
+                          NotificationService notificationService) {
+        this.disputeRepository = disputeRepository;
+        this.transactionRepository = transactionRepository;
+        this.escrowRecordRepository = escrowRecordRepository;
+        this.notificationService = notificationService;
+    }
+
+    // ── Manual dispute creation (buyer or seller) ───────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute createDispute(Long txId, User raisedBy, String reason) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        boolean isParty = tx.getBuyer().getId().equals(raisedBy.getId())
+                || tx.getSeller().getId().equals(raisedBy.getId());
+        if (!isParty) {
+            throw new AccessDeniedException(
+                    "Only the buyer or seller can raise a dispute");
+        }
+        if (!DISPUTABLE_STATUSES.contains(tx.getStatus())) {
+            throw new InvalidStateException(
+                    "Cannot dispute a transaction in state: " + tx.getStatus());
+        }
+        // Block if there's already an open or under-review dispute on this tx
+        boolean hasActive = disputeRepository.findByTransaction(tx).stream()
+                .anyMatch(d -> d.getStatus() == DisputeStatus.OPEN
+                        || d.getStatus() == DisputeStatus.UNDER_REVIEW);
+        if (hasActive) {
+            throw new InvalidStateException(
+                    "Transaction already has an active dispute");
+        }
+
+        Dispute d = new Dispute();
+        d.setTransaction(tx);
+        d.setRaisedBy(raisedBy);
+        d.setReason(reason);
+        Dispute saved = disputeRepository.save(d);
+
+        log.info("Dispute raised: disputeId={}, txId={}, raisedById={}",
+                saved.getId(), txId, raisedBy.getId());
+
+        // Notify the counterparty
+        User counterparty = tx.getBuyer().getId().equals(raisedBy.getId())
+                ? tx.getSeller() : tx.getBuyer();
+        notificationService.createInAppNotification(
+                counterparty,
+                "Dispute Raised",
+                "A dispute has been raised against transaction \""
+                        + tx.getItemTitle() + "\" (#" + tx.getId() + "). Reason: "
+                        + reason + ". An admin will review.");
+
+        return saved;
+    }
+
+    // ── Internal hookup from ReturnService ──────────────────────────────
+
+    /**
+     * Called by ReturnService when a return transitions to ESCALATED.
+     * Bypasses the disputable-state and active-dispute checks because
+     * the return system has already determined that admin intervention
+     * is needed.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute createDisputeForEscalatedReturn(Long txId, User raisedBy,
+                                                   String syntheticReason) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        Dispute d = new Dispute();
+        d.setTransaction(tx);
+        d.setRaisedBy(raisedBy);
+        d.setReason(syntheticReason);
+        Dispute saved = disputeRepository.save(d);
+
+        log.info("Dispute auto-created from escalated return: disputeId={}, txId={}",
+                saved.getId(), txId);
+        return saved;
+    }
+
+    // ── Admin: start review ─────────────────────────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute startReview(Long disputeId, User admin) {
+        requireAdmin(admin, "start dispute review");
+
+        Dispute d = loadDispute(disputeId);
+        if (d.getStatus() != DisputeStatus.OPEN) {
+            throw new InvalidStateException(
+                    "Dispute can only start review from OPEN state. Current: "
+                            + d.getStatus());
+        }
+
+        d.setStatus(DisputeStatus.UNDER_REVIEW);
+        Dispute saved = disputeRepository.save(d);
+
+        log.info("Dispute under review: disputeId={}, adminId={}",
+                disputeId, admin.getId());
+
+        Transaction tx = d.getTransaction();
+        notificationService.createInAppNotification(
+                tx.getBuyer(),
+                "Dispute Under Review",
+                "An admin is now reviewing the dispute on \"" + tx.getItemTitle() + "\".");
+        notificationService.createInAppNotification(
+                tx.getSeller(),
+                "Dispute Under Review",
+                "An admin is now reviewing the dispute on \"" + tx.getItemTitle() + "\".");
+
+        return saved;
+    }
+
+    // ── Admin: resolve ──────────────────────────────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute resolve(Long disputeId, User admin, DisputeOutcome outcome,
+                           String notes, BigDecimal partialRefundAmount) {
+        requireAdmin(admin, "resolve a dispute");
+
+        if (outcome == null || outcome == DisputeOutcome.PENDING) {
+            throw new EntityValidationException(
+                    "Resolution outcome must be FAVOUR_BUYER, FAVOUR_SELLER, "
+                            + "or PARTIAL_REFUND");
+        }
+        if (outcome == DisputeOutcome.PARTIAL_REFUND && partialRefundAmount == null) {
+            throw new EntityValidationException(
+                    "Partial refund amount is required for PARTIAL_REFUND outcome");
+        }
+
+        Dispute d = loadDispute(disputeId);
+        if (d.getStatus() != DisputeStatus.UNDER_REVIEW) {
+            throw new InvalidStateException(
+                    "Dispute can only be resolved from UNDER_REVIEW state. Current: "
+                            + d.getStatus());
+        }
+
+        Transaction tx = d.getTransaction();
+        Instant now = Instant.now();
+
+        // Apply the financial side-effect on the escrow
+        switch (outcome) {
+            case FAVOUR_BUYER -> {
+                EscrowRecord escrow = escrowRecordRepository
+                        .findByTransactionId(tx.getId())
+                        .orElseThrow(() -> new IllegalStateException(
+                                "No escrow record for transaction " + tx.getId()));
+                escrow.setStatus(EscrowStatus.REFUNDED);
+                escrow.setRefundedAt(now);
+                escrowRecordRepository.save(escrow);
+                log.info("Dispute outcome FAVOUR_BUYER — escrow flipped to REFUNDED: txId={}",
+                        tx.getId());
+            }
+            case FAVOUR_SELLER -> {
+                EscrowRecord escrow = escrowRecordRepository
+                        .findByTransactionId(tx.getId())
+                        .orElseThrow(() -> new IllegalStateException(
+                                "No escrow record for transaction " + tx.getId()));
+                escrow.setStatus(EscrowStatus.RELEASED);
+                escrow.setReleasedAt(now);
+                escrowRecordRepository.save(escrow);
+                log.info("Dispute outcome FAVOUR_SELLER — escrow flipped to RELEASED: txId={}",
+                        tx.getId());
+            }
+            case PARTIAL_REFUND -> {
+                // No automatic change — Paystack split-refund handled in Phase 7
+                log.info("Dispute outcome PARTIAL_REFUND — amount {} recorded for txId={}",
+                        partialRefundAmount, tx.getId());
+            }
+            default -> throw new EntityValidationException("Invalid outcome: " + outcome);
+        }
+
+        // Record the resolution on the dispute
+        StringBuilder noteText = new StringBuilder();
+        if (notes != null && !notes.isBlank()) {
+            noteText.append(notes);
+        }
+        if (outcome == DisputeOutcome.PARTIAL_REFUND) {
+            if (noteText.length() > 0) noteText.append(" | ");
+            noteText.append("Partial refund amount: NGN ").append(partialRefundAmount);
+        }
+
+        d.setStatus(DisputeStatus.RESOLVED);
+        d.setOutcome(outcome);
+        d.setResolvedBy(admin);
+        d.setResolvedAt(now);
+        d.setResolutionNotes(noteText.length() > 0 ? noteText.toString() : null);
+        Dispute saved = disputeRepository.save(d);
+
+        // Notify both parties
+        String body = "The dispute on \"" + tx.getItemTitle() + "\" has been resolved: "
+                + outcome.name() + "."
+                + (notes != null && !notes.isBlank() ? " Admin notes: " + notes : "");
+        notificationService.createInAppNotification(tx.getBuyer(),
+                "Dispute Resolved", body);
+        notificationService.createInAppNotification(tx.getSeller(),
+                "Dispute Resolved", body);
+
+        return saved;
+    }
+
+    // ── Admin: close ────────────────────────────────────────────────────
+
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute close(Long disputeId, User admin) {
+        requireAdmin(admin, "close a dispute");
+
+        Dispute d = loadDispute(disputeId);
+        if (d.getStatus() != DisputeStatus.RESOLVED) {
+            throw new InvalidStateException(
+                    "Dispute can only be closed from RESOLVED state. Current: "
+                            + d.getStatus());
+        }
+
+        d.setStatus(DisputeStatus.CLOSED);
+        Dispute saved = disputeRepository.save(d);
+
+        log.info("Dispute closed: disputeId={}, adminId={}", disputeId, admin.getId());
+        return saved;
+    }
+
+    // ── Read access ────────────────────────────────────────────────────
+
+    @Transactional(readOnly = true)
+    public Dispute fetchForViewer(Long disputeId, User viewer) {
+        Dispute d = loadDispute(disputeId);
+        Transaction tx = d.getTransaction();
+        boolean isParty = tx.getBuyer().getId().equals(viewer.getId())
+                || tx.getSeller().getId().equals(viewer.getId());
+        boolean isAdmin = viewer.getRole() == Role.ADMIN;
+        if (!isParty && !isAdmin) {
+            throw new AccessDeniedException(
+                    "You don't have access to this dispute");
+        }
+        return d;
+    }
+
+    // ── Helpers ─────────────────────────────────────────────────────────
+
+    private Dispute loadDispute(Long disputeId) {
+        return disputeRepository.findById(disputeId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Dispute not found: " + disputeId));
+    }
+
+    private void requireAdmin(User user, String action) {
+        if (user.getRole() != Role.ADMIN) {
+            throw new AccessDeniedException(
+                    "Only admins can " + action);
+        }
+    }
+}
