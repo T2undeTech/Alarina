@@ -9,7 +9,6 @@ import com.alarina.model.entity.User;
 import com.alarina.model.enums.DisputeOutcome;
 import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.EscrowStatus;
-import com.alarina.model.enums.Role;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
@@ -23,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 
 /**
  * The terminal-arbitration layer. Handles dispute creation (manual by
@@ -288,9 +288,8 @@ public class DisputeService {
     public Dispute fetchForViewer(Long disputeId, User viewer) {
         Dispute d = loadDispute(disputeId);
         Transaction tx = d.getTransaction();
-        boolean isParty = tx.getBuyer().getId().equals(viewer.getId())
-                || tx.getSeller().getId().equals(viewer.getId());
-        boolean isAdmin = viewer.getRole() == Role.ADMIN;
+        boolean isParty = tx.getBuyer().getId().equals(viewer.getId()) || tx.getSeller().getId().equals(viewer.getId());
+        boolean isAdmin = viewer.getRole() != null && viewer.getRole().name().equals("ADMIN");
         if (!isParty && !isAdmin) {
             throw new AccessDeniedException(
                     "You don't have access to this dispute");
@@ -307,7 +306,7 @@ public class DisputeService {
     }
 
     private void requireAdmin(User user, String action) {
-        if (user.getRole() != Role.ADMIN) {
+        if (user.getRole() == null || !user.getRole().name().equals("ADMIN")) {
             throw new AccessDeniedException(
                     "Only admins can " + action);
         }

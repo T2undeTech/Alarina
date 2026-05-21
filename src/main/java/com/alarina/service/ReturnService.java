@@ -55,6 +55,7 @@ public class ReturnService {
     private final TransactionRepository transactionRepository;
     private final EscrowRecordRepository escrowRecordRepository;
     private final NotificationService notificationService;
+    private final DisputeService disputeService;
     private final ReturnService self;
 
     public ReturnService(ReturnRequestRepository returnRequestRepository,
@@ -62,12 +63,14 @@ public class ReturnService {
                          TransactionRepository transactionRepository,
                          EscrowRecordRepository escrowRecordRepository,
                          NotificationService notificationService,
+                         DisputeService disputeService,
                          @Lazy ReturnService self) {
         this.returnRequestRepository = returnRequestRepository;
         this.returnLogisticsRepository = returnLogisticsRepository;
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.notificationService = notificationService;
+        this.disputeService = disputeService;
         this.self = self;
     }
 
@@ -148,6 +151,11 @@ public class ReturnService {
             ReturnRequest saved = returnRequestRepository.save(rr);
             log.info("Return auto-escalated at round cap: returnId={}, rounds={}",
                     returnId, rr.getNegotiationRounds());
+            disputeService.createDisputeForEscalatedReturn(
+                    tx.getId(), actor,
+                    "Return cost negotiation reached "
+                            + EscrowConstants.MAX_NEGOTIATION_ROUNDS
+                            + " rounds without agreement (return #" + returnId + ").");
             notifyEscalation(tx, "negotiation reached "
                     + EscrowConstants.MAX_NEGOTIATION_ROUNDS + " rounds without agreement");
             return saved;
@@ -374,11 +382,16 @@ public class ReturnService {
 
         log.info("Return manually escalated: returnId={}, by={}", returnId, actor.getId());
 
+        disputeService.createDisputeForEscalatedReturn(
+                tx.getId(), actor,
+                "Return #" + returnId + " was manually escalated by the "
+                        + (isBuyer ? "buyer" : "seller") + ".");
         notifyEscalation(tx, "the " + (isBuyer ? "buyer" : "seller")
                 + " escalated the return for admin review");
 
         return saved;
     }
+
 
     // ── Scheduled deadlock monitor ─────────────────────────────────────
 
@@ -429,10 +442,19 @@ public class ReturnService {
         rr.setRespondedAt(Instant.now());
         returnRequestRepository.save(rr);
         log.info("Return auto-escalated by monitor: returnId={}", returnId);
-        notifyEscalation(rr.getTransaction(),
+        Transaction tx = rr.getTransaction();
+        // Use the buyer as the raisedBy for monitor-triggered escalation
+        // — they're the party harmed by seller non-response.
+        disputeService.createDisputeForEscalatedReturn(
+                tx.getId(), tx.getBuyer(),
+                "Return #" + returnId + " auto-escalated by deadlock monitor — "
+                        + "seller didn't respond within "
+                        + EscrowConstants.SELLER_DEADLINE_HOURS + " hours.");
+        notifyEscalation(tx,
                 "the seller didn't respond within "
                         + EscrowConstants.SELLER_DEADLINE_HOURS + " hours");
     }
+
 
     // ── Helpers ─────────────────────────────────────────────────────────
 
