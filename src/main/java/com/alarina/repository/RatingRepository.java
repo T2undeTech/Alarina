@@ -3,20 +3,38 @@ package com.alarina.repository;
 import com.alarina.model.entity.Rating;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.RatingDirection;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Data-access layer for {@link Rating}.
+ *
+ * <p>All single-and-list reads use @EntityGraph to eagerly fetch
+ * transaction, rater, and ratee — required because the controller's
+ * toView mapping touches all three (and spring.jpa.open-in-view is off).
  */
 @Repository
 public interface RatingRepository extends JpaRepository<Rating, Long> {
 
+    /** Eager fetch transaction + rater + ratee for the controller's toView. */
+    @Override
+    @EntityGraph(attributePaths = {"transaction", "rater", "ratee"})
+    Optional<Rating> findById(Long id);
+
     /** Both ratings (up to 2) for a transaction. */
+    @EntityGraph(attributePaths = {"transaction", "rater", "ratee"})
     List<Rating> findByTransaction(Transaction transaction);
 
-    /** All ratings written about a user — used to compute their average score. */
+    /** All ratings written about a user — used to compute the user's average score. */
+    @EntityGraph(attributePaths = {"transaction", "rater", "ratee"})
     List<Rating> findByRatee(User ratee);
+
+    /** Used by the duplicate-rating check (one rating per direction per tx). */
+    Optional<Rating> findByTransactionAndDirection(Transaction transaction,
+                                                   RatingDirection direction);
 }
