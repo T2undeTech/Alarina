@@ -12,6 +12,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Convert;
+import com.alarina.util.AesConverter;
 
 import java.time.Instant;
 
@@ -67,11 +69,13 @@ public class User {
     private KycStatus kycStatus;
 
     /** Bank Verification Number. Nullable until submitted. Encrypted in 4.5. */
-    @Column(length = 255)
+    @Convert(converter = AesConverter.class)
+    @Column(name = "bvn", length = 255)  // length expanded for ciphertext
     private String bvn;
 
     /** National Identification Number. Nullable until submitted. Encrypted in 4.5. */
-    @Column(length = 255)
+    @Convert(converter = AesConverter.class)
+    @Column(name = "nin", length = 255)  // length expanded for ciphertext
     private String nin;
 
     /** When KYC reached VERIFIED. Null until verified. */
