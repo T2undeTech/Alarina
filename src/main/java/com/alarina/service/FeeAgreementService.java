@@ -116,9 +116,16 @@ public class FeeAgreementService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void recordSellerConsent(Transaction transaction) {
-        FeeAgreement agreement = feeAgreementRepository.findByTransaction(transaction)
-                .orElseThrow(() -> new EntityValidationException(
-                        "No fee agreement found for transaction " + transaction.getId()));
+        java.util.Optional<FeeAgreement> opt =
+                feeAgreementRepository.findByTransaction(transaction);
+        if (opt.isEmpty()) {
+            // Legacy transaction (created before Addendum 1) — silently skip.
+            // The accept flow continues; nothing to record.
+            log.info("No fee agreement found for tx={} — likely a legacy transaction; "
+                    + "skipping seller consent record", transaction.getId());
+            return;
+        }
+        FeeAgreement agreement = opt.get();
         if (agreement.isSellerConsented()) {
             log.info("Seller already consented to fee agreement for tx={} — no-op",
                     transaction.getId());
