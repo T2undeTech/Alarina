@@ -168,6 +168,9 @@ public class TransactionService {
         tx.setAcceptedAt(Instant.now());
         Transaction saved = transactionRepository.save(tx);
 
+        // Record seller's bilateral consent to the fee agreement
+        feeAgreementService.recordSellerConsent(saved);
+
         notificationService.createInAppNotification(
                 tx.getBuyer(),
                 "Transaction Accepted",
