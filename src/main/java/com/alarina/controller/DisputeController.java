@@ -60,7 +60,8 @@ public class DisputeController {
             @Valid @RequestBody DisputeResolveRequest request) {
         Dispute d = disputeService.resolve(id, principal.getUser(),
                 request.outcome(), request.notes(),
-                request.partialRefundAmount());
+                request.partialRefundAmount(),
+                request.faultType());
         return ResponseEntity.ok(toView(d));
     }
 
