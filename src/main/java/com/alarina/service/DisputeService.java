@@ -10,18 +10,23 @@ import com.alarina.model.enums.DisputeOutcome;
 import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.EscrowStatus;
 import com.alarina.model.enums.TransactionStatus;
+import com.alarina.model.entity.FeeAgreement;
+import com.alarina.model.enums.FaultType;
+import com.alarina.repository.FeeAgreementRepository;
 import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 
 
 /**
@@ -56,15 +61,18 @@ public class DisputeService {
     private final TransactionRepository transactionRepository;
     private final EscrowRecordRepository escrowRecordRepository;
     private final NotificationService notificationService;
+    private final FeeAgreementRepository feeAgreementRepository;
 
     public DisputeService(DisputeRepository disputeRepository,
                           TransactionRepository transactionRepository,
                           EscrowRecordRepository escrowRecordRepository,
-                          NotificationService notificationService) {
+                          NotificationService notificationService,
+                          FeeAgreementRepository feeAgreementRepository) {
         this.disputeRepository = disputeRepository;
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.notificationService = notificationService;
+        this.feeAgreementRepository = feeAgreementRepository;
     }
 
     // ── Manual dispute creation (buyer or seller) ───────────────────────
@@ -178,7 +186,8 @@ public class DisputeService {
 
     @Transactional(rollbackFor = Exception.class)
     public Dispute resolve(Long disputeId, User admin, DisputeOutcome outcome,
-                           String notes, BigDecimal partialRefundAmount) {
+                           String notes, BigDecimal partialRefundAmount,
+                           FaultType faultType) {
         requireAdmin(admin, "resolve a dispute");
 
         if (outcome == null || outcome == DisputeOutcome.PENDING) {
@@ -201,6 +210,10 @@ public class DisputeService {
         Transaction tx = d.getTransaction();
         Instant now = Instant.now();
 
+        // Tracks the computed refund amount (only set for FAVOUR_BUYER).
+        // Used to enrich resolution notes and notifications.
+        BigDecimal computedRefundAmount = null;
+
         // Apply the financial side-effect on the escrow
         switch (outcome) {
             case FAVOUR_BUYER -> {
@@ -211,6 +224,28 @@ public class DisputeService {
                 escrow.setStatus(EscrowStatus.REFUNDED);
                 escrow.setRefundedAt(now);
                 escrowRecordRepository.save(escrow);
+
+                // Compute conditional refund amount based on fault type.
+                // Legacy txs (no FeeAgreement) or unspecified faultType
+                // default to full refund (the original Phase 4 behavior).
+                BigDecimal heldAmount = escrow.getHeldAmount();
+                Optional<FeeAgreement> agreementOpt =
+                        feeAgreementRepository.findByTransactionId(tx.getId());
+                if (agreementOpt.isPresent() && faultType != null) {
+                    FeeAgreement agreement = agreementOpt.get();
+                    computedRefundAmount = switch (faultType) {
+                        case SELLER_FAULT -> heldAmount;
+                        case BUYER_FAULT  -> heldAmount.subtract(agreement.getBuyerFee());
+                        case SHARED       -> heldAmount.subtract(agreement.getSellerFee());
+                    };
+                    log.info("FAVOUR_BUYER conditional refund: faultType={}, heldAmount={}, "
+                                    + "computedRefund={}",
+                            faultType, heldAmount, computedRefundAmount);
+                } else {
+                    computedRefundAmount = heldAmount;
+                    log.info("FAVOUR_BUYER full refund (no FeeAgreement or faultType): {}",
+                            computedRefundAmount);
+                }
                 log.info("Dispute outcome FAVOUR_BUYER — escrow flipped to REFUNDED: txId={}",
                         tx.getId());
             }
@@ -233,7 +268,7 @@ public class DisputeService {
             default -> throw new EntityValidationException("Invalid outcome: " + outcome);
         }
 
-        // Record the resolution on the dispute
+        // Build the resolution notes, embedding computed amounts where present
         StringBuilder noteText = new StringBuilder();
         if (notes != null && !notes.isBlank()) {
             noteText.append(notes);
@@ -241,6 +276,13 @@ public class DisputeService {
         if (outcome == DisputeOutcome.PARTIAL_REFUND) {
             if (noteText.length() > 0) noteText.append(" | ");
             noteText.append("Partial refund amount: NGN ").append(partialRefundAmount);
+        }
+        if (outcome == DisputeOutcome.FAVOUR_BUYER && computedRefundAmount != null) {
+            if (noteText.length() > 0) noteText.append(" | ");
+            noteText.append("Refund amount: NGN ").append(computedRefundAmount);
+            if (faultType != null) {
+                noteText.append(" (fault: ").append(faultType.name()).append(")");
+            }
         }
 
         d.setStatus(DisputeStatus.RESOLVED);
@@ -250,10 +292,17 @@ public class DisputeService {
         d.setResolutionNotes(noteText.length() > 0 ? noteText.toString() : null);
         Dispute saved = disputeRepository.save(d);
 
-        // Notify both parties
-        String body = "The dispute on \"" + tx.getItemTitle() + "\" has been resolved: "
-                + outcome.name() + "."
-                + (notes != null && !notes.isBlank() ? " Admin notes: " + notes : "");
+        // Notify both parties — include refund amount when applicable
+        StringBuilder bodyBuilder = new StringBuilder();
+        bodyBuilder.append("The dispute on \"").append(tx.getItemTitle())
+                .append("\" has been resolved: ").append(outcome.name()).append(".");
+        if (computedRefundAmount != null && outcome == DisputeOutcome.FAVOUR_BUYER) {
+            bodyBuilder.append(" Refund amount: NGN ").append(computedRefundAmount).append(".");
+        }
+        if (notes != null && !notes.isBlank()) {
+            bodyBuilder.append(" Admin notes: ").append(notes);
+        }
+        String body = bodyBuilder.toString();
         notificationService.createInAppNotification(tx.getBuyer(),
                 "Dispute Resolved", body);
         notificationService.createInAppNotification(tx.getSeller(),
