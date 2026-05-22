@@ -31,15 +31,18 @@ public class TransactionService {
     private final UserRepository userRepository;
     private final TransactionValidationService validationService;
     private final NotificationService notificationService;
+    private final FeeAgreementService feeAgreementService;
 
     public TransactionService(TransactionRepository transactionRepository,
                               UserRepository userRepository,
                               TransactionValidationService validationService,
-                              NotificationService notificationService) {
+                              NotificationService notificationService,
+                              FeeAgreementService feeAgreementService) {
         this.transactionRepository = transactionRepository;
         this.userRepository = userRepository;
         this.validationService = validationService;
         this.notificationService = notificationService;
+        this.feeAgreementService = feeAgreementService;
     }
 
     /**
