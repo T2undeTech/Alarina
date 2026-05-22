@@ -76,6 +76,10 @@ public class TransactionService {
         log.info("Transaction created: id={}, buyerId={}, sellerId={}, amount={}",
                 saved.getId(), managedBuyer.getId(), seller.getId(), saved.getAgreedAmount());
 
+        // Record bilateral consent skeleton — buyer agreed by creating;
+        // seller consent will be set when they accept the transaction.
+        feeAgreementService.createFeeAgreement(saved);
+
         notificationService.createInAppNotification(
                 seller,
                 "New Transaction Request",
