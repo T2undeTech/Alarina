@@ -52,6 +52,7 @@ public class EscrowEngineService {
     private final TransactionFeeService transactionFeeService;
     private final NotificationService notificationService;
     private final ManualDeliveryService manualDeliveryService;
+    private final FeeAgreementService feeAgreementService;
 
 
     /**
@@ -67,6 +68,7 @@ public class EscrowEngineService {
                                TransactionFeeService transactionFeeService,
                                NotificationService notificationService,
                                ManualDeliveryService manualDeliveryService,
+                               FeeAgreementService feeAgreementService,
                                @Lazy EscrowEngineService self) {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
@@ -74,6 +76,7 @@ public class EscrowEngineService {
         this.transactionFeeService = transactionFeeService;
         this.notificationService = notificationService;
         this.manualDeliveryService = manualDeliveryService;
+        this.feeAgreementService = feeAgreementService;
         this.self = self;
     }
 
@@ -283,11 +286,19 @@ public class EscrowEngineService {
         log.info("Transaction completed: txId={}, escrowReleased=true, fees=[buyer={}, seller={}]",
                 tx.getId(), buyerFee, sellerFee);
 
-        notificationService.createInAppNotification(
-                tx.getSeller(),
-                "Payment Released",
-                "Funds for \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + ") have been released to you.");
+// Enrich the seller's payment-released notification with the net
+        // amount (after fee deduction) if a FeeAgreement exists. Legacy
+        // transactions (pre-Addendum-1) have no agreement row — fall back
+        // to the generic message in that case.
+        String sellerBody = feeAgreementService.findForTransactionId(tx.getId())
+                .map(agreement -> "Funds for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                        + ") have been released. Net amount after fee deduction: NGN "
+                        + agreement.getSellerNetAmount() + " (platform fee: NGN "
+                        + agreement.getSellerFee() + ").")
+                .orElseGet(() -> "Funds for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                        + ") have been released to you.");
+        notificationService.createInAppNotification(tx.getSeller(),
+                "Payment Released", sellerBody);
         notificationService.createInAppNotification(
                 tx.getBuyer(),
                 "Transaction Complete",
