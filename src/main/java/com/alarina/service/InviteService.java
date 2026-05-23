@@ -93,7 +93,7 @@ public class InviteService {
             String seed = inviterId + ":" + Instant.now().toEpochMilli()
                     + ":" + UUID.randomUUID();
             String token = HmacUtil.computeHmac(seed, hmacSecret).substring(0, TOKEN_LENGTH);
-            if (!inviteLinkRepository.existsByToken(token)) {
+            if (inviteLinkRepository.findByToken(token).isEmpty()) {
                 return token;
             }
             log.warn("Token collision on attempt {} — retrying", attempt);
