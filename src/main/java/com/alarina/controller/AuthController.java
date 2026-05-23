@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.alarina.service.InviteService;
+import org.springframework.web.bind.annotation.RequestParam;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -21,14 +23,16 @@ public class AuthController {
 
     private final UserService userService;
     private final AuthService authService;
+    private final InviteService inviteService;
 
-    public AuthController(UserService userService, AuthService authService) {
+    public AuthController(UserService userService, AuthService authService, InviteService inviteService) {
         this.userService = userService;
         this.authService = authService;
+        this.inviteService = inviteService;
     }
 
     @PostMapping("/register")
-    public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request, @RequestParam(value = "token", required = false) String inviteToken) {
         User user = userService.register(request);
         RegisterResponse body = new RegisterResponse(
                 user.getId(),
@@ -37,6 +41,9 @@ public class AuthController {
                 user.getRole().name(),
                 user.getKycStatus().name()
         );
+        // Process invite token if provided. NEVER throws — invite failures
+        // are logged inside the service and do not propagate.
+        inviteService.processExternalInviteOnSignup(inviteToken, user);
         return ResponseEntity.status(HttpStatus.CREATED).body(body);
     }
 
