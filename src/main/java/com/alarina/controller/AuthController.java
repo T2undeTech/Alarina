@@ -34,6 +34,9 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request, @RequestParam(value = "token", required = false) String inviteToken) {
         User user = userService.register(request);
+        // Process invite token if provided. NEVER throws — invite failures
+        // are logged inside the service and do not propagate.
+        inviteService.processExternalInviteOnSignup(inviteToken, user);
         RegisterResponse body = new RegisterResponse(
                 user.getId(),
                 user.getEmail(),
@@ -41,9 +44,7 @@ public class AuthController {
                 user.getRole().name(),
                 user.getKycStatus().name()
         );
-        // Process invite token if provided. NEVER throws — invite failures
-        // are logged inside the service and do not propagate.
-        inviteService.processExternalInviteOnSignup(inviteToken, user);
+
         return ResponseEntity.status(HttpStatus.CREATED).body(body);
     }
 
