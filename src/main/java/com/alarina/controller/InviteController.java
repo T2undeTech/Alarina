@@ -49,9 +49,9 @@ public class InviteController {
     public ResponseEntity<InviteLinkResponse> generateLink(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody(required = false) GenerateInviteLinkRequest request) {
-        User inviter = userRepository.findById(principal.getId())
+        User inviter = userRepository.findById(principal.getUserId())
                 .orElseThrow(() -> new EntityValidationException(
-                        "Authenticated user not found: " + principal.getId()));
+                        "Authenticated user not found: " + principal.getUserId()));
 
         String note = (request != null) ? request.note() : null;
         InviteLink link = inviteService.generateInviteLink(inviter, note);
