@@ -30,6 +30,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmail(String email);
 
     /**
+     * Find a user by their phone number — used by InviteService to
+     * resolve recipients invited by phone instead of email.
+     */
+    Optional<User> findByPhoneNumber(String phoneNumber);
+
+    /**
      * Check whether an account already exists with this email — used by
      * the registration service to reject duplicate sign-ups.
      */
