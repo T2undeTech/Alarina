@@ -13,6 +13,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Convert;
+import jakarta.persistence.UniqueConstraint;
+import com.alarina.util.AesConverter;
 
 import java.time.Instant;
 
@@ -27,7 +30,12 @@ import java.time.Instant;
  * created and never edited — only a createdAt is needed.
  */
 @Entity
-@Table(name = "ratings")
+@Table(name = "ratings", uniqueConstraints = {
+        @UniqueConstraint(
+                name = "uk_ratings_tx_rater",
+                columnNames = {"transaction_id", "rater_id"})
+})
+
 public class Rating {
 
     @Id
@@ -59,7 +67,8 @@ public class Rating {
     private int score;
 
     /** Optional free-text comment. */
-    @Column(length = 1000)
+    @Convert(converter = AesConverter.class)
+    @Column(length = 6000)  // expanded for AES-GCM + base64 ciphertext overhead
     private String comment;
 
     @Column(nullable = false, updatable = false)
