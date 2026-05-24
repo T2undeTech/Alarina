@@ -1,0 +1,40 @@
+<!--
+  Flash message fragment — src/main/resources/templates/common/flash.html
+  Include in any page with:
+    <div th:replace="~{common/flash :: messages}"></div>
+
+  Reads from the Thymeleaf model:
+    successMessage — set via redirectAttributes.addFlashAttribute("successMessage", ...)
+    errorMessage   — set via redirectAttributes.addFlashAttribute("errorMessage",   ...)
+    infoMessage    — set via redirectAttributes.addFlashAttribute("infoMessage",    ...)
+-->
+<div th:fragment="messages"
+     xmlns:th="http://www.thymeleaf.org">
+
+    <!-- Success message -->
+    <div th:if="${successMessage}"
+         class="alert alert-alarina-success alert-dismissible d-flex align-items-center mb-3"
+         role="alert">
+        <i class="bi bi-check-circle-fill me-2 fs-5"></i>
+        <div th:text="${successMessage}">Success message here.</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+
+    <!-- Error message -->
+    <div th:if="${errorMessage}"
+         class="alert alert-alarina-error alert-dismissible d-flex align-items-center mb-3"
+         role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+        <div th:text="${errorMessage}">Error message here.</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+
+    <!-- Info message -->
+    <div th:if="${infoMessage}"
+         class="alert alert-alarina-info alert-dismissible d-flex align-items-center mb-3"
+         role="alert">
+        <i class="bi bi-info-circle-fill me-2 fs-5"></i>
+        <div th:text="${infoMessage}">Info message here.</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+</div>
