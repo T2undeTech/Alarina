@@ -23,31 +23,28 @@
         <!-- Notification list -->
         <div class="list-group list-group-flush" th:unless="${notifications.isEmpty()}">
             <div th:each="n : ${notifications}"
-                 th:id="|notification-${n.notificationId}|"
+                 th:id="|notification-${n.id}|"
                  class="list-group-item list-group-item-action py-3 px-4"
-                 th:classappend="${!n.read} ? 'border-start border-4 border-primary'"
+                 th:classappend="${n.status.name() != 'READ'} ? 'border-start border-4 border-primary'"
                  style="cursor:pointer"
-                 th:onclick="|markRead([[${n.notificationId}]])|">
+                 th:onclick="|markRead([[${n.id}]])|">
 
                 <div class="d-flex justify-content-between align-items-start">
-                    <div>
-                        <!-- Icon by notification type -->
-                        <i class="bi me-2 text-alarina-navy"
-                           th:classappend="${n.type == 'PAYMENT'} ? 'bi-cash-coin'
-                              : (${n.type == 'DISPUTE'} ? 'bi-exclamation-triangle'
-                              : (${n.type == 'KYC'}     ? 'bi-person-check'
-                              : 'bi-info-circle'))">
-                        </i>
-                        <strong th:text="${n.type}" class="text-alarina-navy"></strong>
+                    <div class="flex-grow-1 me-3">
+                        <i class="bi bi-info-circle me-2 text-alarina-navy"></i>
+                        <strong th:text="${n.title}" class="text-alarina-navy">Title</strong>
+                        <span class="badge bg-light text-muted border ms-2 small"
+                              th:text="${n.channel}">CHANNEL</span>
                     </div>
-                    <small class="text-muted ms-3 text-nowrap"
-                           th:text="${#temporals.format(n.createdAt, 'd MMM yyyy, HH:mm')}">
+                    <small class="text-muted text-nowrap"
+                           th:text="${#temporals.format(n.createdAt, 'd MMM yyyy, HH:mm', 'Africa/Lagos')}">
+                        timestamp
                     </small>
                 </div>
 
-                <p class="mb-0 mt-1 small text-muted" th:text="${n.message}"></p>
-                <span th:if="${!n.read}"
-                      class="badge bg-alarina-navy text-white small mt-1">New</span>
+                <p class="mb-0 mt-1 small text-muted" th:text="${n.body}">Body text.</p>
+                <span th:if="${n.status.name() != 'READ'}"
+                      class="badge bg-alarina-navy text-white small mt-1 unread-flag">New</span>
             </div>
         </div>
     </div>
@@ -61,8 +58,8 @@
         });
         const el = document.getElementById('notification-' + id);
         if (el) el.classList.remove('border-start', 'border-4', 'border-primary');
-        const newBadge = el?.querySelector('.badge');
-        if (newBadge) newBadge.remove();
+        const unreadFlag = el?.querySelector('.unread-flag');
+        if (unreadFlag) unreadFlag.remove();
     }
 </script>
 
