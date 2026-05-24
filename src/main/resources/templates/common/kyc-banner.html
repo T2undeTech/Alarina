@@ -1,0 +1,42 @@
+<!--
+  KYC status banner — src/main/resources/templates/common/kyc-banner.html
+  Shows a contextual banner based on the user's KYC status.
+  Usage: <div th:replace="~{common/kyc-banner :: kyc-banner(${user})}"></div>
+
+  - PENDING / NOT_SUBMITTED: gold banner prompting upload.
+  - REJECTED: red banner prompting resubmit.
+  - VERIFIED: nothing rendered.
+-->
+<div th:fragment="kyc-banner(user)"
+     xmlns:th="http://www.thymeleaf.org">
+
+    <!-- PENDING: remind user to upload KYC document -->
+    <div th:if="${user.kycStatus.name() == 'PENDING'
+            or user.kycStatus.name() == 'NOT_SUBMITTED'}"
+         class="kyc-pending d-flex align-items-center gap-3 mb-4">
+        <i class="bi bi-person-badge fs-4 text-warning"></i>
+        <div>
+            <strong>Identity Verification Required</strong>
+            <p class="mb-0 small">
+                Please <a href="/kyc/upload" class="fw-bold text-dark">upload your identity document</a>
+                to verify your account and unlock all transaction features.
+            </p>
+        </div>
+    </div>
+
+    <!-- REJECTED: warn user and prompt resubmission -->
+    <div th:if="${user.kycStatus.name() == 'REJECTED'}"
+         class="kyc-rejected d-flex align-items-center gap-3 mb-4">
+        <i class="bi bi-x-circle fs-4 text-danger"></i>
+        <div>
+            <strong>Identity Verification Not Accepted</strong>
+            <p class="mb-0 small">
+                Your document was not accepted.
+                <a href="/kyc/upload" class="fw-bold text-danger">Upload a new document</a>
+                to try again.
+            </p>
+        </div>
+    </div>
+
+    <!-- VERIFIED: nothing rendered -->
+</div>
