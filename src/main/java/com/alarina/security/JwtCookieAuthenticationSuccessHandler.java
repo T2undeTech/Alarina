@@ -1,0 +1,65 @@
+package com.alarina.security;
+
+import com.alarina.config.JwtProperties;
+import com.alarina.service.JwtService;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+
+/**
+ * Called by Spring Security's formLogin after a successful authentication
+ * via POST /auth/login. Generates a JWT for the authenticated user, writes
+ * it to the 'alarina_jwt' HttpOnly cookie, and redirects the browser to a
+ * role-appropriate dashboard.
+ *
+ * Phase 6 verification depends on this exact cookie name and properties.
+ */
+@Component
+public class JwtCookieAuthenticationSuccessHandler implements AuthenticationSuccessHandler {
+
+    public static final String JWT_COOKIE_NAME = "alarina_jwt";
+
+    private final JwtService jwtService;
+    private final long expirationMs;
+
+    public JwtCookieAuthenticationSuccessHandler(JwtService jwtService,
+                                                 JwtProperties jwtProperties) {
+        this.jwtService   = jwtService;
+        this.expirationMs = jwtProperties.getAccessTokenExpirationMs();
+    }
+
+    @Override
+    public void onAuthenticationSuccess(HttpServletRequest request,
+                                        HttpServletResponse response,
+                                        Authentication authentication) throws IOException {
+
+        UserDetails userDetails = (UserDetails) authentication.getPrincipal();
+        String jwt = jwtService.generateToken(userDetails);
+
+        Cookie cookie = new Cookie(JWT_COOKIE_NAME, jwt);
+        cookie.setHttpOnly(true);            // JavaScript cannot read this cookie
+        cookie.setSecure(false);             // true in production over HTTPS
+        cookie.setPath("/");
+        cookie.setMaxAge((int) (expirationMs / 1000));
+        response.addCookie(cookie);
+
+        // Redirect by role. authorities are populated by CustomUserDetailsService
+        // as ROLE_ADMIN / ROLE_BUYER / ROLE_SELLER.
+        String role = authentication.getAuthorities().stream()
+                .findFirst()
+                .map(a -> a.getAuthority().replace("ROLE_", ""))
+                .orElse("BUYER");
+
+        switch (role) {
+            case "ADMIN"  -> response.sendRedirect("/admin/dashboard");
+            case "SELLER" -> response.sendRedirect("/seller/dashboard");
+            default        -> response.sendRedirect("/buyer/dashboard");
+        }
+    }
+}
