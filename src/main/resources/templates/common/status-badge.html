@@ -1,0 +1,28 @@
+<!--
+  Status badge fragment — src/main/resources/templates/common/status-badge.html
+  Usage: <th:block th:replace="~{common/status-badge :: badge(${txn.status})}"/>
+
+  Renders a coloured Bootstrap badge for each TransactionStatus value.
+  The CSS class is built dynamically from the status name:
+    e.g. status=FUNDED -> class="status-funded" -> green background.
+-->
+<th:block th:fragment="badge(status)"
+          xmlns:th="http://www.thymeleaf.org">
+  <span class="badge rounded-pill px-3 py-2"
+        th:classappend="|status-${#strings.toLowerCase(status)}|"
+        th:text="${status}">
+    STATUS
+  </span>
+</th:block>
+
+<!--
+  Return status badge fragment.
+  Usage: <th:block th:replace="~{common/status-badge :: return-badge(${return.returnStatus})}"/>
+-->
+<th:block th:fragment="return-badge(returnStatus)"
+          xmlns:th="http://www.thymeleaf.org">
+  <span class="badge rounded-pill px-3 py-2 bg-secondary"
+        th:text="${returnStatus}">
+    STATUS
+  </span>
+</th:block>
