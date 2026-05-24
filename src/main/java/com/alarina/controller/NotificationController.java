@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.security.Principal;
 import java.time.Instant;
@@ -77,6 +78,7 @@ public class NotificationController {
      */
     @PostMapping("/{id}/read")
     @ResponseBody
+    @Transactional
     public ResponseEntity<String> markRead(@PathVariable Long id, Principal principal) {
         notificationRepository.findById(id).ifPresent(n -> {
             if (n.getRecipient().getEmail().equals(principal.getName())) {
