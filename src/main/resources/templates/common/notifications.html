@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Notifications — Alarina')}"></head>
+<body class="bg-light">
+<div th:replace="~{common/layout :: navbar}"></div>
+<main class="container py-4">
+
+    <div class="page-title-bar">
+        <h2><i class="bi bi-bell me-2"></i>Notifications</h2>
+        <p>All activity updates for your account.</p>
+    </div>
+
+    <div class="alarina-card p-0">
+
+        <!-- Empty state -->
+        <div th:if="${notifications.isEmpty()}" class="text-center py-5 text-muted">
+            <i class="bi bi-bell-slash fs-1 d-block mb-3"></i>
+            <p class="mb-0">No notifications yet. They will appear here as transactions progress.</p>
+        </div>
+
+        <!-- Notification list -->
+        <div class="list-group list-group-flush" th:unless="${notifications.isEmpty()}">
+            <div th:each="n : ${notifications}"
+                 th:id="|notification-${n.notificationId}|"
+                 class="list-group-item list-group-item-action py-3 px-4"
+                 th:classappend="${!n.read} ? 'border-start border-4 border-primary'"
+                 style="cursor:pointer"
+                 th:onclick="|markRead([[${n.notificationId}]])|">
+
+                <div class="d-flex justify-content-between align-items-start">
+                    <div>
+                        <!-- Icon by notification type -->
+                        <i class="bi me-2 text-alarina-navy"
+                           th:classappend="${n.type == 'PAYMENT'} ? 'bi-cash-coin'
+                              : (${n.type == 'DISPUTE'} ? 'bi-exclamation-triangle'
+                              : (${n.type == 'KYC'}     ? 'bi-person-check'
+                              : 'bi-info-circle'))">
+                        </i>
+                        <strong th:text="${n.type}" class="text-alarina-navy"></strong>
+                    </div>
+                    <small class="text-muted ms-3 text-nowrap"
+                           th:text="${#temporals.format(n.createdAt, 'd MMM yyyy, HH:mm')}">
+                    </small>
+                </div>
+
+                <p class="mb-0 mt-1 small text-muted" th:text="${n.message}"></p>
+                <span th:if="${!n.read}"
+                      class="badge bg-alarina-navy text-white small mt-1">New</span>
+            </div>
+        </div>
+    </div>
+</main>
+
+<script>
+    function markRead(id) {
+        fetch('/notifications/' + id + '/read', {
+            method: 'POST',
+            headers: {'X-CSRF-TOKEN': document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] || ''}
+        });
+        const el = document.getElementById('notification-' + id);
+        if (el) el.classList.remove('border-start', 'border-4', 'border-primary');
+        const newBadge = el?.querySelector('.badge');
+        if (newBadge) newBadge.remove();
+    }
+</script>
+
+<footer class="footer py-3 bg-alarina-navy text-center mt-4">
+    <span class="text-white-50 small">&copy; 2024 Alarina Smart Escrow</span>
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+        integrity="sha384-YvpcrYf0tY3lHB60NNkmXc4s9bIOgUxi8T/jzmRMNNTl4GiCNsGQhgYimGXSLRaK"
+        crossorigin="anonymous"></script>
+</body>
+</html>
