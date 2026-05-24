@@ -1,0 +1,88 @@
+package com.alarina.controller;
+
+import com.alarina.controller.dto.RegisterRequest;
+import com.alarina.model.entity.User;
+import com.alarina.service.InviteService;
+import com.alarina.service.UserService;
+import jakarta.validation.Valid;
+import org.springframework.stereotype.Controller;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+/**
+ * Browser-facing auth pages.
+ *
+ *  GET  /auth/login    → renders templates/auth/login.html
+ *                        (POST /auth/login is handled by Spring Security formLogin
+ *                         — no method here for that.)
+ *  GET  /auth/register → renders templates/auth/register.html
+ *  POST /auth/register → processes the form-encoded registration, optionally
+ *                        consumes an invite token, redirects to /auth/login
+ *                        with a flash message.
+ *  POST /auth/logout   → handled by Spring Security logout configuration.
+ */
+@Controller
+@RequestMapping("/auth")
+public class AuthWebController {
+
+    private final UserService userService;
+    private final InviteService inviteService;
+
+    public AuthWebController(UserService userService, InviteService inviteService) {
+        this.userService   = userService;
+        this.inviteService = inviteService;
+    }
+
+    @GetMapping("/login")
+    public String showLoginForm() {
+        return "auth/login";
+    }
+
+    @GetMapping("/register")
+    public String showRegisterForm() {
+        return "auth/register";
+    }
+
+    @PostMapping("/register")
+    public String processRegister(
+            @Valid @ModelAttribute RegisterRequest request,
+            BindingResult binding,
+            @RequestParam(value = "token", required = false) String inviteToken,
+            RedirectAttributes ra) {
+
+        String redirectIfFail = "redirect:/auth/register"
+                + (inviteToken != null && !inviteToken.isBlank()
+                ? "?token=" + inviteToken : "");
+
+        if (binding.hasErrors()) {
+            String firstError = binding.getAllErrors().get(0).getDefaultMessage();
+            ra.addFlashAttribute("errorMessage",
+                    firstError != null ? firstError : "Please correct the form errors.");
+            return redirectIfFail;
+        }
+
+        try {
+            User newUser = userService.register(request);
+
+            // If the user arrived via an invite link, consume the token.
+            // processExternalInviteOnSignup is documented as never throwing —
+            // invite failures are logged inside the service.
+            if (inviteToken != null && !inviteToken.isBlank()) {
+                inviteService.processExternalInviteOnSignup(inviteToken, newUser);
+            }
+
+            ra.addFlashAttribute("successMessage",
+                    "Account created. Please sign in.");
+            return "redirect:/auth/login";
+
+        } catch (Exception e) {
+            ra.addFlashAttribute("errorMessage", e.getMessage());
+            return redirectIfFail;
+        }
+    }
+}
