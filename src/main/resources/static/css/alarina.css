@@ -1,0 +1,139 @@
+/* ================================================================
+   ALARINA CUSTOM CSS
+   src/main/resources/static/css/alarina.css
+   Bootstrap 5.3 CSS variable overrides and Alarina brand styles.
+   ================================================================ */
+
+/* ── Brand colour palette ─────────────────────────────────────── */
+:root {
+    --alarina-navy:       #1A3A6B;   /* Primary brand: deep navy blue  */
+    --alarina-gold:       #F5A623;   /* Accent: warm amber/gold        */
+    --alarina-green:      #2E7D32;   /* Success: seller / confirmed    */
+    --alarina-red:        #B71C1C;   /* Danger: dispute / error        */
+    --alarina-light-blue: #EEF2FA;   /* Card backgrounds               */
+    --alarina-border:     #D0DEFF;   /* Border colour                  */
+
+    /* Override Bootstrap primary colour with Alarina navy */
+    --bs-primary:         #1A3A6B;
+    --bs-primary-rgb:     26, 58, 107;
+}
+
+/* ── Background utility classes ──────────────────────────────── */
+.bg-alarina-navy  { background-color: var(--alarina-navy) !important; }
+.bg-alarina-gold  { background-color: var(--alarina-gold) !important; }
+.bg-alarina-green { background-color: var(--alarina-green) !important; }
+.bg-alarina-light { background-color: var(--alarina-light-blue) !important; }
+
+/* ── Text utility classes ─────────────────────────────────────── */
+.text-alarina-navy  { color: var(--alarina-navy) !important; }
+.text-alarina-gold  { color: var(--alarina-gold) !important; }
+.text-alarina-green { color: var(--alarina-green) !important; }
+
+/* ── Button overrides ─────────────────────────────────────────── */
+.btn-alarina-primary {
+    background-color: var(--alarina-navy);
+    border-color:     var(--alarina-navy);
+    color:            #ffffff;
+}
+.btn-alarina-primary:hover {
+    background-color: #122b52;
+    border-color:     #122b52;
+    color:            #ffffff;
+}
+.btn-alarina-gold {
+    background-color: var(--alarina-gold);
+    border-color:     var(--alarina-gold);
+    color:            #1A3A6B;
+    font-weight:      700;
+}
+.btn-alarina-gold:hover {
+    background-color: #d98f1a;
+    border-color:     #d98f1a;
+    color:            #1A3A6B;
+}
+
+/* ── Transaction status badges ───────────────────────────────── */
+.status-initiated   { background-color: #E3F2FD; color: #0D47A1; }
+.status-funded      { background-color: #E8F5E9; color: #1B5E20; }
+.status-dispatched  { background-color: #FFF8E1; color: #F57F17; }
+.status-confirmed   { background-color: #E8F5E9; color: #1B5E20; }
+.status-disputed    { background-color: #FDECEA; color: #B71C1C; }
+.status-completed   { background-color: #E8F5E9; color: #1B5E20; font-weight:700; }
+.status-refunded    { background-color: #EDE7F6; color: #4A148C; }
+
+/* ── Alarina card style ─────────────────────────────────────── */
+.alarina-card {
+    border:        1px solid var(--alarina-border);
+    border-radius: 12px;
+    box-shadow:    0 2px 12px rgba(26, 58, 107, 0.08);
+    background:    #ffffff;
+}
+.alarina-card .card-header {
+    background-color: var(--alarina-light-blue);
+    border-bottom:    1px solid var(--alarina-border);
+    border-radius:    12px 12px 0 0;
+    font-weight:      700;
+    color:            var(--alarina-navy);
+}
+
+/* ── KYC status indicator ─────────────────────────────────────── */
+.kyc-pending  { border-left: 4px solid var(--alarina-gold);
+    background: #FEF3DC; padding: 10px 16px; border-radius: 4px; }
+.kyc-verified { border-left: 4px solid var(--alarina-green);
+    background: #E6F4EE; padding: 10px 16px; border-radius: 4px; }
+.kyc-rejected { border-left: 4px solid var(--alarina-red);
+    background: #FDECEA; padding: 10px 16px; border-radius: 4px; }
+
+/* ── Delivery Code display ────────────────────────────────────── */
+.delivery-code-box {
+    font-family:      "Courier New", monospace;
+    font-size:        1.8rem;
+    font-weight:      700;
+    letter-spacing:   0.15em;
+    color:            var(--alarina-navy);
+    background:       var(--alarina-light-blue);
+    border:           2px solid var(--alarina-navy);
+    border-radius:    8px;
+    padding:          16px 32px;
+    display:          inline-block;
+    user-select:      all;
+}
+
+/* ── Return status progress steps ────────────────────────────── */
+.return-step { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.return-step-dot { width: 24px; height: 24px; border-radius: 50%;
+    border: 2px solid var(--alarina-border); flex-shrink: 0; }
+.return-step-dot.completed { background: var(--alarina-green);
+    border-color: var(--alarina-green); }
+.return-step-dot.active    { background: var(--alarina-gold);
+    border-color: var(--alarina-gold); }
+
+/* ── Flash message styles ───────────────────────────────────── */
+.alert-alarina-success { background: #E6F4EE; border-color: var(--alarina-green);
+    color: #1B5E20; border-left: 4px solid var(--alarina-green); }
+.alert-alarina-error   { background: #FDECEA; border-color: var(--alarina-red);
+    color: #7F0000; border-left: 4px solid var(--alarina-red); }
+.alert-alarina-info    { background: var(--alarina-light-blue);
+    border-color: var(--alarina-navy);
+    color: var(--alarina-navy); border-left: 4px solid var(--alarina-navy); }
+
+/* ── Table improvements ───────────────────────────────────────── */
+.table-alarina thead th { background-color: var(--alarina-navy); color: #ffffff; }
+.table-alarina tbody tr:hover { background-color: var(--alarina-light-blue); }
+
+/* ── Page title strip ─────────────────────────────────────────── */
+.page-title-bar {
+    background:    var(--alarina-navy);
+    color:         #ffffff;
+    padding:       20px 24px;
+    border-radius: 12px;
+    margin-bottom: 24px;
+}
+.page-title-bar h2 { margin: 0; font-size: 1.5rem; font-weight: 700; }
+.page-title-bar p  { margin: 4px 0 0; color: rgba(255,255,255,0.7); font-size:.9rem; }
+
+/* ── Responsive adjustments ─────────────────────────────────────*/
+@media (max-width: 768px) {
+    .delivery-code-box { font-size: 1.2rem; padding: 12px 16px; }
+    .page-title-bar h2 { font-size: 1.2rem; }
+}
