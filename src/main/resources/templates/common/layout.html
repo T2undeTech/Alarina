@@ -54,7 +54,7 @@
             <ul class="navbar-nav me-auto mb-2 mb-lg-0">
 
                 <!-- BUYER navigation -->
-                <sec:authorize access="hasRole('BUYER')">
+                <th:block sec:authorize="hasRole('BUYER')">
                     <li class="nav-item">
                         <a class="nav-link" th:classappend="${currentPath.startsWith('/buyer/dashboard')} ? 'active'"
                            href="/buyer/dashboard"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a>
@@ -63,10 +63,10 @@
                         <a class="nav-link" href="/buyer/transactions/create">
                             <i class="bi bi-plus-circle me-1"></i>New Transaction</a>
                     </li>
-                </sec:authorize>
+                </th:block>
 
                 <!-- SELLER navigation -->
-                <sec:authorize access="hasRole('SELLER')">
+                <th:block sec:authorize="hasRole('SELLER')">
                     <li class="nav-item">
                         <a class="nav-link" th:classappend="${currentPath.startsWith('/seller/dashboard')} ? 'active'"
                            href="/seller/dashboard"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a>
@@ -75,10 +75,10 @@
                         <a class="nav-link" href="/seller/bank-account">
                             <i class="bi bi-bank me-1"></i>Bank Account</a>
                     </li>
-                </sec:authorize>
+                </th:block>
 
                 <!-- ADMIN navigation -->
-                <sec:authorize access="hasRole('ADMIN')">
+                <th:block sec:authorize="hasRole('ADMIN')">
                     <li class="nav-item">
                         <a class="nav-link" href="/admin/dashboard">
                             <i class="bi bi-shield-check me-1"></i>Admin</a>
@@ -91,7 +91,7 @@
                         <a class="nav-link" href="/admin/disputes">
                             <i class="bi bi-exclamation-triangle me-1"></i>Disputes</a>
                     </li>
-                </sec:authorize>
+                </th:block>
 
                 <!-- All authenticated users -->
                 <li class="nav-item">
