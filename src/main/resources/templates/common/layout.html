@@ -56,7 +56,7 @@
                 <!-- BUYER navigation -->
                 <sec:authorize access="hasRole('BUYER')">
                     <li class="nav-item">
-                        <a class="nav-link" th:classappend="${#request.requestURI.startsWith('/buyer/dashboard')} ? 'active'"
+                        <a class="nav-link" th:classappend="${currentPath.startsWith('/buyer/dashboard')} ? 'active'"
                            href="/buyer/dashboard"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a>
                     </li>
                     <li class="nav-item">
@@ -68,7 +68,7 @@
                 <!-- SELLER navigation -->
                 <sec:authorize access="hasRole('SELLER')">
                     <li class="nav-item">
-                        <a class="nav-link" th:classappend="${#request.requestURI.startsWith('/seller/dashboard')} ? 'active'"
+                        <a class="nav-link" th:classappend="${currentPath.startsWith('/seller/dashboard')} ? 'active'"
                            href="/seller/dashboard"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a>
                     </li>
                     <li class="nav-item">
