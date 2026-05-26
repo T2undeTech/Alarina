@@ -3,10 +3,8 @@ package com.alarina.config;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
-import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.ModelAttribute;
-import java.util.function.Supplier;
+
 
 /**
  * Exposes the current request URI to every Thymeleaf view as ${currentPath}.
@@ -31,33 +29,5 @@ public class GlobalModelAttributes {
     public String currentPath(HttpServletRequest request) {
         String uri = request.getRequestURI();
         return uri != null ? uri : "";
-    }
-
-    /**
-     * Resolves the current CsrfToken into a model attribute named "csrf"
-     * for use in Thymeleaf forms.
-     *
-     * <p>Spring Security 6 stores the CSRF token in the request attribute as
-     * a Supplier<CsrfToken> (deferred loading). Thymeleaf's auto-injection
-     * via CsrfRequestDataValueProcessor handles this for forms rendered by
-     * Spring's built-in form-login, but for custom POST forms on authenticated
-     * pages (logout, KYC submit, etc.) the deferred Supplier sometimes is not
-     * unwrapped in time, causing the hidden _csrf input to be missing — which
-     * the CsrfFilter then rejects with HTTP 403.
-     *
-     * <p>This method unwraps the Supplier eagerly and exposes the CsrfToken
-     * directly, letting templates render the hidden input explicitly.
-     */
-    @ModelAttribute("csrf")
-    public CsrfToken resolveCsrfToken(HttpServletRequest request) {
-        Object attr = request.getAttribute(CsrfToken.class.getName());
-        if (attr instanceof CsrfToken token) {
-            return token;
-        }
-        if (attr instanceof Supplier<?> supplier) {
-            Object resolved = supplier.get();
-            return (resolved instanceof CsrfToken token) ? token : null;
-        }
-        return null;
     }
 }
