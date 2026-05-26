@@ -10,7 +10,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
 
 /**
@@ -49,7 +49,7 @@ public class WebSecurityConfig {
                 // fetch() POST can include it as X-XSRF-TOKEN.
                 // /webhooks/** is exempted because Paystack cannot send a CSRF token.
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRepository(new HttpSessionCsrfTokenRepository())
                         .csrfTokenRequestHandler(new EagerCsrfTokenRequestHandler())
                         .ignoringRequestMatchers("/webhooks/**")
                 )
