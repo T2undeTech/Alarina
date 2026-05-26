@@ -50,8 +50,8 @@ public class WebSecurityConfig {
                 // /webhooks/** is exempted because Paystack cannot send a CSRF token.
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
-                        .ignoringRequestMatchers("/webhooks/**", "/auth/logout")
+                        .csrfTokenRequestHandler(new EagerCsrfTokenRequestHandler())
+                        .ignoringRequestMatchers("/webhooks/**")
                 )
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
