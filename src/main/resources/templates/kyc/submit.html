@@ -46,12 +46,6 @@
     <div class="alarina-card p-4">
         <form method="post" th:action="@{/kyc/submit}" th:object="${kycSubmitRequest}" novalidate>
 
-            <!-- Explicit CSRF token. See GlobalModelAttributes#resolveCsrfToken
-     for why this is needed instead of relying on auto-injection. -->
-            <input type="hidden" th:if="${csrf != null}"
-                   th:name="${csrf.parameterName}"
-                   th:value="${csrf.token}"/>
-
             <!-- BVN -->
             <div class="mb-3">
                 <label for="bvn" class="form-label fw-semibold">
