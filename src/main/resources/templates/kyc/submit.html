@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Submit KYC — Alarina')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 720px;">
+
+    <!-- Flash messages -->
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <!-- Inline error message (set by controller on service failure) -->
+    <div th:if="${errorMessage}" class="alert alert-danger border-0 mb-4"
+         th:text="${errorMessage}">Error</div>
+
+    <!-- Page title -->
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-person-badge me-2"></i>Identity Verification</h2>
+        <p class="mb-0 text-white-50">
+            Submit your BVN and NIN to verify your identity with Alarina.
+        </p>
+    </div>
+
+    <!-- Industry-context explanation -->
+    <div class="alert alert-info border-0 mb-4">
+        <strong>Why we need this:</strong>
+        Alarina verifies all users through the Nigerian banking and identity systems
+        before allowing transactions. Your BVN (Bank Verification Number) and NIN
+        (National Identification Number) are encrypted at rest using AES-256 and are
+        never shared with other users. This is the same identity-verification standard
+        used by Paystack, Flutterwave, and other regulated Nigerian fintech platforms.
+    </div>
+
+    <!-- REJECTED resubmission notice -->
+    <div th:if="${user.kycStatus.name() == 'REJECTED'}"
+         class="alert alert-warning border-0 mb-4">
+        <strong>Previous submission was rejected.</strong>
+        Please check that your BVN and NIN values are correct, then resubmit. Your
+        previous values are pre-filled below so you only need to correct what was wrong.
+    </div>
+
+    <!-- Submit form -->
+    <div class="alarina-card p-4">
+        <form method="post" th:action="@{/kyc/submit}"
+              th:object="${kycSubmitRequest}" novalidate>
+
+            <!-- BVN -->
+            <div class="mb-3">
+                <label for="bvn" class="form-label fw-semibold">
+                    Bank Verification Number (BVN)
+                </label>
+                <input type="text"
+                       class="form-control"
+                       th:classappend="${#fields.hasErrors('bvn')} ? 'is-invalid'"
+                       id="bvn"
+                       th:field="*{bvn}"
+                       placeholder="11-digit BVN"
+                       maxlength="11"
+                       pattern="[0-9]{11}"
+                       inputmode="numeric"
+                       autocomplete="off"
+                       required>
+                <div class="invalid-feedback" th:if="${#fields.hasErrors('bvn')}"
+                     th:errors="*{bvn}">BVN error</div>
+                <div class="form-text">
+                    Find your BVN by dialling <code>*565*0#</code> on the phone number
+                    linked to your bank account.
+                </div>
+            </div>
+
+            <!-- NIN -->
+            <div class="mb-4">
+                <label for="nin" class="form-label fw-semibold">
+                    National Identification Number (NIN)
+                </label>
+                <input type="text"
+                       class="form-control"
+                       th:classappend="${#fields.hasErrors('nin')} ? 'is-invalid'"
+                       id="nin"
+                       th:field="*{nin}"
+                       placeholder="11-digit NIN"
+                       maxlength="11"
+                       pattern="[0-9]{11}"
+                       inputmode="numeric"
+                       autocomplete="off"
+                       required>
+                <div class="invalid-feedback" th:if="${#fields.hasErrors('nin')}"
+                     th:errors="*{nin}">NIN error</div>
+                <div class="form-text">
+                    Find your NIN by dialling <code>*346#</code> from any Nigerian mobile
+                    number, or check your NIN slip from the NIMC.
+                </div>
+            </div>
+
+            <!-- Security & legal consent -->
+            <div class="alert alert-info py-2 mb-4 small border-0">
+                <i class="bi bi-shield-lock me-1"></i>
+                Your BVN and NIN are encrypted at rest with AES-256 and decrypted only
+                during admin review. By submitting, you confirm these identifiers
+                belong to you and that providing fraudulent identification is a criminal
+                offence under Nigerian law.
+            </div>
+
+            <div class="d-flex gap-3">
+                <button type="submit" class="btn btn-alarina-primary px-4">
+                    <i class="bi bi-check2-circle me-1"></i>Submit for Review
+                </button>
+
+                <!-- Role-aware Cancel -->
+                <a th:href="@{/buyer/dashboard}" sec:authorize="hasRole('BUYER')"
+                   class="btn btn-outline-secondary">Cancel</a>
+                <a th:href="@{/seller/dashboard}" sec:authorize="hasRole('SELLER')"
+                   class="btn btn-outline-secondary">Cancel</a>
+            </div>
+
+        </form>
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>
