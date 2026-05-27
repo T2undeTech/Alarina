@@ -10,24 +10,39 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
 
 /**
  * Browser-facing security chain. Catches every request NOT matched by
  * SecurityConfig (which scopes itself to /api/** and /actuator/**).
  *
- *  - CSRF: enabled, token stored in XSRF-TOKEN cookie (CookieCsrfTokenRepository).
- *          Webhooks (/webhooks/**) and the /api/** chain are exempt.
- *  - Sessions: STATELESS — authentication state lives entirely in the
- *              alarina_jwt cookie. No HttpSession, no JSESSIONID.
- *  - formLogin: Spring Security handles POST /auth/login. On success,
- *               JwtCookieAuthenticationSuccessHandler issues the JWT cookie
- *               and redirects by role. On failure, redirects to
- *               /auth/login?error=true.
- *  - logout: POST /auth/logout clears the alarina_jwt cookie and redirects to
- *            /auth/login?logout=true.
- *  - JwtAuthenticationFilter: reads the cookie, populates SecurityContext.
+ *  CSRF       Token stored as XSRF-TOKEN cookie via CookieCsrfTokenRepository.
+ *             The CsrfTokenRequestAttributeHandler is chosen EXPLICITLY over
+ *             Spring Security 6.1's default XorCsrfTokenRequestAttributeHandler,
+ *             which applies BREACH XOR masking that does not interoperate
+ *             cleanly with Thymeleaf's CsrfRequestDataValueProcessor for
+ *             server-rendered forms. DO NOT remove the explicit handler.
+ *             Only /webhooks/** is exempt (Paystack cannot present a CSRF token).
+ *
+ *  Sessions   STATELESS. Authentication state lives entirely in the alarina_jwt
+ *             HttpOnly cookie. Spring Security neither creates nor reads
+ *             HttpSession state.
+ *
+ *  formLogin  POST /auth/login handled by Spring Security. On success the
+ *             JwtCookieAuthenticationSuccessHandler issues the JWT cookie and
+ *             redirects by role. On failure → /auth/login?error=true.
+ *
+ *  logout     POST /auth/logout clears BOTH the alarina_jwt and XSRF-TOKEN
+ *             cookies, then redirects to /auth/login?logout=true. Clearing
+ *             XSRF-TOKEN on logout prevents a stale token from one session
+ *             leaking into the next sign-in.
+ *
+ *  Filter     JwtAuthenticationFilter runs before UsernamePasswordAuthenticationFilter.
+ *             It reads the alarina_jwt cookie, validates the JWT, and populates
+ *             the SecurityContext per request.
  */
 @Configuration
 public class WebSecurityConfig {
@@ -38,23 +53,23 @@ public class WebSecurityConfig {
     public WebSecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                              JwtCookieAuthenticationSuccessHandler successHandler) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
-        this.successHandler          = successHandler;
+        this.successHandler = successHandler;
     }
 
     @Bean
     @Order(2)
     public SecurityFilterChain webSecurityFilterChain(HttpSecurity http) throws Exception {
         http
-                // CSRF token in a JS-readable cookie so the notifications.html
-                // fetch() POST can include it as X-XSRF-TOKEN.
-                // /webhooks/** is exempted because Paystack cannot send a CSRF token.
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(new HttpSessionCsrfTokenRepository())
-                        .csrfTokenRequestHandler(new EagerCsrfTokenRequestHandler())
+                        .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())  // ← ADD
                         .ignoringRequestMatchers("/webhooks/**")
                 )
-                .sessionManagement(session ->
-                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())  // ← already there
+                )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/",
@@ -84,12 +99,21 @@ public class WebSecurityConfig {
                         .logoutUrl("/auth/logout")
                         .logoutSuccessUrl("/auth/login?logout=true")
                         .addLogoutHandler((request, response, authentication) -> {
-                            Cookie expired = new Cookie(
+                            // Expire the JWT auth cookie.
+                            Cookie jwt = new Cookie(
                                     JwtCookieAuthenticationSuccessHandler.JWT_COOKIE_NAME, "");
-                            expired.setHttpOnly(true);
-                            expired.setPath("/");
-                            expired.setMaxAge(0);
-                            response.addCookie(expired);
+                            jwt.setHttpOnly(true);
+                            jwt.setPath("/");
+                            jwt.setMaxAge(0);
+                            response.addCookie(jwt);
+
+                            // Expire the CSRF cookie too, so the next login
+                            // starts with a fresh token. Prevents stale tokens
+                            // from poisoning the next session.
+                            Cookie xsrf = new Cookie("XSRF-TOKEN", "");
+                            xsrf.setPath("/");
+                            xsrf.setMaxAge(0);
+                            response.addCookie(xsrf);
                         })
                         .permitAll()
                 )
