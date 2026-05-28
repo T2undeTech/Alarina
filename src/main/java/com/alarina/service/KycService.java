@@ -26,7 +26,7 @@ public class KycService {
 
     /**
      * The authenticated user submits their own KYC details.
-     * Allowed only from NOT_SUBMITTED or REJECTED states (resubmission after rejection)...
+     * Allowed only from NOT_SUBMITTED or REJECTED states (resubmission after rejection).
      *
      * On success, two sets of notifications fire:
      *   1. The submitter, so they have a record of the submission.
