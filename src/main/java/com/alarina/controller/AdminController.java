@@ -19,15 +19,19 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 /**
  * Browser-facing admin console.
  *
- * Authorization is enforced at THREE layers (defence in depth):
- *   1. URL      — WebSecurityConfig maps /admin/** → hasRole('ADMIN').
- *   2. Controller — this class is annotated @PreAuthorize("hasRole('ADMIN')").
- *   3. Service  — KycService.getPending/getForReview/approve/reject each
- *                 carry @PreAuthorize("hasRole('ADMIN')").
+ * Routes align with the navbar fragment in common/layout.html:
+ *   GET  /admin            → redirect to /admin/dashboard (canonical)
+ *   GET  /admin/dashboard  → dashboard
+ *   GET  /admin/kyc/queue  → KYC review queue
+ *   GET  /admin/kyc/{id}   → single-submission review
+ *   POST /admin/kyc/{id}/approve, /reject → state transitions (PRG)
  *
- * Every rendering handler feeds the shared layout contract: `user` (consumed
- * by the navbar/kyc-banner fragments) and `unreadCount` (notification badge),
- * matching KycWebController. State-changing operations use Post/Redirect/Get.
+ * /admin/kyc/queue (literal) and /admin/kyc/{id} (capture) coexist safely
+ * under Spring's PathPatternParser, which prefers the more specific literal.
+ *
+ * Authorization enforced at three layers: URL (WebSecurityConfig /admin/**),
+ * controller (@PreAuthorize here), and service (KycService @PreAuthorize).
+ * Every rendering handler feeds the layout contract: `user` + `unreadCount`.
  */
 @Controller
 @RequestMapping("/admin")
@@ -40,11 +44,13 @@ public class AdminController {
         this.kycService = kycService;
     }
 
-    /**
-     * Admin landing page. Surfaces the count of KYC submissions awaiting
-     * review. Richer platform statistics arrive in Section 5.
-     */
+    /** Bare /admin → canonical dashboard URL. */
     @GetMapping
+    public String adminRoot() {
+        return "redirect:/admin/dashboard";
+    }
+
+    @GetMapping("/dashboard")
     public String dashboard(@AuthenticationPrincipal UserPrincipal principal,
                             Model model) {
         model.addAttribute("user", principal.getUser());
@@ -53,10 +59,7 @@ public class AdminController {
         return "admin/dashboard";
     }
 
-    /**
-     * KYC review queue — every user currently in PENDING state.
-     */
-    @GetMapping("/kyc")
+    @GetMapping("/kyc/queue")
     public String kycQueue(@AuthenticationPrincipal UserPrincipal principal,
                            Model model) {
         model.addAttribute("user", principal.getUser());
@@ -65,17 +68,6 @@ public class AdminController {
         return "admin/kyc-queue";
     }
 
-    /**
-     * Single-submission review screen. Displays the decrypted BVN and NIN so
-     * the admin can verify identity — the only screen rendering these in
-     * plaintext, and ADMIN-restricted. The reviewed user is exposed as
-     * `kycUser` to avoid colliding with `user` (the logged-in admin, which the
-     * layout fragments consume).
-     *
-     * If the submission is no longer PENDING, redirect back to the queue with
-     * an informational message rather than showing controls that would fail
-     * at the service layer.
-     */
     @GetMapping("/kyc/{userId}")
     public String kycReview(@PathVariable Long userId,
                             @AuthenticationPrincipal UserPrincipal principal,
@@ -87,7 +79,7 @@ public class AdminController {
             redirectAttributes.addFlashAttribute("infoMessage",
                     reviewed.getFullName() + "'s submission is no longer pending review "
                             + "(current status: " + reviewed.getKycStatus() + ").");
-            return "redirect:/admin/kyc";
+            return "redirect:/admin/kyc/queue";
         }
 
         model.addAttribute("user", principal.getUser());
@@ -96,9 +88,6 @@ public class AdminController {
         return "admin/kyc-review";
     }
 
-    /**
-     * Approve a pending KYC submission. PRG → queue with flash result.
-     */
     @PostMapping("/kyc/{userId}/approve")
     public String approve(@PathVariable Long userId,
                           RedirectAttributes redirectAttributes) {
@@ -109,13 +98,9 @@ public class AdminController {
         } catch (InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
-        return "redirect:/admin/kyc";
+        return "redirect:/admin/kyc/queue";
     }
 
-    /**
-     * Reject a pending KYC submission with an optional reason. The service
-     * retains BVN/NIN so the user can correct and resubmit. PRG → queue.
-     */
     @PostMapping("/kyc/{userId}/reject")
     public String reject(@PathVariable Long userId,
                          @RequestParam(required = false) String reason,
@@ -127,6 +112,6 @@ public class AdminController {
         } catch (InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
-        return "redirect:/admin/kyc";
+        return "redirect:/admin/kyc/queue";
     }
 }
