@@ -3,8 +3,10 @@ package com.alarina.controller;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.KycStatus;
+import com.alarina.security.UserPrincipal;
 import com.alarina.service.KycService;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,9 +25,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  *   3. Service  — KycService.getPending/getForReview/approve/reject each
  *                 carry @PreAuthorize("hasRole('ADMIN')").
  *
- * All state-changing operations follow the Post/Redirect/Get pattern,
- * redirecting to the queue with a flash result so a refresh never replays
- * an approve/reject.
+ * Every rendering handler feeds the shared layout contract: `user` (consumed
+ * by the navbar/kyc-banner fragments) and `unreadCount` (notification badge),
+ * matching KycWebController. State-changing operations use Post/Redirect/Get.
  */
 @Controller
 @RequestMapping("/admin")
@@ -40,11 +42,13 @@ public class AdminController {
 
     /**
      * Admin landing page. Surfaces the count of KYC submissions awaiting
-     * review so the admin sees queue depth at a glance. Richer platform
-     * statistics (transactions, disputes, revenue) arrive in Section 5.
+     * review. Richer platform statistics arrive in Section 5.
      */
     @GetMapping
-    public String dashboard(Model model) {
+    public String dashboard(@AuthenticationPrincipal UserPrincipal principal,
+                            Model model) {
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("unreadCount", 0L);
         model.addAttribute("pendingKycCount", kycService.getPending().size());
         return "admin/dashboard";
     }
@@ -53,7 +57,10 @@ public class AdminController {
      * KYC review queue — every user currently in PENDING state.
      */
     @GetMapping("/kyc")
-    public String kycQueue(Model model) {
+    public String kycQueue(@AuthenticationPrincipal UserPrincipal principal,
+                           Model model) {
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("unreadCount", 0L);
         model.addAttribute("pendingUsers", kycService.getPending());
         return "admin/kyc-queue";
     }
@@ -61,27 +68,31 @@ public class AdminController {
     /**
      * Single-submission review screen. Displays the decrypted BVN and NIN so
      * the admin can verify identity — the only screen rendering these in
-     * plaintext, and ADMIN-restricted.
+     * plaintext, and ADMIN-restricted. The reviewed user is exposed as
+     * `kycUser` to avoid colliding with `user` (the logged-in admin, which the
+     * layout fragments consume).
      *
-     * If the submission is no longer PENDING (another admin actioned it, or a
-     * stale link), redirect back to the queue with an informational message
-     * rather than showing approve/reject controls that would fail at the
-     * service layer.
+     * If the submission is no longer PENDING, redirect back to the queue with
+     * an informational message rather than showing controls that would fail
+     * at the service layer.
      */
     @GetMapping("/kyc/{userId}")
     public String kycReview(@PathVariable Long userId,
+                            @AuthenticationPrincipal UserPrincipal principal,
                             Model model,
                             RedirectAttributes redirectAttributes) {
-        User user = kycService.getForReview(userId);
+        User reviewed = kycService.getForReview(userId);
 
-        if (user.getKycStatus() != KycStatus.PENDING) {
+        if (reviewed.getKycStatus() != KycStatus.PENDING) {
             redirectAttributes.addFlashAttribute("infoMessage",
-                    user.getFullName() + "'s submission is no longer pending review "
-                            + "(current status: " + user.getKycStatus() + ").");
+                    reviewed.getFullName() + "'s submission is no longer pending review "
+                            + "(current status: " + reviewed.getKycStatus() + ").");
             return "redirect:/admin/kyc";
         }
 
-        model.addAttribute("kycUser", user);
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("unreadCount", 0L);
+        model.addAttribute("kycUser", reviewed);
         return "admin/kyc-review";
     }
 
