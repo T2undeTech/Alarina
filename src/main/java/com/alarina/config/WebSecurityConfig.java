@@ -19,17 +19,39 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
  * Browser-facing security chain. Catches every request NOT matched by
  * SecurityConfig (which scopes itself to /api/** and /actuator/**).
  *
- *  CSRF       Token stored as XSRF-TOKEN cookie via CookieCsrfTokenRepository.
- *             The CsrfTokenRequestAttributeHandler is chosen EXPLICITLY over
- *             Spring Security 6.1's default XorCsrfTokenRequestAttributeHandler,
- *             which applies BREACH XOR masking that does not interoperate
+ *  CSRF       Token stored as an XSRF-TOKEN cookie via CookieCsrfTokenRepository
+ *             (withHttpOnlyFalse so server-rendered forms can read it). The
+ *             plain CsrfTokenRequestAttributeHandler is chosen EXPLICITLY over
+ *             Spring Security 6.1+'s default XorCsrfTokenRequestAttributeHandler:
+ *             the XOR/BREACH masking applied by the default does not interoperate
  *             cleanly with Thymeleaf's CsrfRequestDataValueProcessor for
  *             server-rendered forms. DO NOT remove the explicit handler.
- *             Only /webhooks/** is exempt (Paystack cannot present a CSRF token).
+ *
+ *             CSRF token rotation on authentication is DISABLED via
+ *             NullAuthenticatedSessionStrategy in the .csrf() block. By default
+ *             CsrfConfigurer installs a CsrfAuthenticationStrategy that deletes
+ *             and regenerates the CSRF token on every successful login. Under
+ *             STATELESS sessions there is no server-side session to coordinate
+ *             that rotation, so the rotated cookie value and the token baked
+ *             into subsequently-rendered forms desynchronised — producing 403
+ *             CSRF failures on authenticated POST endpoints (e.g. /auth/logout,
+ *             /kyc/submit) while anonymous POSTs (login, register) were
+ *             unaffected because they execute before authentication. Disabling
+ *             rotation keeps the token stable from the anonymous session through
+ *             login and across all authenticated requests.
+ *
+ *             Trade-off: this forfeits CSRF-token-fixation defence. The cost is
+ *             minimal here — there is no server-side session to fixate, and the
+ *             logout handler expires the XSRF-TOKEN cookie so each fresh login
+ *             still mints a new token, bounding any token's lifetime to one
+ *             login session.
+ *
+ *             Only /webhooks/** is exempt from CSRF (Paystack cannot present a
+ *             token). Every other state-changing endpoint is fully protected.
  *
  *  Sessions   STATELESS. Authentication state lives entirely in the alarina_jwt
  *             HttpOnly cookie. Spring Security neither creates nor reads
- *             HttpSession state.
+ *             HttpSession state for authentication.
  *
  *  formLogin  POST /auth/login handled by Spring Security. On success the
  *             JwtCookieAuthenticationSuccessHandler issues the JWT cookie and
@@ -63,12 +85,12 @@ public class WebSecurityConfig {
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
-                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())  // ← ADD
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
                         .ignoringRequestMatchers("/webhooks/**")
                 )
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
-                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())  // ← already there
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
