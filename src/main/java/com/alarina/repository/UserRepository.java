@@ -4,6 +4,7 @@ import com.alarina.model.entity.User;
 import com.alarina.model.enums.KycStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
+import com.alarina.model.enums.UserRole;
 
 import java.util.List;
 import java.util.Optional;
@@ -48,4 +49,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * @return a list of users matching the given KYC status
      */
     List<User> findByKycStatus(KycStatus status);
+
+    List<User> findByRole(UserRole role);
 }
