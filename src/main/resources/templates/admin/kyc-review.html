@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Review KYC — Alarina')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 760px;">
+
+    <!-- Flash messages -->
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <!-- Back link -->
+    <a th:href="@{/admin/kyc/queue}" class="btn btn-link text-decoration-none px-0 mb-2">
+        <i class="bi bi-arrow-left me-1"></i>Back to queue
+    </a>
+
+    <!-- Page title -->
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-person-badge me-2"></i>Review Submission</h2>
+        <p class="mb-0 text-white-50">Verify the applicant's identity, then approve or reject.</p>
+    </div>
+
+    <!-- Applicant details -->
+    <div class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-person me-2"></i>Applicant</h5>
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Full Name</div>
+                <div th:text="${kycUser.fullName}">Full Name</div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Role</div>
+                <div><span class="badge bg-light text-dark border" th:text="${kycUser.role}">ROLE</span></div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Email</div>
+                <div th:text="${kycUser.email}">email@example.com</div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Phone</div>
+                <div th:text="${kycUser.phoneNumber}">+234...</div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Registered</div>
+                <div th:if="${kycUser.createdAt != null}"
+                     th:text="${#temporals.format(kycUser.createdAt, 'd MMM yyyy, HH:mm')}">—</div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Submitted</div>
+                <div th:if="${kycUser.updatedAt != null}"
+                     th:text="${#temporals.format(kycUser.updatedAt, 'd MMM yyyy, HH:mm')}">—</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Identity data (sensitive) -->
+    <div class="alarina-card p-4 mb-4 border-start border-4 border-warning">
+        <h5 class="mb-1"><i class="bi bi-shield-lock me-2"></i>Identity Details</h5>
+        <p class="text-muted small mb-3">
+            <i class="bi bi-eye-slash me-1"></i>
+            Decrypted for review and visible only to administrators. Verify these against
+            the applicant's official records before deciding.
+        </p>
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Bank Verification Number (BVN)</div>
+                <div class="fs-5 font-monospace" th:text="${kycUser.bvn}">00000000000</div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">National Identification Number (NIN)</div>
+                <div class="fs-5 font-monospace" th:text="${kycUser.nin}">00000000000</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Decision actions -->
+    <div class="row g-4">
+
+        <!-- Approve -->
+        <div class="col-md-5">
+            <div class="alarina-card p-4 h-100 d-flex flex-column">
+                <h5 class="mb-2"><i class="bi bi-check-circle me-2 text-success"></i>Approve</h5>
+                <p class="text-muted small mb-3">
+                    Mark this identity as verified. The user gains full platform access and is notified.
+                </p>
+                <form th:action="@{/admin/kyc/{id}/approve(id=${kycUser.id})}" method="post" class="mt-auto">
+                    <button type="submit" class="btn btn-success w-100"
+                            onclick="return confirm('Approve and verify this identity?');">
+                        <i class="bi bi-check-lg me-1"></i>Approve &amp; Verify
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Reject -->
+        <div class="col-md-7">
+            <div class="alarina-card p-4 h-100 d-flex flex-column">
+                <h5 class="mb-2"><i class="bi bi-x-circle me-2 text-danger"></i>Reject</h5>
+                <p class="text-muted small mb-3">
+                    Decline this submission. BVN/NIN are retained so the user can correct and resubmit.
+                    They are notified with the reason below.
+                </p>
+                <form th:action="@{/admin/kyc/{id}/reject(id=${kycUser.id})}" method="post" class="mt-auto">
+                    <div class="mb-3">
+                        <label for="reason" class="form-label small fw-semibold">Reason (optional, shown to the user)</label>
+                        <textarea id="reason" name="reason" rows="2" class="form-control"
+                                  placeholder="e.g. BVN does not match the name provided."></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-danger w-100"
+                            onclick="return confirm('Reject this submission?');">
+                        <i class="bi bi-x-lg me-1"></i>Reject Submission
+                    </button>
+                </form>
+            </div>
+        </div>
+
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>
