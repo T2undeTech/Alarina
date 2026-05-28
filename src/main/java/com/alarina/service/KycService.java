@@ -65,6 +65,20 @@ public class KycService {
     }
 
     /**
+     * Loads a single user for admin KYC review. Returns the managed entity
+     * with BVN/NIN decrypted by the AesConverter, so the reviewing admin can
+     * verify the applicant's identity. ADMIN-only, mirroring the other
+     * review operations.
+     */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public User getForReview(Long userId) {
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "User not found: " + userId));
+    }
+
+    /**
      * Admin approves a pending KYC submission.
      */
     @PreAuthorize("hasRole('ADMIN')")
