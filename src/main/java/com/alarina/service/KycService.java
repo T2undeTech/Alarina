@@ -11,6 +11,7 @@ import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.alarina.model.enums.UserRole;
 
 @Service
 public class KycService {
@@ -24,8 +25,13 @@ public class KycService {
     }
 
     /**
-     * The authenticated user submits their own KYC details. Allowed only
-     * from NOT_SUBMITTED or REJECTED states (resubmission after rejection).
+     * The authenticated user submits their own KYC details.
+     * Allowed only from NOT_SUBMITTED or REJECTED states (resubmission after rejection)...
+     *
+     * On success, two sets of notifications fire:
+     *   1. The submitter, so they have a record of the submission.
+     *   2. Every ADMIN user, so the review queue is visible in real time
+     *      rather than discovered by manual queue inspection.
      */
     @Transactional(rollbackFor = Exception.class)
     public User submit(User submitter, KycSubmitRequest request) {
@@ -47,10 +53,21 @@ public class KycService {
         // updatedAt set by User.@PreUpdate
         User saved = userRepository.save(user);
 
+        // Notify the submitter.
         notificationService.createInAppNotification(
                 saved,
                 "KYC Submitted",
                 "Your KYC details have been received and are pending admin review.");
+
+        // Notify every admin so the queue is visible immediately, not by polling.
+        List<User> admins = userRepository.findByRole(UserRole.ADMIN);
+        String adminBody = saved.getFullName() + " has submitted KYC details for review.";
+        for (User admin : admins) {
+            notificationService.createInAppNotification(
+                    admin,
+                    "New KYC Submission",
+                    adminBody);
+        }
 
         return saved;
     }
