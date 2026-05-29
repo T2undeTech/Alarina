@@ -9,6 +9,8 @@ import com.alarina.model.enums.TransactionStatus;
 import com.alarina.model.enums.UserRole;
 import com.alarina.repository.TransactionRepository;
 import com.alarina.repository.UserRepository;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.List;
 import org.slf4j.Logger;
@@ -20,12 +22,21 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Pre-payment lifecycle for transactions: create, cancel, accept, reject,
  * and read. The post-acceptance flow (payment, dispatch, delivery,
- * completion) belongs to EscrowEngineService in 4.3h.
+ * completion) belongs to EscrowEngineService in Section 4.3.
  */
 @Service
 public class TransactionService {
 
     private static final Logger log = LoggerFactory.getLogger(TransactionService.class);
+
+    /**
+     * Platform fee rate, applied at creation time as a flat percentage
+     * of the agreed amount per thesis §3.10.1 (ESCROW_FEE_RATE = 0.02).
+     * Defined here as a class constant rather than in EscrowConstants
+     * to keep the calculation co-located with the create flow that
+     * applies it; can be moved later if reused elsewhere.
+     */
+    private static final BigDecimal ESCROW_FEE_RATE = new BigDecimal("0.02");
 
     private final TransactionRepository transactionRepository;
     private final UserRepository userRepository;
@@ -48,8 +59,16 @@ public class TransactionService {
     /**
      * Create a new transaction in INITIATED state. The buyer parameter
      * comes from the authenticated principal; the seller is loaded from
-     * the request's sellerId. All preconditions (amount range, KYC, soft
-     * block, no self-trade) are checked before the row is written.
+     * the request's sellerId. All preconditions (amount range, KYC, no
+     * self-trade) are checked before the row is written. The escrow fee
+     * (2% of agreed amount) is computed once at creation and persisted
+     * with the transaction so the buyer's obligation at funding time is
+     * fixed regardless of any future fee-rate policy change.
+     *
+     * <p>For LOCAL_DISPATCH transactions, the transaction is created with
+     * both consent flags false; the Mutual Consent Requirement must be
+     * satisfied through the consent flow (built in a follow-up task)
+     * before fundEscrow will permit payment per thesis §3.10.1.
      */
     @Transactional(rollbackFor = Exception.class)
     public Transaction createTransaction(User buyer, CreateTransactionRequest request) {
@@ -63,20 +82,27 @@ public class TransactionService {
 
         validationService.validateAll(managedBuyer, seller, request.agreedAmount());
 
+        BigDecimal escrowFee = request.agreedAmount()
+                .multiply(ESCROW_FEE_RATE)
+                .setScale(2, RoundingMode.HALF_UP);
+
         Transaction tx = new Transaction();
         tx.setBuyer(managedBuyer);
         tx.setSeller(seller);
         tx.setItemTitle(request.itemTitle());
         tx.setItemDescription(request.itemDescription());
         tx.setAgreedAmount(request.agreedAmount());
+        tx.setEscrowFee(escrowFee);
         tx.setDeliveryMode(request.deliveryMode());
+        tx.setDeliveryDeadline(request.deliveryDeadline());
         tx.setStatus(TransactionStatus.INITIATED);
 
         Transaction saved = transactionRepository.save(tx);
-        log.info("Transaction created: id={}, buyerId={}, sellerId={}, amount={}",
-                saved.getId(), managedBuyer.getId(), seller.getId(), saved.getAgreedAmount());
+        log.info("Transaction created: id={}, buyerId={}, sellerId={}, amount={}, fee={}, deadline={}",
+                saved.getId(), managedBuyer.getId(), seller.getId(),
+                saved.getAgreedAmount(), saved.getEscrowFee(), saved.getDeliveryDeadline());
 
-        // Record bilateral consent skeleton — buyer agreed by creating;
+        // Record bilateral fee-agreement skeleton — buyer agreed by creating;
         // seller consent will be set when they accept the transaction.
         feeAgreementService.createFeeAgreement(saved);
 
@@ -93,10 +119,6 @@ public class TransactionService {
         return saved;
     }
 
-    /**
-     * Load a transaction by ID, refusing if the viewer is neither party
-     * nor an admin.
-     */
     @Transactional(readOnly = true)
     public Transaction findById(Long txId, User viewer) {
         Transaction tx = transactionRepository.findById(txId)
@@ -110,17 +132,11 @@ public class TransactionService {
         return tx;
     }
 
-    /**
-     * All transactions where the given user is buyer or seller.
-     */
     @Transactional(readOnly = true)
     public List<Transaction> findForUser(User user) {
         return transactionRepository.findByBuyerOrSeller(user);
     }
 
-    /**
-     * Buyer cancels a transaction that's still in INITIATED state.
-     */
     @Transactional(rollbackFor = Exception.class)
     public Transaction cancelTransaction(Long txId, User canceller) {
         Transaction tx = findById(txId, canceller);
@@ -146,10 +162,6 @@ public class TransactionService {
         return saved;
     }
 
-    /**
-     * Seller accepts a transaction. Records acceptedAt timestamp and
-     * notifies the buyer that they can fund escrow next.
-     */
     @Transactional(rollbackFor = Exception.class)
     public Transaction acceptTransaction(Long txId, User accepter) {
         Transaction tx = findById(txId, accepter);
@@ -168,7 +180,6 @@ public class TransactionService {
         tx.setAcceptedAt(Instant.now());
         Transaction saved = transactionRepository.save(tx);
 
-        // Record seller's bilateral consent to the fee agreement
         feeAgreementService.recordSellerConsent(saved);
 
         notificationService.createInAppNotification(
@@ -179,9 +190,6 @@ public class TransactionService {
         return saved;
     }
 
-    /**
-     * Seller rejects a transaction with an optional reason.
-     */
     @Transactional(rollbackFor = Exception.class)
     public Transaction rejectTransaction(Long txId, User rejecter, String reason) {
         Transaction tx = findById(txId, rejecter);
@@ -212,8 +220,6 @@ public class TransactionService {
                 tx.getBuyer(), "Transaction Rejected", body.toString());
         return saved;
     }
-
-    // ── Helpers ─────────────────────────────────────────────────────────
 
     private boolean isParticipantOrAdmin(User viewer, Transaction tx) {
         if (viewer.getRole() == UserRole.ADMIN) return true;
