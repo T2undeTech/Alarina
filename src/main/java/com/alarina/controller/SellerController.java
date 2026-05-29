@@ -13,6 +13,10 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import com.alarina.exception.EntityValidationException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
  * Browser-facing seller console. Lands sellers on their dashboard with a
@@ -75,6 +79,27 @@ public class SellerController {
         model.addAttribute("activeCount", activeCount);
         model.addAttribute("completedCount", completedCount);
         return "seller/dashboard";
+    }
+
+    /**
+     * Read-only transaction detail, seller side. Same viewer-scoped lookup
+     * and same non-leaky fallback as the buyer console.
+     */
+    @GetMapping("/transactions/{id}")
+    public String transactionDetail(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    RedirectAttributes flash,
+                                    Model model) {
+        User seller = principal.getUser();
+        try {
+            Transaction tx = transactionService.findById(id, seller);
+            model.addAttribute("user", seller);
+            model.addAttribute("tx", tx);
+            return "seller/transaction-detail";
+        } catch (EntityValidationException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
+            return "redirect:/seller/dashboard";
+        }
     }
 
     /**
