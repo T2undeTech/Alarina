@@ -1,24 +1,26 @@
 <!--
   KYC status banner — src/main/resources/templates/common/kyc-banner.html
-  Shows a contextual banner based on the user's KYC status.
+  Shows a contextual banner on dashboards based on the user's KYC status.
   Usage: <div th:replace="~{common/kyc-banner :: kyc-banner(${user})}"></div>
 
-  - PENDING / NOT_SUBMITTED: gold banner prompting upload.
-  - REJECTED: red banner prompting resubmit.
-  - VERIFIED: nothing rendered.
+  - NOT_SUBMITTED: gold prompt → /kyc/submit
+  - REJECTED:      red prompt → /kyc/submit (resubmission)
+  - PENDING and VERIFIED: nothing rendered.
+    PENDING users are in a transient "under review" state — the dashboard
+    stays clean and they can check /kyc/status directly if curious. VERIFIED
+    users don't need a banner at all.
 -->
 <div th:fragment="kyc-banner(user)"
      xmlns:th="http://www.thymeleaf.org">
 
-    <!-- PENDING: remind user to upload KYC document -->
-    <div th:if="${user.kycStatus.name() == 'PENDING'
-            or user.kycStatus.name() == 'NOT_SUBMITTED'}"
+    <!-- NOT_SUBMITTED: prompt to begin verification -->
+    <div th:if="${user.kycStatus.name() == 'NOT_SUBMITTED'}"
          class="kyc-pending d-flex align-items-center gap-3 mb-4">
         <i class="bi bi-person-badge fs-4 text-warning"></i>
         <div>
             <strong>Identity Verification Required</strong>
             <p class="mb-0 small">
-                Please <a href="/kyc/upload" class="fw-bold text-dark">upload your identity document</a>
+                Please <a th:href="@{/kyc/submit}" class="fw-bold text-dark">submit your BVN and NIN</a>
                 to verify your account and unlock all transaction features.
             </p>
         </div>
@@ -31,12 +33,12 @@
         <div>
             <strong>Identity Verification Not Accepted</strong>
             <p class="mb-0 small">
-                Your document was not accepted.
-                <a href="/kyc/upload" class="fw-bold text-danger">Upload a new document</a>
+                Your previous submission was not accepted.
+                <a th:href="@{/kyc/submit}" class="fw-bold text-danger">Correct and resubmit</a>
                 to try again.
             </p>
         </div>
     </div>
 
-    <!-- VERIFIED: nothing rendered -->
+    <!-- PENDING and VERIFIED: nothing rendered. -->
 </div>
