@@ -50,5 +50,21 @@ public interface UserRepository extends JpaRepository<User, Long> {
      */
     List<User> findByKycStatus(KycStatus status);
 
+
+    /**
+     * Find every user holding a given role, regardless of KYC state —
+     * used by admin tooling and the statistics dashboard to list all
+     * sellers, all buyers, or all admins without further filtering.
+     */
     List<User> findByRole(UserRole role);
+
+
+    /**
+     * Find every user with a given role whose KYC is in a given state.
+     * Used by the buyer transaction form to populate the seller dropdown
+     * with only sellers eligible to participate (UserRole.SELLER paired
+     * with KycStatus.VERIFIED), and reusable by any future feature that
+     * needs the same role-plus-KYC narrowing.
+     */
+    List<User> findByRoleAndKycStatus(UserRole role, KycStatus kycStatus);
 }
