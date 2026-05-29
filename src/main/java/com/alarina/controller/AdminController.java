@@ -54,7 +54,6 @@ public class AdminController {
     public String dashboard(@AuthenticationPrincipal UserPrincipal principal,
                             Model model) {
         model.addAttribute("user", principal.getUser());
-        model.addAttribute("unreadCount", 0L);
         model.addAttribute("pendingKycCount", kycService.getPending().size());
         return "admin/dashboard";
     }
@@ -63,7 +62,6 @@ public class AdminController {
     public String kycQueue(@AuthenticationPrincipal UserPrincipal principal,
                            Model model) {
         model.addAttribute("user", principal.getUser());
-        model.addAttribute("unreadCount", 0L);
         model.addAttribute("pendingUsers", kycService.getPending());
         return "admin/kyc-queue";
     }
@@ -83,7 +81,6 @@ public class AdminController {
         }
 
         model.addAttribute("user", principal.getUser());
-        model.addAttribute("unreadCount", 0L);
         model.addAttribute("kycUser", reviewed);
         return "admin/kyc-review";
     }
