@@ -24,6 +24,8 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Browser-facing buyer console. Lands buyers on their dashboard with a
@@ -150,6 +152,32 @@ public class BuyerController {
             return "buyer/transaction-new";
         }
     }
+
+
+    /**
+     * Read-only transaction detail. Uses the viewer-scoped service lookup,
+     * so a buyer can only open transactions they participate in; any other
+     * id — non-existent or belonging to someone else — is funnelled to the
+     * same generic "not found" redirect so the page never reveals whether a
+     * given transaction exists.
+     */
+    @GetMapping("/transactions/{id}")
+    public String transactionDetail(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    RedirectAttributes flash,
+                                    Model model) {
+        User buyer = principal.getUser();
+        try {
+            Transaction tx = transactionService.findById(id, buyer);
+            model.addAttribute("user", buyer);
+            model.addAttribute("tx", tx);
+            return "buyer/transaction-detail";
+        } catch (EntityValidationException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
+            return "redirect:/buyer/dashboard";
+        }
+    }
+
 
     // ── Helpers ──────────────────────────────────────────────────────────
 
