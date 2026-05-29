@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Transaction — Alarina')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 860px;">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <a th:href="@{/seller/dashboard}" class="btn btn-link text-decoration-none px-0 mb-2">
+        <i class="bi bi-arrow-left me-1"></i>Back to dashboard
+    </a>
+
+    <div class="page-title-bar mb-4">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div>
+                <h2 class="mb-1">
+                    <i class="bi bi-receipt me-2"></i>Transaction
+                    <span th:text="'#' + ${tx.id}">#0</span>
+                </h2>
+                <p class="mb-0 text-white-50" th:text="${tx.itemTitle}">Item title</p>
+            </div>
+            <th:block th:replace="~{common/status-badge :: badge(${tx.status})}"></th:block>
+        </div>
+    </div>
+
+    <div class="alarina-card p-4 mb-4" th:with="total=${tx.agreedAmount.add(tx.escrowFee)}">
+        <h5 class="mb-3"><i class="bi bi-box-seam me-2"></i>Item &amp; Amount</h5>
+
+        <div class="mb-3">
+            <div class="text-muted small text-uppercase fw-semibold">Item</div>
+            <div class="fw-semibold" th:text="${tx.itemTitle}">Item title</div>
+        </div>
+
+        <div class="mb-3">
+            <div class="text-muted small text-uppercase fw-semibold">Description</div>
+            <div th:text="${tx.itemDescription}">Item description</div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-sm-4">
+                <div class="text-muted small text-uppercase fw-semibold">Agreed amount</div>
+                <div class="font-monospace"
+                     th:text="'NGN ' + ${#numbers.formatDecimal(tx.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
+                    NGN 0.00
+                </div>
+            </div>
+            <div class="col-sm-4">
+                <div class="text-muted small text-uppercase fw-semibold">Platform fee (2%)</div>
+                <div class="font-monospace"
+                     th:text="'NGN ' + ${#numbers.formatDecimal(tx.escrowFee, 1, 'COMMA', 2, 'POINT')}">
+                    NGN 0.00
+                </div>
+            </div>
+            <div class="col-sm-4">
+                <div class="text-muted small text-uppercase fw-semibold">Total at funding</div>
+                <div class="font-monospace fw-bold"
+                     th:text="'NGN ' + ${#numbers.formatDecimal(total, 1, 'COMMA', 2, 'POINT')}">
+                    NGN 0.00
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-people me-2"></i>Parties</h5>
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Buyer</div>
+                <div>
+                    <span th:text="${tx.buyer.fullName}">Buyer Name</span>
+                    <span th:if="${tx.buyer.id == user.id}"
+                          class="badge bg-secondary bg-opacity-25 text-secondary ms-1">You</span>
+                </div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Seller</div>
+                <div>
+                    <span th:text="${tx.seller.fullName}">Seller Name</span>
+                    <span th:if="${tx.seller.id == user.id}"
+                          class="badge bg-secondary bg-opacity-25 text-secondary ms-1">You</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-truck me-2"></i>Delivery</h5>
+
+        <div class="row g-3 mb-3">
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Delivery mode</div>
+                <div th:switch="${tx.deliveryMode.name()}">
+                    <span th:case="'STANDARD_COURIER'">Standard Courier</span>
+                    <span th:case="'LOCAL_DISPATCH'">Local Dispatch</span>
+                    <span th:case="'PICKUP'">Buyer Pickup</span>
+                </div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Delivery deadline</div>
+                <div th:text="${#temporals.format(tx.deliveryDeadline, 'd MMM yyyy')}">1 Jan 2026</div>
+            </div>
+        </div>
+
+        <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}"
+             class="border rounded p-3 bg-light">
+            <div class="fw-semibold mb-2"><i class="bi bi-people me-1"></i>Mutual Consent</div>
+            <ul class="list-unstyled mb-2">
+                <li class="mb-1">
+                    <i class="bi me-2"
+                       th:classappend="${tx.buyerDispatchConsented ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                    Buyer has consented
+                </li>
+                <li>
+                    <i class="bi me-2"
+                       th:classappend="${tx.sellerDispatchConsented ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                    Seller has consented
+                </li>
+            </ul>
+            <div th:if="${tx.buyerDispatchConsented and tx.sellerDispatchConsented}"
+                 class="small text-success">
+                <i class="bi bi-check2-all me-1"></i>Mutual consent complete<span
+                    th:if="${tx.consentRecordedAt != null}"
+                    th:text="' on ' + ${#temporals.format(tx.consentRecordedAt, 'd MMM yyyy, HH:mm')}"></span>.
+            </div>
+            <div th:unless="${tx.buyerDispatchConsented and tx.sellerDispatchConsented}"
+                 class="small text-muted">
+                Both parties must consent before the seller can dispatch via Local Dispatch.
+            </div>
+        </div>
+
+        <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}" class="small text-muted">
+            No mutual consent required for this delivery mode.
+        </div>
+    </div>
+
+    <div class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-clock-history me-2"></i>Lifecycle</h5>
+        <ul class="list-unstyled mb-0">
+            <li class="d-flex align-items-start mb-2">
+                <i class="bi bi-check-circle-fill text-success me-2 mt-1"></i>
+                <div>
+                    <div class="fw-semibold">Created</div>
+                    <div class="small text-muted"
+                         th:text="${#temporals.format(tx.createdAt, 'd MMM yyyy, HH:mm')}">—</div>
+                </div>
+            </li>
+            <li class="d-flex align-items-start mb-2">
+                <i class="bi me-2 mt-1"
+                   th:classappend="${tx.acceptedAt != null ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                <div>
+                    <div class="fw-semibold">Accepted by seller</div>
+                    <div class="small text-muted"
+                         th:text="${tx.acceptedAt != null ? #temporals.format(tx.acceptedAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
+                </div>
+            </li>
+            <li class="d-flex align-items-start mb-2">
+                <i class="bi me-2 mt-1"
+                   th:classappend="${tx.paidAt != null ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                <div>
+                    <div class="fw-semibold">Escrow funded</div>
+                    <div class="small text-muted"
+                         th:text="${tx.paidAt != null ? #temporals.format(tx.paidAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
+                </div>
+            </li>
+            <li class="d-flex align-items-start mb-2">
+                <i class="bi me-2 mt-1"
+                   th:classappend="${tx.dispatchedAt != null ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                <div>
+                    <div class="fw-semibold">Dispatched</div>
+                    <div class="small text-muted"
+                         th:text="${tx.dispatchedAt != null ? #temporals.format(tx.dispatchedAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
+                </div>
+            </li>
+            <li class="d-flex align-items-start mb-2">
+                <i class="bi me-2 mt-1"
+                   th:classappend="${tx.deliveredAt != null ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                <div>
+                    <div class="fw-semibold">Delivered</div>
+                    <div class="small text-muted"
+                         th:text="${tx.deliveredAt != null ? #temporals.format(tx.deliveredAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
+                </div>
+            </li>
+            <li class="d-flex align-items-start">
+                <i class="bi me-2 mt-1"
+                   th:classappend="${tx.completedAt != null ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                <div>
+                    <div class="fw-semibold">Completed</div>
+                    <div class="small text-muted"
+                         th:text="${tx.completedAt != null ? #temporals.format(tx.completedAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
+                </div>
+            </li>
+        </ul>
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>
