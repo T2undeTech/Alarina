@@ -13,6 +13,15 @@ import org.springframework.stereotype.Service;
  * reads from already-loaded User entities and from EscrowConstants. Throws
  * EntityValidationException (-> 400) for data shape problems and
  * InvalidStateException (-> 409) for state-based refusals.
+ *
+ * <p>Per-transaction fee isolation note (thesis §3.10.6, Position A):
+ * the cross-transaction soft-block previously enforced here has been
+ * removed. Fee status is now strictly scoped to its originating
+ * transaction via the transaction_fees table (Section 4 build), so an
+ * unresolved fee on one transaction must not block the creation of any
+ * other transaction by the same user. The User.unpaidFeeCount field
+ * becomes vestigial under this design — leave in place for now; a
+ * follow-up cleanup can remove it if you want zero dead state.
  */
 @Service
 public class TransactionValidationService {
@@ -41,12 +50,6 @@ public class TransactionValidationService {
         }
     }
 
-    /**
-     * Buyer and seller must be distinct users. (This is enforced even
-     * though we could in principle allow self-trade — it would have no
-     * legitimate use case and would invite money-laundering / fee-evasion
-     * patterns.)
-     */
     public void validateNotSelfTransaction(User buyer, User seller) {
         if (buyer.getId().equals(seller.getId())) {
             throw new EntityValidationException(
@@ -54,9 +57,6 @@ public class TransactionValidationService {
         }
     }
 
-    /**
-     * Both parties' accounts must be active (not erased, not admin-disabled).
-     */
     public void validateBothEnabled(User buyer, User seller) {
         if (!buyer.isEnabled()) {
             throw new InvalidStateException("Buyer account is disabled");
@@ -66,10 +66,6 @@ public class TransactionValidationService {
         }
     }
 
-    /**
-     * Both parties' KYC must be in VERIFIED state. Anonymous users
-     * shouldn't be able to escrow money.
-     */
     public void validateBothKycVerified(User buyer, User seller) {
         if (buyer.getKycStatus() != KycStatus.VERIFIED) {
             throw new InvalidStateException(
@@ -82,29 +78,16 @@ public class TransactionValidationService {
     }
 
     /**
-     * A user is soft-blocked from initiating new transactions once they
-     * accumulate too many unpaid fees. Resolving outstanding fees lowers
-     * the count below the threshold.
-     */
-    public void validateNotSoftBlocked(User user) {
-        if (user.getUnpaidFeeCount() >= EscrowConstants.SOFT_BLOCK_THRESHOLD) {
-            throw new InvalidStateException(
-                    "User is soft-blocked due to " + user.getUnpaidFeeCount()
-                            + " unpaid fees (threshold: "
-                            + EscrowConstants.SOFT_BLOCK_THRESHOLD
-                            + "). Resolve outstanding fees before creating new transactions.");
-        }
-    }
-
-    /**
      * Run every guard in sequence. The first failure throws.
+     *
+     * <p>The soft-block check on cross-transaction unpaid fees previously
+     * included here was removed under Position A to align with the
+     * per-transaction fee isolation principle of thesis §3.10.6.
      */
     public void validateAll(User buyer, User seller, BigDecimal amount) {
         validateAmount(amount);
         validateNotSelfTransaction(buyer, seller);
         validateBothEnabled(buyer, seller);
         validateBothKycVerified(buyer, seller);
-        validateNotSoftBlocked(buyer);
-        validateNotSoftBlocked(seller);
     }
 }
