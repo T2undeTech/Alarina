@@ -89,7 +89,7 @@ public class BuyerController {
      * cannot reach the form. The dashboard CTA is already disabled for
      * them, but a direct URL hit lands here too — defence in depth.
      */
-    @GetMapping("/transactions/new")
+    @GetMapping("/transactions/create")
     public String newTransactionForm(@AuthenticationPrincipal UserPrincipal principal,
                                      RedirectAttributes flash,
                                      Model model) {
@@ -115,7 +115,7 @@ public class BuyerController {
      * with the submitted values preserved; on success the buyer lands
      * back on the dashboard with a success flash.
      */
-    @PostMapping("/transactions")
+    @PostMapping("/transactions/create")
     public String createTransaction(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @ModelAttribute("request") CreateTransactionRequest request,
