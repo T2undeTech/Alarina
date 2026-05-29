@@ -52,14 +52,31 @@
     color:            #1A3A6B;
 }
 
-/* ── Transaction status badges ───────────────────────────────── */
-.status-initiated   { background-color: #E3F2FD; color: #0D47A1; }
-.status-funded      { background-color: #E8F5E9; color: #1B5E20; }
-.status-dispatched  { background-color: #FFF8E1; color: #F57F17; }
-.status-confirmed   { background-color: #E8F5E9; color: #1B5E20; }
-.status-disputed    { background-color: #FDECEA; color: #B71C1C; }
-.status-completed   { background-color: #E8F5E9; color: #1B5E20; font-weight:700; }
-.status-refunded    { background-color: #EDE7F6; color: #4A148C; }
+/* ── Transaction status badges ───────────────────────────────────
+   One rule per TransactionStatus enum value. Class names match the
+   lowercased enum name — see common/status-badge.html fragment.
+   Material Design 50/700-900 palette: light pastel background + dark
+   matching text. Lifecycle order, with terminal states grouped at the
+   bottom.
+   ───────────────────────────────────────────────────────────── */
+
+/* Pre-funding */
+.status-initiated   { background-color: #E3F2FD; color: #0D47A1; }   /* cool blue — fresh request */
+.status-accepted    { background-color: #E0F2F1; color: #00695C; }   /* teal — agreement reached */
+
+/* Escrow funded, item moving */
+.status-paid        { background-color: #E0F7FA; color: #006064; }   /* cyan — funds in escrow */
+.status-dispatched  { background-color: #FFF8E1; color: #F57F17; }   /* amber — in motion */
+.status-delivered   { background-color: #F1F8E9; color: #33691E; }   /* light green — arrived, awaiting buyer confirm */
+
+/* Terminal — happy path */
+.status-completed   { background-color: #E8F5E9; color: #1B5E20; font-weight: 700; }   /* green — done */
+
+/* Terminal — unhappy paths */
+.status-cancelled   { background-color: #ECEFF1; color: #455A64; }   /* cool grey — buyer terminated */
+.status-rejected    { background-color: #EFEBE9; color: #5D4037; }   /* warm grey — seller declined */
+.status-disputed    { background-color: #FDECEA; color: #B71C1C; }   /* red — dispute open */
+.status-refunded    { background-color: #EDE7F6; color: #4A148C; }   /* purple — money returned */
 
 /* ── Alarina card style ─────────────────────────────────────── */
 .alarina-card {
