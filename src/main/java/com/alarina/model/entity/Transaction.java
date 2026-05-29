@@ -18,17 +18,22 @@ import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * The core record of a deal between a buyer and a seller.
  *
  * <p>A transaction is the spine of the system: the escrow record, payment,
  * fees, disputes, deliveries, and ratings all hang off it. Its status
- * field is a finite-state machine driven by the service layer in 4.3.
+ * field is a finite-state machine driven by the service layer.
  *
  * <p>Relationships: buyer and seller are both @ManyToOne references to
  * User — the same person could be the buyer in one transaction and the
  * seller in another.
+ *
+ * <p>New in S3.0: persisted escrow fee (immutable record of the 2% charged
+ * at creation), Mutual Consent flags for LOCAL_DISPATCH gating per thesis
+ * §3.10.1, and the buyer-specified delivery deadline.
  */
 @Entity
 @Table(name = "transactions")
@@ -40,12 +45,6 @@ public class Transaction {
 
     // ── PARTIES ──────────────────────────────────────────────────────────
 
-    /**
-     * The buyer. @ManyToOne: many transactions can have the same buyer.
-     * FetchType.LAZY: don't load the full User object until it's actually
-     * accessed — avoids unnecessary joins on every transaction query.
-     * @JoinColumn names the actual foreign-key column in this table.
-     */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "buyer_id", nullable = false)
     private User buyer;
@@ -69,9 +68,52 @@ public class Transaction {
     @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal agreedAmount;
 
+    /**
+     * The platform fee charged at creation, in Nigerian Naira. Computed
+     * as agreedAmount * 0.02 (ESCROW_FEE_RATE per thesis §3.10.1) and
+     * persisted so the buyer's funding obligation is fixed regardless
+     * of any future fee-rate policy change.
+     */
+    @Column(nullable = false, precision = 15, scale = 2)
+    private BigDecimal escrowFee;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private DeliveryMode deliveryMode;
+
+    /**
+     * For LOCAL_DISPATCH transactions only: tracks whether the buyer has
+     * confirmed the Mutual Consent Requirement. Defaults to false on
+     * creation; set true via the consent flow. STANDARD_COURIER and
+     * PICKUP transactions bypass this gate.
+     */
+    @Column(nullable = false)
+    private boolean buyerDispatchConsented = false;
+
+    /**
+     * For LOCAL_DISPATCH transactions only: tracks whether the seller
+     * has confirmed the Mutual Consent Requirement. Defaults to false
+     * on creation.
+     */
+    @Column(nullable = false)
+    private boolean sellerDispatchConsented = false;
+
+    /**
+     * Timestamp at which both consent flags became true. Null while
+     * either party is still outstanding, or for STANDARD_COURIER /
+     * PICKUP transactions which never require consent. Set atomically
+     * by the consent service when the second party consents.
+     */
+    private Instant consentRecordedAt;
+
+    /**
+     * Buyer-specified delivery deadline date. Required at creation and
+     * validated as strictly future (>= tomorrow) per thesis §3.10.1.
+     * Used by the dispatch-SLA monitoring logic to detect stalled
+     * seller fulfilment.
+     */
+    @Column(nullable = false)
+    private LocalDate deliveryDeadline;
 
     // ── STATE ────────────────────────────────────────────────────────────
 
@@ -80,8 +122,6 @@ public class Transaction {
     private TransactionStatus status;
 
     // ── LIFECYCLE TIMESTAMPS ─────────────────────────────────────────────
-    // These are nullable: each is set only when the transaction reaches
-    // that stage. They give a full audit trail of the deal's progress.
 
     private Instant acceptedAt;
     private Instant paidAt;
@@ -134,8 +174,23 @@ public class Transaction {
     public BigDecimal getAgreedAmount() { return agreedAmount; }
     public void setAgreedAmount(BigDecimal agreedAmount) { this.agreedAmount = agreedAmount; }
 
+    public BigDecimal getEscrowFee() { return escrowFee; }
+    public void setEscrowFee(BigDecimal escrowFee) { this.escrowFee = escrowFee; }
+
     public DeliveryMode getDeliveryMode() { return deliveryMode; }
     public void setDeliveryMode(DeliveryMode deliveryMode) { this.deliveryMode = deliveryMode; }
+
+    public boolean isBuyerDispatchConsented() { return buyerDispatchConsented; }
+    public void setBuyerDispatchConsented(boolean buyerDispatchConsented) { this.buyerDispatchConsented = buyerDispatchConsented; }
+
+    public boolean isSellerDispatchConsented() { return sellerDispatchConsented; }
+    public void setSellerDispatchConsented(boolean sellerDispatchConsented) { this.sellerDispatchConsented = sellerDispatchConsented; }
+
+    public Instant getConsentRecordedAt() { return consentRecordedAt; }
+    public void setConsentRecordedAt(Instant consentRecordedAt) { this.consentRecordedAt = consentRecordedAt; }
+
+    public LocalDate getDeliveryDeadline() { return deliveryDeadline; }
+    public void setDeliveryDeadline(LocalDate deliveryDeadline) { this.deliveryDeadline = deliveryDeadline; }
 
     public TransactionStatus getStatus() { return status; }
     public void setStatus(TransactionStatus status) { this.status = status; }
