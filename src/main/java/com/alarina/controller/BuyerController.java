@@ -1,18 +1,29 @@
 package com.alarina.controller;
 
+import com.alarina.controller.dto.CreateTransactionRequest;
+import com.alarina.exception.EntityValidationException;
+import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.TransactionStatus;
+import com.alarina.model.enums.UserRole;
+import com.alarina.repository.UserRepository;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.TransactionService;
+import jakarta.validation.Valid;
 import java.util.Comparator;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
  * Browser-facing buyer console. Lands buyers on their dashboard with a
@@ -33,9 +44,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 public class BuyerController {
 
     private final TransactionService transactionService;
+    private final UserRepository userRepository;
 
-    public BuyerController(TransactionService transactionService) {
+    public BuyerController(TransactionService transactionService,
+                           UserRepository userRepository) {
         this.transactionService = transactionService;
+        this.userRepository = userRepository;
     }
 
     /** Bare /buyer → canonical dashboard URL. */
@@ -68,6 +82,83 @@ public class BuyerController {
         model.addAttribute("activeCount", activeCount);
         model.addAttribute("completedCount", completedCount);
         return "buyer/dashboard";
+    }
+
+    /**
+     * Render the new-transaction form. KYC-gated: unverified buyers
+     * cannot reach the form. The dashboard CTA is already disabled for
+     * them, but a direct URL hit lands here too — defence in depth.
+     */
+    @GetMapping("/transactions/new")
+    public String newTransactionForm(@AuthenticationPrincipal UserPrincipal principal,
+                                     RedirectAttributes flash,
+                                     Model model) {
+        User buyer = principal.getUser();
+
+        if (buyer.getKycStatus() != KycStatus.VERIFIED) {
+            flash.addFlashAttribute("errorMessage",
+                    "You must complete KYC verification before creating a transaction.");
+            return "redirect:/buyer/dashboard";
+        }
+
+        model.addAttribute("user", buyer);
+        model.addAttribute("request", emptyRequest());
+        model.addAttribute("sellers", verifiedSellers());
+        return "buyer/transaction-new";
+    }
+
+    /**
+     * Handle form submission. Bean Validation catches DTO-level errors
+     * (required fields, future deadline, size limits); the service then
+     * re-checks domain rules (amount range, KYC of seller, no
+     * self-trade). On any validation failure the form is re-rendered
+     * with the submitted values preserved; on success the buyer lands
+     * back on the dashboard with a success flash.
+     */
+    @PostMapping("/transactions")
+    public String createTransaction(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @ModelAttribute("request") CreateTransactionRequest request,
+            BindingResult bindingResult,
+            RedirectAttributes flash,
+            Model model) {
+
+        User buyer = principal.getUser();
+
+        if (buyer.getKycStatus() != KycStatus.VERIFIED) {
+            flash.addFlashAttribute("errorMessage",
+                    "You must complete KYC verification before creating a transaction.");
+            return "redirect:/buyer/dashboard";
+        }
+
+        if (bindingResult.hasErrors()) {
+            model.addAttribute("user", buyer);
+            model.addAttribute("sellers", verifiedSellers());
+            return "buyer/transaction-new";
+        }
+
+        try {
+            Transaction created = transactionService.createTransaction(buyer, request);
+            flash.addFlashAttribute("successMessage",
+                    "Transaction #" + created.getId() + " created and sent to "
+                            + created.getSeller().getFullName() + " for acceptance.");
+            return "redirect:/buyer/dashboard";
+        } catch (EntityValidationException | InvalidStateException e) {
+            model.addAttribute("user", buyer);
+            model.addAttribute("sellers", verifiedSellers());
+            model.addAttribute("errorMessage", e.getMessage());
+            return "buyer/transaction-new";
+        }
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────
+
+    private List<User> verifiedSellers() {
+        return userRepository.findByRoleAndKycStatus(UserRole.SELLER, KycStatus.VERIFIED);
+    }
+
+    private static CreateTransactionRequest emptyRequest() {
+        return new CreateTransactionRequest(null, "", "", null, null, null);
     }
 
     /**
