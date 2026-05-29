@@ -77,7 +77,6 @@ public class KycWebController {
         }
 
         model.addAttribute("user", user);
-        model.addAttribute("unreadCount", 0L);
         return "kyc/submit";
     }
 
@@ -102,7 +101,6 @@ public class KycWebController {
 
         if (bindingResult.hasErrors()) {
             model.addAttribute("user", principal.getUser());
-            model.addAttribute("unreadCount", 0L);
             return "kyc/submit";
         }
 
@@ -113,7 +111,6 @@ public class KycWebController {
             return "redirect:/kyc/status";
         } catch (Exception e) {
             model.addAttribute("user", principal.getUser());
-            model.addAttribute("unreadCount", 0L);
             model.addAttribute("errorMessage",
                     "Submission failed: " + e.getMessage());
             return "kyc/submit";
@@ -125,7 +122,6 @@ public class KycWebController {
     public String showStatus(@AuthenticationPrincipal UserPrincipal principal,
                              Model model) {
         model.addAttribute("user", principal.getUser());
-        model.addAttribute("unreadCount", 0L);
         return "kyc/status";
     }
 }
