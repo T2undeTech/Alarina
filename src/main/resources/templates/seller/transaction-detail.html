@@ -9,12 +9,17 @@
 
 <main class="container py-4 flex-grow-1" style="max-width: 860px;">
 
+    <!-- Flash messages (success / error from redirected actions) -->
     <div th:replace="~{common/flash :: messages}"></div>
 
+    <!-- Back to the seller dashboard -->
     <a th:href="@{/seller/dashboard}" class="btn btn-link text-decoration-none px-0 mb-2">
         <i class="bi bi-arrow-left me-1"></i>Back to dashboard
     </a>
 
+    <!-- ================================================================ -->
+    <!-- PAGE TITLE — transaction id, item title, current status badge     -->
+    <!-- ================================================================ -->
     <div class="page-title-bar mb-4">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
             <div>
@@ -28,6 +33,43 @@
         </div>
     </div>
 
+    <!-- ================================================================ -->
+    <!-- SELLER ACTIONS — shown only while the request is INITIATED and    -->
+    <!-- the viewer is the seller. Accept advances to ACCEPTED; Reject     -->
+    <!-- ends it (optional reason flows to the buyer's notification).      -->
+    <!-- The service re-checks party + state on submit.                    -->
+    <!-- ================================================================ -->
+    <div th:if="${tx.status.name() == 'INITIATED' and tx.seller.id == user.id}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-lightning-charge me-2"></i>Action Required</h5>
+        <p class="text-muted small mb-3">
+            <span th:text="${tx.buyer.fullName}">Buyer</span> sent you this request.
+            Review the details below, then accept or reject it.
+        </p>
+        <div class="d-flex flex-wrap gap-3 align-items-start">
+            <form th:action="@{/seller/transactions/{id}/accept(id=${tx.id})}" method="post" class="mb-0">
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-check-circle me-1"></i>Accept transaction
+                </button>
+            </form>
+            <form th:action="@{/seller/transactions/{id}/reject(id=${tx.id})}" method="post" class="mb-0"
+                  onsubmit="return confirm('Reject this transaction?');">
+                <div class="input-group">
+                    <input type="text" name="reason" class="form-control"
+                           placeholder="Reason (optional)" maxlength="500" style="min-width: 220px;">
+                    <button type="submit" class="btn btn-outline-danger">
+                        <i class="bi bi-x-circle me-1"></i>Reject
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- ITEM & AMOUNT — seller's fee framing (1% seller share + net).     -->
+    <!-- sellerFee / sellerNet come from the controller via                -->
+    <!-- TransactionFeeService, consistent with the buyer-side figures.    -->
+    <!-- ================================================================ -->
     <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-box-seam me-2"></i>Item &amp; Amount</h5>
 
@@ -70,6 +112,9 @@
         </p>
     </div>
 
+    <!-- ================================================================ -->
+    <!-- PARTIES — buyer + seller; "You" badge marks the current viewer    -->
+    <!-- ================================================================ -->
     <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-people me-2"></i>Parties</h5>
         <div class="row g-3">
@@ -92,6 +137,10 @@
         </div>
     </div>
 
+    <!-- ================================================================ -->
+    <!-- DELIVERY — mode + deadline, and (LOCAL_DISPATCH only) the          -->
+    <!-- interactive Mutual Consent panel carrying the SELLER's button.    -->
+    <!-- ================================================================ -->
     <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-truck me-2"></i>Delivery</h5>
 
@@ -110,10 +159,7 @@
             </div>
         </div>
 
-        <!-- ================================================================= -->
-        <!-- MUTUAL CONSENT PANEL — Local Dispatch ONLY (seller side)           -->
-        <!-- Shows both parties' consent status + the SELLER's consent button.  -->
-        <!-- ================================================================= -->
+        <!-- Mutual Consent panel — Local Dispatch only; SELLER's consent button -->
         <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}"
              th:with="inWindow=${tx.status.name() == 'ACCEPTED' or tx.status.name() == 'PAID'},
                       complete=${tx.buyerDispatchConsented and tx.sellerDispatchConsented}"
@@ -156,13 +202,15 @@
                 </div>
             </div>
         </div>
-        <!-- ===== end MUTUAL CONSENT PANEL ===== -->
 
         <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}" class="small text-muted">
             No mutual consent required for this delivery mode.
         </div>
     </div>
 
+    <!-- ================================================================ -->
+    <!-- LIFECYCLE — read-only happy-path timeline (same as buyer view)    -->
+    <!-- ================================================================ -->
     <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-clock-history me-2"></i>Lifecycle</h5>
         <ul class="list-unstyled mb-0">
