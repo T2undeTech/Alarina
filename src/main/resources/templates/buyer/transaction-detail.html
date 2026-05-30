@@ -9,15 +9,17 @@
 
 <main class="container py-4 flex-grow-1" style="max-width: 860px;">
 
-    <!-- Flash messages -->
+    <!-- Flash messages (success / error from redirected actions) -->
     <div th:replace="~{common/flash :: messages}"></div>
 
-    <!-- Back link -->
+    <!-- Back to the buyer dashboard -->
     <a th:href="@{/buyer/dashboard}" class="btn btn-link text-decoration-none px-0 mb-2">
         <i class="bi bi-arrow-left me-1"></i>Back to dashboard
     </a>
 
-    <!-- Page title: id + status badge -->
+    <!-- ================================================================ -->
+    <!-- PAGE TITLE — transaction id, item title, current status badge     -->
+    <!-- ================================================================ -->
     <div class="page-title-bar mb-4">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
             <div>
@@ -31,7 +33,54 @@
         </div>
     </div>
 
-    <!-- Item & amount -->
+    <!-- ================================================================ -->
+    <!-- BUYER ACTIONS — state-dependent. At most one card shows:          -->
+    <!--   • Cancel       while the request is INITIATED                   -->
+    <!--   • Fund Escrow  once the seller has ACCEPTED                     -->
+    <!-- Both are gated on status AND buyer-identity; the service          -->
+    <!-- re-checks every rule, so a hidden card cannot be force-submitted. -->
+    <!-- ================================================================ -->
+
+    <!-- Cancel a still-pending request (INITIATED only) -->
+    <div th:if="${tx.status.name() == 'INITIATED' and tx.buyer.id == user.id}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-lightning-charge me-2"></i>Actions</h5>
+        <p class="text-muted small mb-3">
+            This request is awaiting the seller's response. You can cancel it while it's still pending.
+        </p>
+        <form th:action="@{/buyer/transactions/{id}/cancel(id=${tx.id})}" method="post" class="mb-0"
+              onsubmit="return confirm('Cancel this transaction? This cannot be undone.');">
+            <button type="submit" class="btn btn-outline-danger">
+                <i class="bi bi-x-circle me-1"></i>Cancel transaction
+            </button>
+        </form>
+    </div>
+
+    <!-- Fund the escrow once the seller has ACCEPTED -->
+    <div th:if="${tx.status.name() == 'ACCEPTED' and tx.buyer.id == user.id}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-credit-card me-2"></i>Fund Escrow</h5>
+        <p class="text-muted small mb-3">
+            The seller accepted your request. Fund the escrow to proceed — your payment is held
+            securely and only released to the seller after you confirm receipt. You'll pay
+            <span class="fw-semibold"
+                  th:text="'NGN ' + ${#numbers.formatDecimal(buyerTotal, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span>
+            (item price plus your 1% fee).
+        </p>
+        <form th:action="@{/buyer/transactions/{id}/fund(id=${tx.id})}" method="post" class="mb-0"
+              onsubmit="return confirm('Fund escrow now? You will pay the total shown above.');">
+            <button type="submit" class="btn btn-alarina-primary">
+                <i class="bi bi-shield-lock me-1"></i>Fund escrow
+            </button>
+        </form>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- ITEM & AMOUNT — buyer's fee framing (1% buyer share).             -->
+    <!-- buyerFee / buyerTotal are supplied by the controller via          -->
+    <!-- TransactionFeeService — the SAME path fundEscrow charges, so the  -->
+    <!-- "Total at funding" shown here always equals the actual charge.    -->
+    <!-- ================================================================ -->
     <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-box-seam me-2"></i>Item &amp; Amount</h5>
 
@@ -74,7 +123,9 @@
         </p>
     </div>
 
-    <!-- Parties -->
+    <!-- ================================================================ -->
+    <!-- PARTIES — buyer + seller; "You" badge marks the current viewer    -->
+    <!-- ================================================================ -->
     <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-people me-2"></i>Parties</h5>
         <div class="row g-3">
@@ -97,7 +148,10 @@
         </div>
     </div>
 
-    <!-- Delivery -->
+    <!-- ================================================================ -->
+    <!-- DELIVERY — mode + deadline, and (LOCAL_DISPATCH only) the          -->
+    <!-- interactive Mutual Consent panel carrying the BUYER's button.     -->
+    <!-- ================================================================ -->
     <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-truck me-2"></i>Delivery</h5>
 
@@ -116,7 +170,7 @@
             </div>
         </div>
 
-        <!-- Mutual consent panel — Local Dispatch only -->
+        <!-- Mutual Consent panel — Local Dispatch only; BUYER's consent button -->
         <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}"
              th:with="inWindow=${tx.status.name() == 'ACCEPTED' or tx.status.name() == 'PAID'},
                       complete=${tx.buyerDispatchConsented and tx.sellerDispatchConsented}"
@@ -165,7 +219,11 @@
         </div>
     </div>
 
-    <!-- Lifecycle timeline (read-only) -->
+    <!-- ================================================================ -->
+    <!-- LIFECYCLE — read-only happy-path timeline; each stage turns green  -->
+    <!-- once its timestamp is set. Terminal states (cancelled/rejected)   -->
+    <!-- show only "Created" here; the badge above carries the outcome.    -->
+    <!-- ================================================================ -->
     <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-clock-history me-2"></i>Lifecycle</h5>
         <ul class="list-unstyled mb-0">
