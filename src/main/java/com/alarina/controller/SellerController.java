@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.alarina.exception.InvalidStateException;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 
 /**
  * Browser-facing seller console. Lands sellers on their dashboard with a
@@ -102,6 +103,46 @@ public class SellerController {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
             return "redirect:/seller/dashboard";
         }
+    }
+
+    /**
+     * Seller accepts a pending request, moving it to ACCEPTED and stamping
+     * acceptedAt (and recording seller fee-agreement consent, inside the
+     * service). Service enforces seller-only + INITIATED-only.
+     */
+    @PostMapping("/transactions/{id}/accept")
+    public String acceptTransaction(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            transactionService.acceptTransaction(id, seller);
+            flash.addFlashAttribute("successMessage",
+                    "Transaction #" + id + " accepted. The buyer can now fund the escrow.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller rejects a pending request. The optional reason is passed
+     * through to the buyer's notification (it is not persisted on the
+     * transaction). Service enforces seller-only + INITIATED-only.
+     */
+    @PostMapping("/transactions/{id}/reject")
+    public String rejectTransaction(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    @RequestParam(value = "reason", required = false) String reason,
+                                    RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            transactionService.rejectTransaction(id, seller, reason);
+            flash.addFlashAttribute("successMessage", "Transaction #" + id + " has been rejected.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
     }
 
     /**
