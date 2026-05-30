@@ -106,32 +106,53 @@
             </div>
         </div>
 
+        <!-- ================================================================= -->
+        <!-- MUTUAL CONSENT PANEL — Local Dispatch ONLY (seller side)           -->
+        <!-- Shows both parties' consent status + the SELLER's consent button.  -->
+        <!-- ================================================================= -->
         <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}"
+             th:with="inWindow=${tx.status.name() == 'ACCEPTED' or tx.status.name() == 'PAID'},
+                      complete=${tx.buyerDispatchConsented and tx.sellerDispatchConsented}"
              class="border rounded p-3 bg-light">
             <div class="fw-semibold mb-2"><i class="bi bi-people me-1"></i>Mutual Consent</div>
             <ul class="list-unstyled mb-2">
                 <li class="mb-1">
                     <i class="bi me-2"
                        th:classappend="${tx.buyerDispatchConsented ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
-                    Buyer has consented
+                    Buyer
+                    <span th:if="${tx.buyerDispatchConsented}" class="text-success small">— consented</span>
                 </li>
                 <li>
                     <i class="bi me-2"
                        th:classappend="${tx.sellerDispatchConsented ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
-                    Seller has consented
+                    Seller (you)
+                    <span th:if="${tx.sellerDispatchConsented}" class="text-success small">— consented</span>
                 </li>
             </ul>
-            <div th:if="${tx.buyerDispatchConsented and tx.sellerDispatchConsented}"
-                 class="small text-success">
+
+            <div th:if="${complete}" class="small text-success">
                 <i class="bi bi-check2-all me-1"></i>Mutual consent complete<span
                     th:if="${tx.consentRecordedAt != null}"
                     th:text="' on ' + ${#temporals.format(tx.consentRecordedAt, 'd MMM yyyy, HH:mm')}"></span>.
             </div>
-            <div th:unless="${tx.buyerDispatchConsented and tx.sellerDispatchConsented}"
-                 class="small text-muted">
-                Both parties must consent before the seller can dispatch via Local Dispatch.
+
+            <div th:unless="${complete}">
+                <form th:if="${inWindow and !tx.sellerDispatchConsented}"
+                      th:action="@{/seller/transactions/{id}/consent(id=${tx.id})}"
+                      method="post" class="mb-0">
+                    <button type="submit" class="btn btn-alarina-primary btn-sm">
+                        <i class="bi bi-check2 me-1"></i>I consent to Local Dispatch
+                    </button>
+                </form>
+                <div th:if="${inWindow and tx.sellerDispatchConsented}" class="small text-muted">
+                    Waiting for the buyer to consent before dispatch.
+                </div>
+                <div th:unless="${inWindow}" class="small text-muted">
+                    Consent becomes available once you have accepted this transaction.
+                </div>
             </div>
         </div>
+        <!-- ===== end MUTUAL CONSENT PANEL ===== -->
 
         <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}" class="small text-muted">
             No mutual consent required for this delivery mode.
