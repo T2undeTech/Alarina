@@ -178,6 +178,25 @@ public class BuyerController {
         }
     }
 
+    /**
+     * Buyer cancels a still-pending request. The service enforces
+     * buyer-only + INITIATED-only; any violation surfaces as the error
+     * flash. Returns to the detail page either way.
+     */
+    @PostMapping("/transactions/{id}/cancel")
+    public String cancelTransaction(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        try {
+            transactionService.cancelTransaction(id, buyer);
+            flash.addFlashAttribute("successMessage", "Transaction #" + id + " has been cancelled.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
 
     /**
      * Buyer records consent to Local Dispatch for this transaction, then
