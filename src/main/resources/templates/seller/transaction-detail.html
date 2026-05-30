@@ -28,35 +28,7 @@
         </div>
     </div>
 
-    <div class="alarina-card p-4 mb-4" th:with="total=${tx.agreedAmount.add(tx.escrowFee)}">
-        <!-- ===== Seller actions (INITIATED only) ===== -->
-        <div th:if="${tx.status.name() == 'INITIATED' and tx.seller.id == user.id}"
-             class="alarina-card p-4 mb-4">
-            <h5 class="mb-3"><i class="bi bi-lightning-charge me-2"></i>Action Required</h5>
-            <p class="text-muted small mb-3">
-                <span th:text="${tx.buyer.fullName}">Buyer</span> sent you this request.
-                Review the details below, then accept or reject it.
-            </p>
-            <div class="d-flex flex-wrap gap-3 align-items-start">
-                <form th:action="@{/seller/transactions/{id}/accept(id=${tx.id})}" method="post" class="mb-0">
-                    <button type="submit" class="btn btn-alarina-primary">
-                        <i class="bi bi-check-circle me-1"></i>Accept transaction
-                    </button>
-                </form>
-                <form th:action="@{/seller/transactions/{id}/reject(id=${tx.id})}" method="post" class="mb-0"
-                      onsubmit="return confirm('Reject this transaction?');">
-                    <div class="input-group">
-                        <input type="text" name="reason" class="form-control"
-                               placeholder="Reason (optional)" maxlength="500" style="min-width: 220px;">
-                        <button type="submit" class="btn btn-outline-danger">
-                            <i class="bi bi-x-circle me-1"></i>Reject
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-        <!-- ===== end Seller actions ===== -->
-
+    <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-box-seam me-2"></i>Item &amp; Amount</h5>
 
         <div class="mb-3">
@@ -78,20 +50,24 @@
                 </div>
             </div>
             <div class="col-sm-4">
-                <div class="text-muted small text-uppercase fw-semibold">Platform fee (2%)</div>
+                <div class="text-muted small text-uppercase fw-semibold">Your platform fee (1%)</div>
                 <div class="font-monospace"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(tx.escrowFee, 1, 'COMMA', 2, 'POINT')}">
+                     th:text="'NGN ' + ${#numbers.formatDecimal(sellerFee, 1, 'COMMA', 2, 'POINT')}">
                     NGN 0.00
                 </div>
             </div>
             <div class="col-sm-4">
-                <div class="text-muted small text-uppercase fw-semibold">Total at funding</div>
+                <div class="text-muted small text-uppercase fw-semibold">You receive (net)</div>
                 <div class="font-monospace fw-bold"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(total, 1, 'COMMA', 2, 'POINT')}">
+                     th:text="'NGN ' + ${#numbers.formatDecimal(sellerNet, 1, 'COMMA', 2, 'POINT')}">
                     NGN 0.00
                 </div>
             </div>
         </div>
+        <p class="text-muted small mt-2 mb-0">
+            The platform fee is 2% of the agreed amount, split evenly — the buyer pays 1% at funding,
+            and your 1% is deducted from your payout when the transaction completes.
+        </p>
     </div>
 
     <div class="alarina-card p-4 mb-4">
