@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.alarina.model.enums.DeliveryMode;
 
 /**
  * Pre-payment lifecycle for transactions: create, cancel, accept, reject,
@@ -218,6 +219,92 @@ public class TransactionService {
 
         notificationService.createInAppNotification(
                 tx.getBuyer(), "Transaction Rejected", body.toString());
+        return saved;
+    }
+
+
+    /**
+     * Buyer records their consent to the Local Dispatch delivery mode.
+     * The buyer chose LOCAL_DISPATCH at creation; this is their explicit
+     * confirmation that they accept the informal-logistics route, which
+     * (together with the seller's consent) is required before dispatch.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Transaction recordBuyerDispatchConsent(Long txId, User buyer) {
+        Transaction tx = findById(txId, buyer);
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException("Only the buyer can record buyer consent");
+        }
+        return recordConsent(tx, true);
+    }
+
+    /**
+     * Seller records their consent to the Local Dispatch delivery mode.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Transaction recordSellerDispatchConsent(Long txId, User seller) {
+        Transaction tx = findById(txId, seller);
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException("Only the seller can record seller consent");
+        }
+        return recordConsent(tx, false);
+    }
+
+    /**
+     * Shared consent recording. Validates that this is a Local Dispatch
+     * transaction sitting in the consent window (ACCEPTED or PAID — after
+     * the deal is agreed, before dispatch), flips the relevant flag, and —
+     * when the second party consents — stamps consentRecordedAt once and
+     * notifies both parties that dispatch is unlocked. Idempotent: a repeat
+     * consent after completion is a no-op.
+     */
+    private Transaction recordConsent(Transaction tx, boolean isBuyer) {
+        if (tx.getDeliveryMode() != DeliveryMode.LOCAL_DISPATCH) {
+            throw new InvalidStateException(
+                    "Mutual consent applies only to Local Dispatch transactions.");
+        }
+        if (tx.getStatus() != TransactionStatus.ACCEPTED
+                && tx.getStatus() != TransactionStatus.PAID) {
+            throw new InvalidStateException(
+                    "Consent can only be recorded after the seller accepts and before dispatch. "
+                            + "Current: " + tx.getStatus());
+        }
+
+        if (tx.isBuyerDispatchConsented() && tx.isSellerDispatchConsented()) {
+            return tx; // already complete — nothing to do
+        }
+
+        if (isBuyer) {
+            tx.setBuyerDispatchConsented(true);
+        } else {
+            tx.setSellerDispatchConsented(true);
+        }
+
+        boolean nowComplete = tx.isBuyerDispatchConsented() && tx.isSellerDispatchConsented();
+        if (nowComplete && tx.getConsentRecordedAt() == null) {
+            tx.setConsentRecordedAt(Instant.now());
+        }
+
+        Transaction saved = transactionRepository.save(tx);
+
+        if (nowComplete) {
+            notificationService.createInAppNotification(saved.getBuyer(),
+                    "Local Dispatch consent complete",
+                    "Both parties consented to Local Dispatch for \"" + saved.getItemTitle()
+                            + "\" (#" + saved.getId() + "). The seller can now dispatch.");
+            notificationService.createInAppNotification(saved.getSeller(),
+                    "Local Dispatch consent complete",
+                    "Both parties consented to Local Dispatch for \"" + saved.getItemTitle()
+                            + "\" (#" + saved.getId() + "). You can now dispatch.");
+        } else {
+            User other = isBuyer ? saved.getSeller() : saved.getBuyer();
+            String who = isBuyer ? "buyer" : "seller";
+            notificationService.createInAppNotification(other,
+                    "Local Dispatch consent needed",
+                    "The " + who + " consented to Local Dispatch for \"" + saved.getItemTitle()
+                            + "\" (#" + saved.getId() + "). Your consent is needed before dispatch.");
+        }
+
         return saved;
     }
 
