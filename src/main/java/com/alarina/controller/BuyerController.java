@@ -10,10 +10,14 @@ import com.alarina.model.enums.TransactionStatus;
 import com.alarina.model.enums.UserRole;
 import com.alarina.repository.UserRepository;
 import com.alarina.security.UserPrincipal;
+import com.alarina.service.EscrowEngineService;
+import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
 import jakarta.validation.Valid;
+import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -21,24 +25,18 @@ import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * Browser-facing buyer console. Lands buyers on their dashboard with a
- * KYC banner (when unverified), a KYC-gated "New Transaction" CTA, and a
- * list of all transactions where they participate.
+ * Browser-facing buyer console: dashboard, transaction creation, the
+ * read-only detail page, and the buyer-side lifecycle actions
+ * (cancel a pending request, fund the escrow once accepted).
  *
- * Authorization is enforced at two layers:
- *   - URL: WebSecurityConfig maps /buyer/** to hasRole('BUYER').
- *   - Controller: this class is annotated @PreAuthorize("hasRole('BUYER')").
- *
- * Layout-contract model attributes (`user`, `currentPath`, `unreadCount`)
- * are supplied here and in GlobalModelAttributes, so the navbar and
- * kyc-banner fragments render correctly without per-handler boilerplate.
+ * Authorization is enforced at two layers: WebSecurityConfig maps
+ * /buyer/** to hasRole('BUYER'), and this class is @PreAuthorize-gated.
  */
 @Controller
 @RequestMapping("/buyer")
@@ -47,11 +45,17 @@ public class BuyerController {
 
     private final TransactionService transactionService;
     private final UserRepository userRepository;
+    private final TransactionFeeService feeService;
+    private final EscrowEngineService escrowEngineService;
 
     public BuyerController(TransactionService transactionService,
-                           UserRepository userRepository) {
+                           UserRepository userRepository,
+                           TransactionFeeService feeService,
+                           EscrowEngineService escrowEngineService) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
+        this.feeService = feeService;
+        this.escrowEngineService = escrowEngineService;
     }
 
     /** Bare /buyer → canonical dashboard URL. */
@@ -65,8 +69,6 @@ public class BuyerController {
                             Model model) {
         User buyer = principal.getUser();
 
-        // Most recent first — sort in the controller since the repository
-        // method (findByBuyerOrSeller) doesn't impose ordering.
         List<Transaction> transactions = transactionService.findForUser(buyer).stream()
                 .sorted(Comparator.comparing(Transaction::getCreatedAt).reversed())
                 .toList();
@@ -86,11 +88,6 @@ public class BuyerController {
         return "buyer/dashboard";
     }
 
-    /**
-     * Render the new-transaction form. KYC-gated: unverified buyers
-     * cannot reach the form. The dashboard CTA is already disabled for
-     * them, but a direct URL hit lands here too — defence in depth.
-     */
     @GetMapping("/transactions/create")
     public String newTransactionForm(@AuthenticationPrincipal UserPrincipal principal,
                                      RedirectAttributes flash,
@@ -109,14 +106,6 @@ public class BuyerController {
         return "buyer/transaction-new";
     }
 
-    /**
-     * Handle form submission. Bean Validation catches DTO-level errors
-     * (required fields, future deadline, size limits); the service then
-     * re-checks domain rules (amount range, KYC of seller, no
-     * self-trade). On any validation failure the form is re-rendered
-     * with the submitted values preserved; on success the buyer lands
-     * back on the dashboard with a success flash.
-     */
     @PostMapping("/transactions/create")
     public String createTransaction(
             @AuthenticationPrincipal UserPrincipal principal,
@@ -153,14 +142,6 @@ public class BuyerController {
         }
     }
 
-
-    /**
-     * Read-only transaction detail. Uses the viewer-scoped service lookup,
-     * so a buyer can only open transactions they participate in; any other
-     * id — non-existent or belonging to someone else — is funnelled to the
-     * same generic "not found" redirect so the page never reveals whether a
-     * given transaction exists.
-     */
     @GetMapping("/transactions/{id}")
     public String transactionDetail(@AuthenticationPrincipal UserPrincipal principal,
                                     @PathVariable Long id,
@@ -169,8 +150,11 @@ public class BuyerController {
         User buyer = principal.getUser();
         try {
             Transaction tx = transactionService.findById(id, buyer);
+            BigDecimal buyerFee = feeService.calculateBuyerFee(tx.getAgreedAmount());
             model.addAttribute("user", buyer);
             model.addAttribute("tx", tx);
+            model.addAttribute("buyerFee", buyerFee);
+            model.addAttribute("buyerTotal", tx.getAgreedAmount().add(buyerFee));
             return "buyer/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
@@ -178,11 +162,6 @@ public class BuyerController {
         }
     }
 
-    /**
-     * Buyer cancels a still-pending request. The service enforces
-     * buyer-only + INITIATED-only; any violation surfaces as the error
-     * flash. Returns to the detail page either way.
-     */
     @PostMapping("/transactions/{id}/cancel")
     public String cancelTransaction(@AuthenticationPrincipal UserPrincipal principal,
                                     @PathVariable Long id,
@@ -197,27 +176,27 @@ public class BuyerController {
         return "redirect:/buyer/transactions/" + id;
     }
 
-
     /**
-     * Buyer records consent to Local Dispatch for this transaction, then
-     * returns to the detail page with a flash. Service-layer rules (mode,
-     * status window, party) surface as the error flash.
+     * Buyer funds the escrow (ACCEPTED → PAID). Delegates to
+     * EscrowEngineService.fundEscrow, which creates the Payment +
+     * EscrowRecord and advances state. The service gates on ACCEPTED
+     * and buyer-identity; no consent check here (consent gates dispatch).
      */
-    @PostMapping("/transactions/{id}/consent")
-    public String consentLocalDispatch(@AuthenticationPrincipal UserPrincipal principal,
-                                       @PathVariable Long id,
-                                       RedirectAttributes flash) {
+    @PostMapping("/transactions/{id}/fund")
+    public String fundEscrow(@AuthenticationPrincipal UserPrincipal principal,
+                             @PathVariable Long id,
+                             RedirectAttributes flash) {
         User buyer = principal.getUser();
         try {
-            transactionService.recordBuyerDispatchConsent(id, buyer);
+            escrowEngineService.fundEscrow(id, buyer);
             flash.addFlashAttribute("successMessage",
-                    "Your consent to Local Dispatch has been recorded.");
+                    "Payment successful — escrow is now funded and held for transaction #" + id
+                            + ". The seller has been notified to dispatch.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
         return "redirect:/buyer/transactions/" + id;
     }
-
 
     // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -229,11 +208,6 @@ public class BuyerController {
         return new CreateTransactionRequest(null, "", "", null, null, null);
     }
 
-    /**
-     * "Active" = anything not in a terminal state. Used for the in-flight
-     * count tile on the dashboard so the buyer sees what still needs
-     * attention versus what's already settled.
-     */
     private static boolean isActive(TransactionStatus s) {
         return s != TransactionStatus.COMPLETED
                 && s != TransactionStatus.CANCELLED
