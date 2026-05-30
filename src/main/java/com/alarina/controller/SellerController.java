@@ -17,6 +17,8 @@ import com.alarina.exception.EntityValidationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import com.alarina.exception.InvalidStateException;
+import org.springframework.web.bind.annotation.PostMapping;
 
 /**
  * Browser-facing seller console. Lands sellers on their dashboard with a
@@ -100,6 +102,24 @@ public class SellerController {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
             return "redirect:/seller/dashboard";
         }
+    }
+
+    /**
+     * Seller records consent to Local Dispatch for this transaction.
+     */
+    @PostMapping("/transactions/{id}/consent")
+    public String consentLocalDispatch(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            transactionService.recordSellerDispatchConsent(id, seller);
+            flash.addFlashAttribute("successMessage",
+                    "Your consent to Local Dispatch has been recorded.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
     }
 
     /**
