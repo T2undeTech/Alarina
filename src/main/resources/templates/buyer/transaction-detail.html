@@ -32,23 +32,7 @@
     </div>
 
     <!-- Item & amount -->
-    <div class="alarina-card p-4 mb-4" th:with="total=${tx.agreedAmount.add(tx.escrowFee)}">
-        <!-- ===== Buyer actions (INITIATED only) ===== -->
-        <div th:if="${tx.status.name() == 'INITIATED' and tx.buyer.id == user.id}"
-             class="alarina-card p-4 mb-4">
-            <h5 class="mb-3"><i class="bi bi-lightning-charge me-2"></i>Actions</h5>
-            <p class="text-muted small mb-3">
-                This request is awaiting the seller's response. You can cancel it while it's still pending.
-            </p>
-            <form th:action="@{/buyer/transactions/{id}/cancel(id=${tx.id})}" method="post" class="mb-0"
-                  onsubmit="return confirm('Cancel this transaction? This cannot be undone.');">
-                <button type="submit" class="btn btn-outline-danger">
-                    <i class="bi bi-x-circle me-1"></i>Cancel transaction
-                </button>
-            </form>
-        </div>
-        <!-- ===== end Buyer actions ===== -->
-
+    <div class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-box-seam me-2"></i>Item &amp; Amount</h5>
 
         <div class="mb-3">
@@ -70,20 +54,24 @@
                 </div>
             </div>
             <div class="col-sm-4">
-                <div class="text-muted small text-uppercase fw-semibold">Platform fee (2%)</div>
+                <div class="text-muted small text-uppercase fw-semibold">Your platform fee (1%)</div>
                 <div class="font-monospace"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(tx.escrowFee, 1, 'COMMA', 2, 'POINT')}">
+                     th:text="'NGN ' + ${#numbers.formatDecimal(buyerFee, 1, 'COMMA', 2, 'POINT')}">
                     NGN 0.00
                 </div>
             </div>
             <div class="col-sm-4">
                 <div class="text-muted small text-uppercase fw-semibold">Total at funding</div>
                 <div class="font-monospace fw-bold"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(total, 1, 'COMMA', 2, 'POINT')}">
+                     th:text="'NGN ' + ${#numbers.formatDecimal(buyerTotal, 1, 'COMMA', 2, 'POINT')}">
                     NGN 0.00
                 </div>
             </div>
         </div>
+        <p class="text-muted small mt-2 mb-0">
+            The platform fee is 2% of the agreed amount, split evenly — you pay 1% on top at funding,
+            and the seller pays 1% from their payout.
+        </p>
     </div>
 
     <!-- Parties -->
