@@ -105,9 +105,15 @@
                      th:if="${#fields.hasErrors('agreedAmount')}"
                      th:errors="*{agreedAmount}">Amount error</div>
                 <div class="form-text mt-2">
-                    <span class="text-muted">Platform fee (2%):</span>
+                    <span class="text-muted">Your platform fee (1%):</span>
                     <strong id="feePreview">NGN 0.00</strong>
-                    <span class="text-muted ms-2">— charged to you at funding time</span>
+                    <span class="text-muted ms-2">— estimated, charged to you at funding time</span>
+                </div>
+                <div class="form-text">
+                    <span class="text-muted">
+                        The platform fee is 2% of the agreed amount, split evenly — you pay 1%
+                        on top at funding, the seller pays 1% from their payout.
+                    </span>
                 </div>
             </div>
 
@@ -224,11 +230,13 @@
         const modeRadios    = document.querySelectorAll('input[name="deliveryMode"]');
         const localNote     = document.getElementById('localDispatchNote');
 
-        // Live 2% fee preview — matches the backend ESCROW_FEE_RATE constant.
+        // Live buyer-fee preview — the buyer pays half of the 2% platform fee
+        // (1%). This is an estimate; the authoritative figure is computed
+        // server-side by TransactionFeeService at funding time.
         function updateFee() {
             const v = parseFloat(amountInput.value);
             if (!isNaN(v) && v > 0) {
-                const fee = v * 0.02;
+                const fee = v * 0.01;
                 feePreview.textContent = 'NGN ' + fee.toLocaleString('en-NG', {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2
