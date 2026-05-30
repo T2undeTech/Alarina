@@ -179,6 +179,27 @@ public class BuyerController {
     }
 
 
+    /**
+     * Buyer records consent to Local Dispatch for this transaction, then
+     * returns to the detail page with a flash. Service-layer rules (mode,
+     * status window, party) surface as the error flash.
+     */
+    @PostMapping("/transactions/{id}/consent")
+    public String consentLocalDispatch(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        try {
+            transactionService.recordBuyerDispatchConsent(id, buyer);
+            flash.addFlashAttribute("successMessage",
+                    "Your consent to Local Dispatch has been recorded.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+
     // ── Helpers ──────────────────────────────────────────────────────────
 
     private List<User> verifiedSellers() {
