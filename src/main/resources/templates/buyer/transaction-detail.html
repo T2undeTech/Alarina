@@ -75,6 +75,51 @@
         </form>
     </div>
 
+
+    <!-- ================================================================ -->
+    <!-- BUYER CONFIRM RECEIPT — shown only while DISPATCHED and the        -->
+    <!-- viewer is the buyer. LOCAL_DISPATCH requires the delivery code     -->
+    <!-- the buyer was sent; other modes are a simple confirm. Either way   -->
+    <!-- this releases the escrow and completes the transaction.            -->
+    <!-- ================================================================ -->
+    <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-check2-square me-2"></i>Confirm Receipt</h5>
+
+        <!-- LOCAL_DISPATCH: enter the 8-character delivery code -->
+        <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}">
+            <p class="text-muted small mb-3">
+                Once you've physically received the item, enter the 8-character delivery code you were
+                sent at dispatch. Confirming releases the escrow to the seller and completes the transaction.
+            </p>
+            <form th:action="@{/buyer/transactions/{id}/confirm-receipt(id=${tx.id})}" method="post" class="mb-0"
+                  onsubmit="return confirm('Confirm receipt and release the escrow to the seller? This cannot be undone.');">
+                <div class="input-group" style="max-width: 360px;">
+                    <input type="text" name="deliveryCode" class="form-control text-uppercase"
+                           maxlength="8" placeholder="e.g. K7M2PQR9" autocomplete="off" required>
+                    <button type="submit" class="btn btn-alarina-primary">
+                        <i class="bi bi-check2 me-1"></i>Confirm receipt
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <!-- STANDARD_COURIER / PICKUP: no code; simple confirm -->
+        <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}">
+            <p class="text-muted small mb-3">
+                Once you've received the item, confirm receipt to release the escrow to the seller and
+                complete the transaction.
+            </p>
+            <form th:action="@{/buyer/transactions/{id}/confirm-receipt(id=${tx.id})}" method="post" class="mb-0"
+                  onsubmit="return confirm('Confirm receipt and release the escrow to the seller? This cannot be undone.');">
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-check2 me-1"></i>Confirm receipt
+                </button>
+            </form>
+        </div>
+    </div>
+    <!-- ===== end Buyer confirm-receipt ===== -->
+
     <!-- ================================================================ -->
     <!-- ITEM & AMOUNT — buyer's fee framing (1% buyer share).             -->
     <!-- buyerFee / buyerTotal are supplied by the controller via          -->
