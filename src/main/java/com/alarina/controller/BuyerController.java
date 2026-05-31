@@ -178,6 +178,27 @@ public class BuyerController {
     }
 
     /**
+     * Buyer records consent to Local Dispatch (S3.1b). Delegates to the
+     * TransactionService, which gates on LOCAL_DISPATCH + (ACCEPTED|PAID)
+     * and performs the atomic both-parties flip. Restored after being
+     * dropped from the S3.4 full-file rewrite.
+     */
+    @PostMapping("/transactions/{id}/consent")
+    public String consentLocalDispatch(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        try {
+            transactionService.recordBuyerDispatchConsent(id, buyer);
+            flash.addFlashAttribute("successMessage",
+                    "You have consented to Local Dispatch for transaction #" + id + ".");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
      * Buyer funds the escrow (ACCEPTED → PAID). Delegates to
      * EscrowEngineService.fundEscrow, which creates the Payment +
      * EscrowRecord and advances state. The service gates on ACCEPTED
