@@ -157,6 +157,17 @@ public class EscrowEngineService {
                             + tx.getStatus());
         }
 
+        // LOCAL_DISPATCH cannot be dispatched until BOTH parties have
+        // consented. (STANDARD_COURIER / PICKUP need no consent.) Without
+        // this gate the S3.1b consent flow would only record intent, not
+        // enforce it.
+        if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH
+                && !(tx.isBuyerDispatchConsented() && tx.isSellerDispatchConsented())) {
+            throw new InvalidStateException(
+                    "Both the buyer and seller must consent to Local Dispatch before "
+                            + "the item can be dispatched.");
+        }
+
         // For LOCAL_DISPATCH, record the carrier and issue a delivery code
         String deliveryCodeToNotify = null;
         if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH) {
