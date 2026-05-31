@@ -150,24 +150,21 @@
 
 <!-- ─────────────────────────────────────────────────────────────────
      SCRIPTS FRAGMENT
-     Used by pages just before </body>:
        <div th:replace="~{common/layout :: scripts}"></div>
 ──────────────────────────────────────────────────────────────────── -->
 <div th:fragment="scripts">
-    <!-- Bootstrap 5.3 JS Bundle (Popper included) -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
-            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc4s9bIOgUxi8T/jzmRMNNTl4GiCNsGQhgYimGXSLRaK"
-            crossorigin="anonymous"></script>
+    <!-- Bootstrap 5.3 JS Bundle (Popper included).
+         integrity/crossorigin removed: a stale SRI hash silently blocks the
+         script, which disables every Bootstrap JS feature (modals included). -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <!-- Chart.js (used in Section 5 admin statistics dashboard) -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
     <!-- ============================================================ -->
     <!-- SHARED CONFIRMATION MODAL                                     -->
     <!-- Any <form data-confirm="..."> opens this instead of          -->
-    <!-- submitting immediately. The submit event only fires after    -->
-    <!-- HTML5 validation passes, so required fields still validate    -->
-    <!-- first. Optional: data-confirm-title, data-confirm-label,     -->
-    <!-- data-confirm-variant (e.g. "danger" for destructive actions).-->
+    <!-- submitting. Optional: data-confirm-title, data-confirm-label,-->
+    <!-- data-confirm-variant ("danger" for destructive actions).     -->
     <!-- ============================================================ -->
     <div class="modal fade" id="confirmModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
@@ -186,32 +183,46 @@
     </div>
     <script>
         (function () {
-            var modalEl = document.getElementById('confirmModal');
-            if (!modalEl || typeof bootstrap === 'undefined') return;
-            var modal   = new bootstrap.Modal(modalEl);
-            var titleEl = document.getElementById('confirmModalTitle');
-            var bodyEl  = document.getElementById('confirmModalBody');
-            var okBtn   = document.getElementById('confirmModalOk');
             var pendingForm = null;
 
-            // Intercept submits only for forms that opt in via data-confirm.
+            function modalInstance() {
+                var el = document.getElementById('confirmModal');
+                if (!el || typeof bootstrap === 'undefined' || !bootstrap.Modal) return null;
+                return bootstrap.Modal.getOrCreateInstance(el);
+            }
+
+            // Attached unconditionally — load order can't disable it.
             document.addEventListener('submit', function (e) {
                 var form = e.target;
-                if (!form.hasAttribute || !form.hasAttribute('data-confirm')) return;
+                if (!form || typeof form.getAttribute !== 'function') return;
+                var msg = form.getAttribute('data-confirm');
+                if (!msg) return;
+
+                var modal = modalInstance();
+                if (!modal) {
+                    // Bootstrap unavailable → native confirm so the action is
+                    // still gated rather than firing silently.
+                    if (!window.confirm(msg)) e.preventDefault();
+                    return;
+                }
                 e.preventDefault();
                 pendingForm = form;
-                bodyEl.textContent  = form.getAttribute('data-confirm');
-                titleEl.textContent = form.getAttribute('data-confirm-title') || 'Please confirm';
-                okBtn.textContent   = form.getAttribute('data-confirm-label') || 'Confirm';
-                okBtn.className = 'btn btn-' + (form.getAttribute('data-confirm-variant') || 'alarina-primary');
+                document.getElementById('confirmModalBody').textContent = msg;
+                document.getElementById('confirmModalTitle').textContent =
+                    form.getAttribute('data-confirm-title') || 'Please confirm';
+                var ok = document.getElementById('confirmModalOk');
+                ok.textContent = form.getAttribute('data-confirm-label') || 'Confirm';
+                ok.className = 'btn btn-' + (form.getAttribute('data-confirm-variant') || 'alarina-primary');
                 modal.show();
             });
 
-            okBtn.addEventListener('click', function () {
-                if (!pendingForm) return;
+            document.addEventListener('click', function (e) {
+                var ok = e.target.closest ? e.target.closest('#confirmModalOk') : null;
+                if (!ok || !pendingForm) return;
                 var f = pendingForm;
                 pendingForm = null;
-                modal.hide();
+                var modal = modalInstance();
+                if (modal) modal.hide();
                 f.submit(); // DOM submit — does not re-fire the submit event
             });
         })();
