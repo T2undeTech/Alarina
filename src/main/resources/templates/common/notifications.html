@@ -7,9 +7,23 @@
 <div th:replace="~{common/layout :: navbar}"></div>
 <main class="container py-4">
 
-    <div class="page-title-bar">
-        <h2><i class="bi bi-bell me-2"></i>Notifications</h2>
-        <p>All activity updates for your account.</p>
+    <!-- Flash messages (delete / mark-all confirmations) -->
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <div class="page-title-bar mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <h2 class="mb-1"><i class="bi bi-bell me-2"></i>Notifications</h2>
+                <p class="mb-0 text-white-50">All activity updates for your account.</p>
+            </div>
+            <!-- Mark every unread notification read in one click -->
+            <form th:unless="${notifications.isEmpty()}"
+                  th:action="@{/notifications/read-all}" method="post" class="mb-0">
+                <button type="submit" class="btn btn-light btn-sm">
+                    <i class="bi bi-check2-all me-1"></i>Mark all read
+                </button>
+            </form>
+        </div>
     </div>
 
     <div class="alarina-card p-0">
@@ -17,51 +31,49 @@
         <!-- Empty state -->
         <div th:if="${notifications.isEmpty()}" class="text-center py-5 text-muted">
             <i class="bi bi-bell-slash fs-1 d-block mb-3"></i>
-            <p class="mb-0">No notifications yet. They will appear here as transactions progress.</p>
+            <p class="mb-0">No notifications yet. They'll appear here as your transactions progress.</p>
         </div>
 
-        <!-- Notification list -->
+        <!-- List: click a row to open the full message (which marks it read).   -->
+        <!-- Unread rows are accented and have no delete; read rows expose Delete.-->
         <div class="list-group list-group-flush" th:unless="${notifications.isEmpty()}">
             <div th:each="n : ${notifications}"
-                 th:id="|notification-${n.id}|"
-                 class="list-group-item list-group-item-action py-3 px-4"
-                 th:classappend="${n.status.name() != 'READ'} ? 'border-start border-4 border-primary'"
-                 style="cursor:pointer"
-                 th:onclick="|markRead([[${n.id}]])|">
+                 class="list-group-item d-flex justify-content-between align-items-start gap-3 py-3 px-4"
+                 th:classappend="${n.status.name() != 'READ'} ? 'border-start border-4 border-primary'">
 
-                <div class="d-flex justify-content-between align-items-start">
-                    <div class="flex-grow-1 me-3">
-                        <i class="bi bi-info-circle me-2 text-alarina-navy"></i>
-                        <strong th:text="${n.title}" class="text-alarina-navy">Title</strong>
-                        <span class="badge bg-light text-muted border ms-2 small"
-                              th:text="${n.channel}">CHANNEL</span>
+                <!-- Clickable content → notification detail page -->
+                <a th:href="@{/notifications/{id}(id=${n.id})}"
+                   class="text-reset text-decoration-none flex-grow-1">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <i class="bi bi-info-circle text-alarina-navy"></i>
+                        <strong th:text="${n.title}">Title</strong>
+                        <span th:if="${n.status.name() != 'READ'}"
+                              class="badge bg-alarina-navy text-white small">Unread</span>
+                        <span th:if="${n.status.name() == 'READ'}"
+                              class="badge bg-light text-muted border small">Read</span>
                     </div>
+                    <div class="small text-muted text-truncate" style="max-width: 620px;"
+                         th:text="${n.body}">Body preview…</div>
+                </a>
+
+                <!-- Right column: timestamp + (read-only) delete -->
+                <div class="d-flex flex-column align-items-end gap-2">
                     <small class="text-muted text-nowrap"
                            th:text="${#temporals.format(n.createdAt, 'd MMM yyyy, HH:mm', 'Africa/Lagos')}">
                         timestamp
                     </small>
+                    <form th:if="${n.status.name() == 'READ'}"
+                          th:action="@{/notifications/{id}/delete(id=${n.id})}" method="post" class="mb-0"
+                          onsubmit="return confirm('Delete this notification?');">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                            <i class="bi bi-trash me-1"></i>Delete
+                        </button>
+                    </form>
                 </div>
-
-                <p class="mb-0 mt-1 small text-muted" th:text="${n.body}">Body text.</p>
-                <span th:if="${n.status.name() != 'READ'}"
-                      class="badge bg-alarina-navy text-white small mt-1 unread-flag">New</span>
             </div>
         </div>
     </div>
 </main>
-
-<script>
-    function markRead(id) {
-        fetch('/notifications/' + id + '/read', {
-            method: 'POST',
-            headers: {'X-CSRF-TOKEN': document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] || ''}
-        });
-        const el = document.getElementById('notification-' + id);
-        if (el) el.classList.remove('border-start', 'border-4', 'border-primary');
-        const unreadFlag = el?.querySelector('.unread-flag');
-        if (unreadFlag) unreadFlag.remove();
-    }
-</script>
 
 <footer class="footer py-3 bg-alarina-navy text-center mt-4">
     <span class="text-white-50 small">&copy; 2026 Alarina Smart Escrow</span>
