@@ -22,6 +22,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import com.alarina.controller.dto.DispatchRequest;
+import com.alarina.service.EscrowEngineService;
+import org.springframework.web.bind.annotation.ModelAttribute;
 
 /**
  * Browser-facing seller console: dashboard, the read-only detail page,
@@ -38,11 +41,14 @@ public class SellerController {
 
     private final TransactionService transactionService;
     private final TransactionFeeService feeService;
+    private final EscrowEngineService escrowEngineService;
 
     public SellerController(TransactionService transactionService,
-                            TransactionFeeService feeService) {
+                            TransactionFeeService feeService,
+                            EscrowEngineService escrowEngineService) {
         this.transactionService = transactionService;
         this.feeService = feeService;
+        this.escrowEngineService = escrowEngineService;
     }
 
     /** Bare /seller → canonical dashboard URL. */
@@ -123,6 +129,30 @@ public class SellerController {
         try {
             transactionService.rejectTransaction(id, seller, reason);
             flash.addFlashAttribute("successMessage", "Transaction #" + id + " has been rejected.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller marks the item dispatched (PAID → DISPATCHED). For
+     * LOCAL_DISPATCH the bound DispatchRequest carries carrier details
+     * (validated in the service) and a delivery code is generated and
+     * sent to the buyer; for other modes the body is empty and ignored.
+     * confirmDispatch also enforces the mutual-consent gate for
+     * LOCAL_DISPATCH.
+     */
+    @PostMapping("/transactions/{id}/dispatch")
+    public String dispatchTransaction(@AuthenticationPrincipal UserPrincipal principal,
+                                      @PathVariable Long id,
+                                      @ModelAttribute DispatchRequest dispatchRequest,
+                                      RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            escrowEngineService.confirmDispatch(id, seller, dispatchRequest);
+            flash.addFlashAttribute("successMessage",
+                    "Item marked as dispatched for transaction #" + id + ".");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
