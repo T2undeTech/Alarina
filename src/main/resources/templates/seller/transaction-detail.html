@@ -53,7 +53,9 @@
                 </button>
             </form>
             <form th:action="@{/seller/transactions/{id}/reject(id=${tx.id})}" method="post" class="mb-0"
-                  onsubmit="return confirm('Reject this transaction?');">
+                  data-confirm="Reject this transaction?"
+                  data-confirm-title="Reject transaction" data-confirm-label="Reject"
+                  data-confirm-variant="danger">
                 <div class="input-group">
                     <input type="text" name="reason" class="form-control"
                            placeholder="Reason (optional)" maxlength="500" style="min-width: 220px;">
@@ -140,7 +142,8 @@
                     only — it is not part of the escrow.)
                 </p>
                 <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
-                      onsubmit="return confirm('Mark this item as dispatched?');">
+                      data-confirm="Mark this item as dispatched?"
+                      data-confirm-title="Dispatch" data-confirm-label="Mark as dispatched">
                     <div class="row g-3">
                         <div class="col-sm-6">
                             <label class="form-label small fw-semibold">Carrier / rider name</label>
@@ -173,7 +176,8 @@
                 The buyer confirms receipt to release the escrow.
             </p>
             <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
-                  onsubmit="return confirm('Mark this item as dispatched?');">
+                  data-confirm="Mark this item as dispatched?"
+                  data-confirm-title="Dispatch" data-confirm-label="Mark as dispatched">
                 <button type="submit" class="btn btn-alarina-primary">
                     <i class="bi bi-truck me-1"></i>Mark as dispatched
                 </button>
