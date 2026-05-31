@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.bind.annotation.RequestParam;
 
 /**
  * Browser-facing buyer console: dashboard, transaction creation, the
@@ -192,6 +193,30 @@ public class BuyerController {
             flash.addFlashAttribute("successMessage",
                     "Payment successful — escrow is now funded and held for transaction #" + id
                             + ". The seller has been notified to dispatch.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+
+    /**
+     * Buyer confirms receipt (DISPATCHED → DELIVERED → COMPLETED). For
+     * LOCAL_DISPATCH the delivery code is required and verified by the
+     * service; for other modes it is absent. On success the escrow is
+     * released to the seller and the transaction completes.
+     */
+    @PostMapping("/transactions/{id}/confirm-receipt")
+    public String confirmReceipt(@AuthenticationPrincipal UserPrincipal principal,
+                                 @PathVariable Long id,
+                                 @RequestParam(value = "deliveryCode", required = false) String deliveryCode,
+                                 RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        try {
+            escrowEngineService.confirmReceipt(id, buyer, deliveryCode);
+            flash.addFlashAttribute("successMessage",
+                    "Receipt confirmed for transaction #" + id
+                            + ". Funds have been released to the seller and the transaction is complete.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
