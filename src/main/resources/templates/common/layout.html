@@ -160,6 +160,62 @@
             crossorigin="anonymous"></script>
     <!-- Chart.js (used in Section 5 admin statistics dashboard) -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+    <!-- ============================================================ -->
+    <!-- SHARED CONFIRMATION MODAL                                     -->
+    <!-- Any <form data-confirm="..."> opens this instead of          -->
+    <!-- submitting immediately. The submit event only fires after    -->
+    <!-- HTML5 validation passes, so required fields still validate    -->
+    <!-- first. Optional: data-confirm-title, data-confirm-label,     -->
+    <!-- data-confirm-variant (e.g. "danger" for destructive actions).-->
+    <!-- ============================================================ -->
+    <div class="modal fade" id="confirmModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="confirmModalTitle">Please confirm</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="confirmModalBody">Are you sure?</div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-alarina-primary" id="confirmModalOk">Confirm</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        (function () {
+            var modalEl = document.getElementById('confirmModal');
+            if (!modalEl || typeof bootstrap === 'undefined') return;
+            var modal   = new bootstrap.Modal(modalEl);
+            var titleEl = document.getElementById('confirmModalTitle');
+            var bodyEl  = document.getElementById('confirmModalBody');
+            var okBtn   = document.getElementById('confirmModalOk');
+            var pendingForm = null;
+
+            // Intercept submits only for forms that opt in via data-confirm.
+            document.addEventListener('submit', function (e) {
+                var form = e.target;
+                if (!form.hasAttribute || !form.hasAttribute('data-confirm')) return;
+                e.preventDefault();
+                pendingForm = form;
+                bodyEl.textContent  = form.getAttribute('data-confirm');
+                titleEl.textContent = form.getAttribute('data-confirm-title') || 'Please confirm';
+                okBtn.textContent   = form.getAttribute('data-confirm-label') || 'Confirm';
+                okBtn.className = 'btn btn-' + (form.getAttribute('data-confirm-variant') || 'alarina-primary');
+                modal.show();
+            });
+
+            okBtn.addEventListener('click', function () {
+                if (!pendingForm) return;
+                var f = pendingForm;
+                pendingForm = null;
+                modal.hide();
+                f.submit(); // DOM submit — does not re-fire the submit event
+            });
+        })();
+    </script>
 </div>
 
 </body>
