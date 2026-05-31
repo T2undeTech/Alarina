@@ -112,6 +112,76 @@
         </p>
     </div>
 
+
+    <!-- ================================================================ -->
+    <!-- SELLER DISPATCH — shown only while PAID and the viewer is the     -->
+    <!-- seller. LOCAL_DISPATCH captures carrier details + cost (the       -->
+    <!-- service requires all four) and is unlocked only once mutual       -->
+    <!-- consent is complete; STANDARD_COURIER / PICKUP is a simple button.-->
+    <!-- ================================================================ -->
+    <div th:if="${tx.status.name() == 'PAID' and tx.seller.id == user.id}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-box-arrow-up me-2"></i>Dispatch</h5>
+
+        <!-- LOCAL_DISPATCH: carrier form, gated on mutual consent -->
+        <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}"
+             th:with="consentComplete=${tx.buyerDispatchConsented and tx.sellerDispatchConsented}">
+
+            <div th:unless="${consentComplete}" class="small text-muted mb-0">
+                <i class="bi bi-hourglass-split me-1"></i>
+                Both you and the buyer must consent to Local Dispatch (in the Delivery section below)
+                before you can dispatch.
+            </div>
+
+            <div th:if="${consentComplete}">
+                <p class="text-muted small mb-3">
+                    Record the dispatch rider's details. A delivery code is generated and sent to the
+                    buyer, who reveals it to the rider on receipt. (Delivery cost is for your records
+                    only — it is not part of the escrow.)
+                </p>
+                <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
+                      onsubmit="return confirm('Mark this item as dispatched?');">
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-semibold">Carrier / rider name</label>
+                            <input type="text" name="carrierName" class="form-control" maxlength="150" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-semibold">Carrier / rider phone</label>
+                            <input type="text" name="carrierPhone" class="form-control" maxlength="20" required>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold">Delivery address</label>
+                            <input type="text" name="deliveryAddress" class="form-control" maxlength="500" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-semibold">Delivery cost (NGN)</label>
+                            <input type="number" name="cost" class="form-control" min="0" step="0.01" required>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-alarina-primary mt-3">
+                        <i class="bi bi-truck me-1"></i>Mark as dispatched
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- STANDARD_COURIER / PICKUP: no carrier capture; simple dispatch -->
+        <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}">
+            <p class="text-muted small mb-3">
+                Confirm you've handed the item to the courier (or made it available for pickup).
+                The buyer confirms receipt to release the escrow.
+            </p>
+            <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
+                  onsubmit="return confirm('Mark this item as dispatched?');">
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-truck me-1"></i>Mark as dispatched
+                </button>
+            </form>
+        </div>
+    </div>
+    <!-- ===== end Seller dispatch ===== -->
+
     <!-- ================================================================ -->
     <!-- PARTIES — buyer + seller; "You" badge marks the current viewer    -->
     <!-- ================================================================ -->
