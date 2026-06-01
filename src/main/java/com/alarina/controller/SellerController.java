@@ -168,10 +168,12 @@ public class SellerController {
     public String dispatchTransaction(@AuthenticationPrincipal UserPrincipal principal,
                                       @PathVariable Long id,
                                       @ModelAttribute DispatchRequest dispatchRequest,
+                                      @RequestParam(value = "trackingNumber", required = false) String trackingNumber,
+                                      @RequestParam(value = "courierName", required = false) String courierName,
                                       RedirectAttributes flash) {
         User seller = principal.getUser();
         try {
-            escrowEngineService.confirmDispatch(id, seller, dispatchRequest);
+            escrowEngineService.confirmDispatch(id, seller, dispatchRequest, trackingNumber, courierName);
             flash.addFlashAttribute("successMessage",
                     "Item marked as dispatched for transaction #" + id + ".");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
