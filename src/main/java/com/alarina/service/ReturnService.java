@@ -112,7 +112,7 @@ public class ReturnService {
         log.info("Return raised: returnId={}, txId={}, buyerId={}",
                 saved.getId(), txId, buyer.getId());
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Return Requested",
                 "The buyer raised a return for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
@@ -217,7 +217,7 @@ public class ReturnService {
         log.info("Return accepted: returnId={}, txId={}, logisticsCost={}",
                 returnId, tx.getId(), details.cost());
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(),
                 "Return Accepted",
                 "The seller accepted your return for \"" + tx.getItemTitle()
@@ -254,7 +254,7 @@ public class ReturnService {
             body += " Reason: " + reason + ".";
         }
         body += " You can escalate to a dispute if you disagree.";
-        notificationService.createInAppNotification(tx.getBuyer(), "Return Rejected", body);
+        notificationService.createInAppAndEmailNotification(tx.getBuyer(), "Return Rejected", body);
 
         return saved;
     }
@@ -288,7 +288,7 @@ public class ReturnService {
 
         log.info("Return shipped: returnId={}, txId={}", returnId, tx.getId());
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Return Shipped",
                 "The buyer has shipped the return for \"" + tx.getItemTitle()
@@ -342,13 +342,13 @@ public class ReturnService {
         log.info("Return completed: returnId={}, txId={}, escrowStatus=REFUNDED",
                 returnId, tx.getId());
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(),
                 "Refund Processing",
                 "Your return for \"" + tx.getItemTitle() + "\" is complete. "
                         + "Your refund of NGN " + tx.getAgreedAmount()
                         + " is being processed and will reach you shortly.");
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Return Completed",
                 "The return of \"" + tx.getItemTitle() + "\" has been confirmed. "
@@ -468,8 +468,8 @@ public class ReturnService {
         String body = "The return for \"" + tx.getItemTitle()
                 + "\" has been escalated to a dispute — " + detail
                 + ". An admin will review and decide.";
-        notificationService.createInAppNotification(tx.getBuyer(), "Return Escalated", body);
-        notificationService.createInAppNotification(tx.getSeller(), "Return Escalated", body);
+        notificationService.createInAppAndEmailNotification(tx.getBuyer(), "Return Escalated", body);
+        notificationService.createInAppAndEmailNotification(tx.getSeller(), "Return Escalated", body);
     }
 
 
