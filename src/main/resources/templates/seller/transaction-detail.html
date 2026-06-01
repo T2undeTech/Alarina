@@ -169,11 +169,37 @@
             </div>
         </div>
 
-        <!-- STANDARD_COURIER / PICKUP: no carrier capture; simple dispatch -->
-        <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}">
+        <!-- STANDARD_COURIER: capture courier + tracking number at dispatch -->
+        <div th:if="${tx.deliveryMode.name() == 'STANDARD_COURIER'}">
             <p class="text-muted small mb-3">
-                Confirm you've handed the item to the courier (or made it available for pickup).
-                The buyer confirms receipt to release the escrow.
+                Hand the item to the courier, then enter the courier and the tracking number they
+                give you. The buyer confirms receipt to release the escrow.
+            </p>
+            <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
+                  data-confirm="Mark this item as dispatched?"
+                  data-confirm-title="Dispatch" data-confirm-label="Mark as dispatched">
+                <div class="row g-3">
+                    <div class="col-sm-6">
+                        <label class="form-label small fw-semibold">Courier</label>
+                        <input type="text" name="courierName" class="form-control" maxlength="150"
+                               placeholder="e.g. GIG, DHL, Red Star" required>
+                    </div>
+                    <div class="col-sm-6">
+                        <label class="form-label small fw-semibold">Tracking number</label>
+                        <input type="text" name="trackingNumber" class="form-control" maxlength="100" required>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-alarina-primary mt-3">
+                    <i class="bi bi-truck me-1"></i>Mark as dispatched
+                </button>
+            </form>
+        </div>
+
+        <!-- PICKUP: no carrier capture; simple dispatch -->
+        <div th:if="${tx.deliveryMode.name() == 'PICKUP'}">
+            <p class="text-muted small mb-3">
+                Confirm the item is ready for the buyer to collect in person. The buyer confirms
+                receipt to release the escrow.
             </p>
             <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
                   data-confirm="Mark this item as dispatched?"
