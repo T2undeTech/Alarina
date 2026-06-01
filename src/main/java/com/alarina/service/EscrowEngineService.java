@@ -131,7 +131,7 @@ public class EscrowEngineService {
         log.info("Escrow funded: txId={}, paymentId={}, escrowId={}, buyerPaid={}",
                 txId, savedPayment.getId(), savedEscrow.getId(), buyerTotalPayment);
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Payment Received",
                 "The buyer funded escrow for \"" + tx.getItemTitle()
@@ -209,11 +209,11 @@ public class EscrowEngineService {
                     + (tx.getCourierName() != null ? tx.getCourierName() + ", " : "")
                     + "tracking number " + tx.getTrackingNumber() + ".";
         }
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(), "Item Dispatched", dispatchedBody);
 
         if (deliveryCodeToNotify != null) {
-            notificationService.createInAppNotification(
+            notificationService.createInAppAndEmailNotification(
                     tx.getBuyer(),
                     "Delivery Code Issued",
                     "Your delivery code for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
@@ -330,9 +330,9 @@ public class EscrowEngineService {
                         + agreement.getSellerFee() + ").")
                 .orElseGet(() -> "Funds for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
                         + ") have been released to you.");
-        notificationService.createInAppNotification(tx.getSeller(),
+        notificationService.createInAppAndEmailNotification(tx.getSeller(),
                 "Payment Released", sellerBody);
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(),
                 "Transaction Complete",
                 "Transaction \"" + tx.getItemTitle()
