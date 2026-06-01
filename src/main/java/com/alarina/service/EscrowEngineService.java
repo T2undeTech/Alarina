@@ -143,7 +143,8 @@ public class EscrowEngineService {
     // ── Seller dispatches: PAID → DISPATCHED ────────────────────────────
 
     @Transactional(rollbackFor = Exception.class)
-    public Transaction confirmDispatch(Long txId, User seller, DispatchRequest details) {
+    public Transaction confirmDispatch(Long txId, User seller, DispatchRequest details,
+                                       String trackingNumber, String courierName) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
@@ -168,8 +169,24 @@ public class EscrowEngineService {
                             + "the item can be dispatched.");
         }
 
+        // STANDARD_COURIER: capture the courier + tracking number. The create
+        // form promises a tracking number at dispatch, so it's required here.
+        // This is the only place that sets it, keeping the entity's tracking
+        // invariant satisfied for new dispatches.
+        if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER) {
+            if (trackingNumber == null || trackingNumber.isBlank()) {
+                throw new EntityValidationException(
+                        "A tracking number is required to dispatch a Standard Courier shipment.");
+            }
+            tx.setTrackingNumber(trackingNumber.trim());
+            if (courierName != null && !courierName.isBlank()) {
+                tx.setCourierName(courierName.trim());
+            }
+        }
+
         // For LOCAL_DISPATCH, record the carrier and issue a delivery code
         String deliveryCodeToNotify = null;
+
         if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH) {
             manualDeliveryService.createDelivery(tx, details);
             DeliveryConfirmation confirmation = manualDeliveryService.createConfirmation(tx);
@@ -182,13 +199,18 @@ public class EscrowEngineService {
 
         log.info("Transaction dispatched: txId={}, mode={}", txId, tx.getDeliveryMode());
 
+        String dispatchedBody = "The seller dispatched \"" + tx.getItemTitle()
+                + "\" (#" + tx.getId() + "). Expect delivery soon. "
+                + "You'll have " + EscrowConstants.INSPECTION_WINDOW_HOURS
+                + " hours after receipt to confirm or raise a dispute.";
+        if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER
+                && tx.getTrackingNumber() != null) {
+            dispatchedBody += " Track it with "
+                    + (tx.getCourierName() != null ? tx.getCourierName() + ", " : "")
+                    + "tracking number " + tx.getTrackingNumber() + ".";
+        }
         notificationService.createInAppNotification(
-                tx.getBuyer(),
-                "Item Dispatched",
-                "The seller dispatched \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + "). Expect delivery soon. "
-                        + "You'll have " + EscrowConstants.INSPECTION_WINDOW_HOURS
-                        + " hours after receipt to confirm or raise a dispute.");
+                tx.getBuyer(), "Item Dispatched", dispatchedBody);
 
         if (deliveryCodeToNotify != null) {
             notificationService.createInAppNotification(
