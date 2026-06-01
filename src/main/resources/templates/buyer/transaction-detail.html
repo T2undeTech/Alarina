@@ -220,6 +220,24 @@
             </div>
         </div>
 
+        <!-- STANDARD_COURIER tracking — shown once the item is dispatched -->
+        <div th:if="${tx.deliveryMode.name() == 'STANDARD_COURIER' and tx.trackingNumber != null}"
+             class="border rounded p-3 bg-light mb-3">
+            <div class="row g-3">
+                <div class="col-sm-6" th:if="${tx.courierName != null}">
+                    <div class="text-muted small text-uppercase fw-semibold">Courier</div>
+                    <div th:text="${tx.courierName}">Courier</div>
+                </div>
+                <div class="col-sm-6">
+                    <div class="text-muted small text-uppercase fw-semibold">Tracking number</div>
+                    <div class="font-monospace" th:text="${tx.trackingNumber}">TRACK123</div>
+                </div>
+            </div>
+            <div class="small text-muted mt-2 mb-0">
+                Track this shipment on the courier's website using the number above.
+            </div>
+        </div>
+
         <!-- Mutual Consent panel — Local Dispatch only; BUYER's consent button -->
         <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}"
              th:with="inWindow=${tx.status.name() == 'ACCEPTED' or tx.status.name() == 'PAID'},
