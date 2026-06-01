@@ -114,7 +114,7 @@ public class DisputeService {
         // Notify the counterparty
         User counterparty = tx.getBuyer().getId().equals(raisedBy.getId())
                 ? tx.getSeller() : tx.getBuyer();
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 counterparty,
                 "Dispute Raised",
                 "A dispute has been raised against transaction \""
@@ -303,9 +303,9 @@ public class DisputeService {
             bodyBuilder.append(" Admin notes: ").append(notes);
         }
         String body = bodyBuilder.toString();
-        notificationService.createInAppNotification(tx.getBuyer(),
+        notificationService.createInAppAndEmailNotification(tx.getBuyer(),
                 "Dispute Resolved", body);
-        notificationService.createInAppNotification(tx.getSeller(),
+        notificationService.createInAppAndEmailNotification(tx.getSeller(),
                 "Dispute Resolved", body);
 
         return saved;
