@@ -115,7 +115,7 @@ public class KycService {
         user.setKycVerifiedAt(Instant.now());
         User saved = userRepository.save(user);
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 saved,
                 "KYC Approved",
                 "Your KYC has been verified. You now have full platform access.");
@@ -149,7 +149,7 @@ public class KycService {
         }
         body.append(" You may correct your details and resubmit.");
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 saved,
                 "KYC Rejected",
                 body.toString());
