@@ -107,7 +107,7 @@ public class TransactionService {
         // seller consent will be set when they accept the transaction.
         feeAgreementService.createFeeAgreement(saved);
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 seller,
                 "New Transaction Request",
                 String.format(
@@ -155,7 +155,7 @@ public class TransactionService {
         tx.setStatus(TransactionStatus.CANCELLED);
         Transaction saved = transactionRepository.save(tx);
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Transaction Cancelled",
                 "The buyer cancelled transaction \"" + tx.getItemTitle()
@@ -183,7 +183,7 @@ public class TransactionService {
 
         feeAgreementService.recordSellerConsent(saved);
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(),
                 "Transaction Accepted",
                 "The seller accepted transaction \"" + tx.getItemTitle()
@@ -217,7 +217,7 @@ public class TransactionService {
             body.append(" Reason: ").append(reason);
         }
 
-        notificationService.createInAppNotification(
+        notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(), "Transaction Rejected", body.toString());
         return saved;
     }
