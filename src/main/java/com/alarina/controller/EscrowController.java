@@ -68,7 +68,7 @@ public class EscrowController {
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id,
             @Valid @RequestBody(required = false) DispatchRequest request) {
-        Transaction tx = escrowEngineService.confirmDispatch(id, principal.getUser(), request);
+        Transaction tx = escrowEngineService.confirmDispatch(id, principal.getUser(), request, null, null);
         return ResponseEntity.ok(toView(tx));
     }
 
