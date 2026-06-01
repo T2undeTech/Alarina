@@ -115,6 +115,22 @@ public class Transaction {
     @Column(nullable = false)
     private LocalDate deliveryDeadline;
 
+    /**
+     * STANDARD_COURIER only: the courier service and its tracking number,
+     * captured at dispatch (the create form promises a tracking number).
+     * Deliberately inline rather than a parallel table: unlike LOCAL_DISPATCH
+     * — which has a dedicated ManualDelivery row carrying carrier, delivery
+     * code, and per-direction state — a courier shipment's state is just two
+     * strings, so it lives on the transaction. Null for LOCAL_DISPATCH (uses
+     * a delivery code) and PICKUP (collected in person); the tracking
+     * invariant in the lifecycle callbacks enforces that asymmetry.
+     */
+    @Column(length = 150)
+    private String courierName;
+
+    @Column(length = 100)
+    private String trackingNumber;
+
     // ── STATE ────────────────────────────────────────────────────────────
 
     @Enumerated(EnumType.STRING)
@@ -147,11 +163,38 @@ public class Transaction {
         if (this.status == null) {
             this.status = TransactionStatus.INITIATED;
         }
+        validateTrackingInvariant();
     }
 
     @PreUpdate
     protected void onUpdate() {
         this.updatedAt = Instant.now();
+        validateTrackingInvariant();
+    }
+
+    /**
+     * Cross-field invariant for courier tracking, enforced at the persistence
+     * boundary so it holds no matter which code path mutates the entity:
+     *   • Non-STANDARD_COURIER transactions must NOT carry courier/tracking
+     *     (LOCAL_DISPATCH uses a delivery code; PICKUP is collected in person).
+     *   • A STANDARD_COURIER transaction that has been dispatched MUST carry a
+     *     tracking number.
+     * (Rows dispatched before this feature existed are backfilled once so they
+     * satisfy the second rule — see the migration note in the build.)
+     */
+    private void validateTrackingInvariant() {
+        if (this.deliveryMode != DeliveryMode.STANDARD_COURIER) {
+            if (this.trackingNumber != null || this.courierName != null) {
+                throw new IllegalStateException(
+                        "Courier/tracking details are only valid for STANDARD_COURIER "
+                                + "transactions (id=" + id + ", mode=" + deliveryMode + ")");
+            }
+        } else if (this.dispatchedAt != null
+                && (this.trackingNumber == null || this.trackingNumber.isBlank())) {
+            throw new IllegalStateException(
+                    "A dispatched STANDARD_COURIER transaction must have a tracking number "
+                            + "(id=" + id + ")");
+        }
     }
 
     // ── GETTERS AND SETTERS ──────────────────────────────────────────────
@@ -191,6 +234,12 @@ public class Transaction {
 
     public LocalDate getDeliveryDeadline() { return deliveryDeadline; }
     public void setDeliveryDeadline(LocalDate deliveryDeadline) { this.deliveryDeadline = deliveryDeadline; }
+
+    public String getCourierName() { return courierName; }
+    public void setCourierName(String courierName) { this.courierName = courierName; }
+
+    public String getTrackingNumber() { return trackingNumber; }
+    public void setTrackingNumber(String trackingNumber) { this.trackingNumber = trackingNumber; }
 
     public TransactionStatus getStatus() { return status; }
     public void setStatus(TransactionStatus status) { this.status = status; }
