@@ -176,6 +176,13 @@ public class TransactionService {
                     "Transaction can only be accepted from INITIATED state. Current: "
                             + tx.getStatus());
         }
+        // LOCAL_DISPATCH: the seller must consent before accepting — gated in the
+        // UI (disabled Accept button) and enforced here so it can't be bypassed.
+        if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH
+                && !tx.isSellerDispatchConsented()) {
+            throw new InvalidStateException(
+                    "You must consent to Local Dispatch before accepting this transaction.");
+        }
 
         tx.setStatus(TransactionStatus.ACCEPTED);
         tx.setAcceptedAt(Instant.now());
@@ -263,11 +270,11 @@ public class TransactionService {
             throw new InvalidStateException(
                     "Mutual consent applies only to Local Dispatch transactions.");
         }
-        if (tx.getStatus() != TransactionStatus.ACCEPTED
+        if (tx.getStatus() != TransactionStatus.INITIATED
+                && tx.getStatus() != TransactionStatus.ACCEPTED
                 && tx.getStatus() != TransactionStatus.PAID) {
             throw new InvalidStateException(
-                    "Consent can only be recorded after the seller accepts and before dispatch. "
-                            + "Current: " + tx.getStatus());
+                    "Consent can only be recorded before dispatch. Current: " + tx.getStatus());
         }
 
         if (tx.isBuyerDispatchConsented() && tx.isSellerDispatchConsented()) {
@@ -286,25 +293,9 @@ public class TransactionService {
         }
 
         Transaction saved = transactionRepository.save(tx);
-
-        if (nowComplete) {
-            notificationService.createInAppNotification(saved.getBuyer(),
-                    "Local Dispatch consent complete",
-                    "Both parties consented to Local Dispatch for \"" + saved.getItemTitle()
-                            + "\" (#" + saved.getId() + "). The seller can now dispatch.");
-            notificationService.createInAppNotification(saved.getSeller(),
-                    "Local Dispatch consent complete",
-                    "Both parties consented to Local Dispatch for \"" + saved.getItemTitle()
-                            + "\" (#" + saved.getId() + "). You can now dispatch.");
-        } else {
-            User other = isBuyer ? saved.getSeller() : saved.getBuyer();
-            String who = isBuyer ? "buyer" : "seller";
-            notificationService.createInAppNotification(other,
-                    "Local Dispatch consent needed",
-                    "The " + who + " consented to Local Dispatch for \"" + saved.getItemTitle()
-                            + "\" (#" + saved.getId() + "). Your consent is needed before dispatch.");
-        }
-
+        // No notification here: consent is a self-service unlock that gates the
+        // seller's Accept and the buyer's Fund actions. The "Transaction Accepted"
+        // and "Payment Received" notifications carry the meaningful signals.
         return saved;
     }
 
