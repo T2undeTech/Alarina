@@ -55,8 +55,9 @@ public class ManualDelivery {
     @Column(nullable = false, length = 500)
     private String deliveryAddress;
 
-    /** Agreed cost of the delivery trip, in Nigerian Naira. */
-    @Column(nullable = false, precision = 15, scale = 2)
+    /** Agreed cost of the delivery trip, in Nigerian Naira. Optional — the
+     *  forward delivery fee is descriptive only and not part of the escrow. */
+    @Column(precision = 15, scale = 2)
     private BigDecimal cost;
 
     @Enumerated(EnumType.STRING)
