@@ -209,6 +209,13 @@ public class EscrowEngineService {
                     + (tx.getCourierName() != null ? tx.getCourierName() + ", " : "")
                     + "tracking number " + tx.getTrackingNumber() + ".";
         }
+        // LOCAL_DISPATCH: fold the delivery code into the dispatch message so the buyer
+        // receives it by email too — the parallel of the courier tracking number above.
+        if (deliveryCodeToNotify != null) {
+            dispatchedBody += " Your delivery code is " + deliveryCodeToNotify
+                    + " — reveal it to the dispatch rider ONLY after you have physically "
+                    + "received the item.";
+        }
         notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(), "Item Dispatched", dispatchedBody);
 
