@@ -84,13 +84,14 @@ public class ManualDeliveryService {
         if (details == null
                 || isBlank(details.carrierName())
                 || isBlank(details.carrierPhone())
-                || isBlank(details.deliveryAddress())
-                || details.cost() == null) {
+                || isBlank(details.deliveryAddress())) {
             throw new EntityValidationException(
-                    "Carrier name, carrier phone, delivery address, "
-                            + "and cost are all required for LOCAL_DISPATCH transactions");
+                    "Carrier name, carrier phone, and delivery address "
+                            + "are required for LOCAL_DISPATCH transactions");
         }
-        if (details.cost().signum() < 0) {
+        // Delivery cost is optional — the forward delivery fee is out-of-band and
+        // descriptive only, not part of the escrow. Reject only a negative value.
+        if (details.cost() != null && details.cost().signum() < 0) {
             throw new EntityValidationException("Delivery cost cannot be negative");
         }
 
