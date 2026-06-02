@@ -101,6 +101,13 @@ public class EscrowEngineService {
                     "Transaction can only be funded from ACCEPTED state. Current: "
                             + tx.getStatus());
         }
+        // LOCAL_DISPATCH: the buyer must consent before funding — gated in the UI
+        // (disabled Fund button) and enforced here.
+        if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH
+                && !tx.isBuyerDispatchConsented()) {
+            throw new InvalidStateException(
+                    "You must consent to Local Dispatch before funding this transaction.");
+        }
 
         Instant now = Instant.now();
         BigDecimal buyerFee = transactionFeeService.calculateBuyerFee(tx.getAgreedAmount());
