@@ -86,9 +86,11 @@
                 <p class="text-muted small mb-3">
                     Mark this identity as verified. The user gains full platform access and is notified.
                 </p>
-                <form th:action="@{/admin/kyc/{id}/approve(id=${kycUser.id})}" method="post" class="mt-auto">
-                    <button type="submit" class="btn btn-success w-100"
-                            onclick="return confirm('Approve and verify this identity?');">
+                <form th:action="@{/admin/kyc/{id}/approve(id=${kycUser.id})}" method="post" class="mt-auto"
+                      data-confirm="Approve and verify this identity? The user gains full platform access."
+                      data-confirm-title="Approve KYC" data-confirm-label="Approve &amp; Verify"
+                      data-confirm-variant="success">
+                    <button type="submit" class="btn btn-success w-100">
                         <i class="bi bi-check-lg me-1"></i>Approve &amp; Verify
                     </button>
                 </form>
@@ -103,14 +105,16 @@
                     Decline this submission. BVN/NIN are retained so the user can correct and resubmit.
                     They are notified with the reason below.
                 </p>
-                <form th:action="@{/admin/kyc/{id}/reject(id=${kycUser.id})}" method="post" class="mt-auto">
+                <form th:action="@{/admin/kyc/{id}/reject(id=${kycUser.id})}" method="post" class="mt-auto"
+                      data-confirm="Reject this submission? The user is notified and can correct and resubmit."
+                      data-confirm-title="Reject submission" data-confirm-label="Reject Submission"
+                      data-confirm-variant="danger">
                     <div class="mb-3">
                         <label for="reason" class="form-label small fw-semibold">Reason (optional, shown to the user)</label>
                         <textarea id="reason" name="reason" rows="2" class="form-control"
                                   placeholder="e.g. BVN does not match the name provided."></textarea>
                     </div>
-                    <button type="submit" class="btn btn-danger w-100"
-                            onclick="return confirm('Reject this submission?');">
+                    <button type="submit" class="btn btn-danger w-100">
                         <i class="bi bi-x-lg me-1"></i>Reject Submission
                     </button>
                 </form>
