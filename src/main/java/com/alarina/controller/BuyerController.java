@@ -174,6 +174,14 @@ public class BuyerController {
                     .orElse(false);
             model.addAttribute("dispute", latestDispute.orElse(null));
             model.addAttribute("disputeActive", disputeActive);
+
+            // Confirm Receipt is blocked only when the BUYER's own dispute is
+            // active. A seller-raised dispute leaves Confirm Receipt available —
+            // confirming resolves it in the seller's favour.
+            boolean buyerRaisedActive = disputeActive
+                    && latestDispute.map(d -> d.getRaisedBy().getId().equals(buyer.getId()))
+                    .orElse(false);
+            model.addAttribute("buyerConfirmBlocked", buyerRaisedActive);
             return "buyer/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
