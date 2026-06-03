@@ -346,6 +346,18 @@ public class DisputeService {
         return d;
     }
 
+    /**
+     * The most recent dispute on a transaction, or empty. Powers the
+     * dispute card on the buyer/seller transaction-detail page and the
+     * decision to suppress confirm-receipt while a dispute is active.
+     * Eagerly loaded via the repository @EntityGraph, so the caller may
+     * read the dispute's associations after this method returns.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Dispute> latestDisputeForTransaction(Transaction tx) {
+        return disputeRepository.findFirstByTransactionOrderByCreatedAtDesc(tx);
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
     private Dispute loadDispute(Long disputeId) {
