@@ -2,15 +2,19 @@ package com.alarina.controller;
 
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
+import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.security.UserPrincipal;
+import com.alarina.service.DisputeService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
 import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -42,13 +46,16 @@ public class SellerController {
     private final TransactionService transactionService;
     private final TransactionFeeService feeService;
     private final EscrowEngineService escrowEngineService;
+    private final DisputeService disputeService;
 
     public SellerController(TransactionService transactionService,
                             TransactionFeeService feeService,
-                            EscrowEngineService escrowEngineService) {
+                            EscrowEngineService escrowEngineService,
+                            DisputeService disputeService) {
         this.transactionService = transactionService;
         this.feeService = feeService;
         this.escrowEngineService = escrowEngineService;
+        this.disputeService = disputeService;
     }
 
     /** Bare /seller → canonical dashboard URL. */
@@ -98,6 +105,17 @@ public class SellerController {
             model.addAttribute("tx", tx);
             model.addAttribute("sellerFee", sellerFee);
             model.addAttribute("sellerNet", tx.getAgreedAmount().subtract(sellerFee));
+
+            // Dispute context for the inline dispute card — mirrors the buyer
+            // page. "Active" (OPEN or UNDER_REVIEW) hides the Dispatch card and
+            // the raise form; a RESOLVED/CLOSED dispute renders read-only.
+            Optional<Dispute> latestDispute = disputeService.latestDisputeForTransaction(tx);
+            boolean disputeActive = latestDispute
+                    .map(d -> d.getStatus() == DisputeStatus.OPEN
+                            || d.getStatus() == DisputeStatus.UNDER_REVIEW)
+                    .orElse(false);
+            model.addAttribute("dispute", latestDispute.orElse(null));
+            model.addAttribute("disputeActive", disputeActive);
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
@@ -176,6 +194,35 @@ public class SellerController {
             escrowEngineService.confirmDispatch(id, seller, dispatchRequest, trackingNumber, courierName);
             flash.addFlashAttribute("successMessage",
                     "Item marked as dispatched for transaction #" + id + ".");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller raises a dispute against the transaction — e.g. the buyer is
+     * sitting on a delivered item without confirming receipt. Permitted in
+     * the disputable states (PAID through COMPLETED/REFUNDED); the service
+     * verifies party membership and blocks a second active dispute. The
+     * buyer is notified and an admin reviews.
+     */
+    @PostMapping("/transactions/{id}/dispute")
+    public String raiseDispute(@AuthenticationPrincipal UserPrincipal principal,
+                               @PathVariable Long id,
+                               @RequestParam("reason") String reason,
+                               RedirectAttributes flash) {
+        User seller = principal.getUser();
+        if (reason == null || reason.isBlank()) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please describe the problem before raising a dispute.");
+            return "redirect:/seller/transactions/" + id;
+        }
+        try {
+            disputeService.createDispute(id, seller, reason.trim());
+            flash.addFlashAttribute("successMessage",
+                    "Dispute raised for transaction #" + id
+                            + ". The other party has been notified and an admin will review it.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
