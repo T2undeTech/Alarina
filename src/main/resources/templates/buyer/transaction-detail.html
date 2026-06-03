@@ -167,7 +167,7 @@
         <p class="text-muted small mb-3">
             If something's wrong — the item isn't as described, hasn't arrived, or there's another
             problem — raise a dispute instead of confirming receipt. The seller is notified and an
-            admin will review it. You can only have one active dispute at a time.
+            admin will review it. Each transaction can have only one active dispute at a time.
         </p>
         <form th:action="@{/buyer/transactions/{id}/dispute(id=${tx.id})}" method="post" class="mb-0"
               data-confirm="Raise a dispute on this transaction? An admin will review it."
