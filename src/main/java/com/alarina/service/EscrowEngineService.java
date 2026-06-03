@@ -3,6 +3,7 @@ package com.alarina.service;
 import com.alarina.config.EscrowConstants;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
+import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Payment;
 import com.alarina.model.entity.Transaction;
@@ -53,6 +54,7 @@ public class EscrowEngineService {
     private final NotificationService notificationService;
     private final ManualDeliveryService manualDeliveryService;
     private final FeeAgreementService feeAgreementService;
+    private final DisputeService disputeService;
 
 
     /**
@@ -69,6 +71,7 @@ public class EscrowEngineService {
                                NotificationService notificationService,
                                ManualDeliveryService manualDeliveryService,
                                FeeAgreementService feeAgreementService,
+                               DisputeService disputeService,
                                @Lazy EscrowEngineService self) {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
@@ -77,6 +80,7 @@ public class EscrowEngineService {
         this.notificationService = notificationService;
         this.manualDeliveryService = manualDeliveryService;
         this.feeAgreementService = feeAgreementService;
+        this.disputeService = disputeService;
         this.self = self;
     }
 
@@ -262,6 +266,23 @@ public class EscrowEngineService {
                             + tx.getStatus());
         }
 
+        // A dispute pauses the buyer's confirmation only if the BUYER raised it.
+        // A SELLER-raised dispute is the seller complaining the buyer won't
+        // confirm — so confirming here is exactly the resolution (in the
+        // seller's favour); we close it once the transaction completes.
+        Dispute sellerDisputeToClose = null;
+        java.util.Optional<Dispute> activeDispute =
+                disputeService.activeDisputeForTransaction(tx);
+        if (activeDispute.isPresent()) {
+            Dispute d = activeDispute.get();
+            if (d.getRaisedBy().getId().equals(buyer.getId())) {
+                throw new InvalidStateException(
+                        "You raised a dispute on this transaction; an admin will resolve it. "
+                                + "You can't confirm receipt while your own dispute is open.");
+            }
+            sellerDisputeToClose = d;
+        }
+
         // For LOCAL_DISPATCH, the code is required and must match
         if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH) {
             if (deliveryCode == null || deliveryCode.isBlank()) {
@@ -279,7 +300,13 @@ public class EscrowEngineService {
         transactionRepository.save(tx);
 
         // Buyer explicitly confirmed — skip the inspection window
-        return completeInternal(tx);
+        Transaction completed = completeInternal(tx);
+
+        // A seller-raised dispute is resolved by the confirmation itself.
+        if (sellerDisputeToClose != null) {
+            disputeService.resolveOnBuyerConfirmation(sellerDisputeToClose);
+        }
+        return completed;
     }
 
     // ── Final transition: DELIVERED → COMPLETED ─────────────────────────
