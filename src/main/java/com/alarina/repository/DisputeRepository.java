@@ -57,4 +57,20 @@ public interface DisputeRepository extends JpaRepository<Dispute, Long> {
             "resolvedBy"
     })
     Optional<Dispute> findFirstByTransactionOrderByCreatedAtDesc(Transaction transaction);
+
+    /**
+     * The active (OPEN or UNDER_REVIEW) dispute on a transaction, if any,
+     * eagerly loaded. Lets the escrow engine see who raised it (to decide
+     * whether the buyer may confirm receipt) and keeps the auto-release
+     * monitor off disputed transactions.
+     */
+    @EntityGraph(attributePaths = {
+            "transaction",
+            "transaction.buyer",
+            "transaction.seller",
+            "raisedBy",
+            "resolvedBy"
+    })
+    Optional<Dispute> findFirstByTransactionAndStatusInOrderByCreatedAtDesc(
+            Transaction transaction, java.util.Collection<DisputeStatus> statuses);
 }
