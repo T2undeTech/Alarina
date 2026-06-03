@@ -12,6 +12,7 @@ import com.alarina.service.DisputeService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -116,6 +117,7 @@ public class SellerController {
                     .orElse(false);
             model.addAttribute("dispute", latestDispute.orElse(null));
             model.addAttribute("disputeActive", disputeActive);
+            model.addAttribute("sellerCanRaiseDispute", sellerMayRaiseDispute(tx));
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
@@ -218,6 +220,21 @@ public class SellerController {
                     "Please describe the problem before raising a dispute.");
             return "redirect:/seller/transactions/" + id;
         }
+        // Enforce the seller-raise timing rule server-side (the template also
+        // hides the form): dispatched AND past the delivery deadline.
+        Transaction tx;
+        try {
+            tx = transactionService.findById(id, seller);
+        } catch (EntityValidationException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
+            return "redirect:/seller/transactions/" + id;
+        }
+        if (!sellerMayRaiseDispute(tx)) {
+            flash.addFlashAttribute("errorMessage",
+                    "You can raise a dispute only after the item has been dispatched and the "
+                            + "delivery deadline has passed.");
+            return "redirect:/seller/transactions/" + id;
+        }
         try {
             disputeService.createDispute(id, seller, reason.trim());
             flash.addFlashAttribute("successMessage",
@@ -234,5 +251,20 @@ public class SellerController {
                 && s != TransactionStatus.CANCELLED
                 && s != TransactionStatus.REJECTED
                 && s != TransactionStatus.REFUNDED;
+    }
+
+    /**
+     * A seller may raise a dispute only once the item has been dispatched
+     * AND the delivery deadline has passed. Before shipping there is nothing
+     * to dispute; before the deadline the buyer still has time to confirm
+     * receipt, so a seller dispute then would unfairly freeze them.
+     */
+    private static boolean sellerMayRaiseDispute(Transaction tx) {
+        boolean shipped = tx.getStatus() == TransactionStatus.DISPATCHED
+                || tx.getStatus() == TransactionStatus.DELIVERED
+                || tx.getStatus() == TransactionStatus.COMPLETED;
+        boolean deadlinePassed = tx.getDeliveryDeadline() != null
+                && tx.getDeliveryDeadline().isBefore(LocalDate.now());
+        return shipped && deadlinePassed;
     }
 }
