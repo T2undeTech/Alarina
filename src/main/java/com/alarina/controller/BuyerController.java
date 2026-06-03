@@ -3,13 +3,16 @@ package com.alarina.controller;
 import com.alarina.controller.dto.CreateTransactionRequest;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
+import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.model.enums.UserRole;
 import com.alarina.repository.UserRepository;
 import com.alarina.security.UserPrincipal;
+import com.alarina.service.DisputeService;
 import com.alarina.service.EscrowEngineService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
@@ -17,6 +20,7 @@ import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -48,15 +52,18 @@ public class BuyerController {
     private final UserRepository userRepository;
     private final TransactionFeeService feeService;
     private final EscrowEngineService escrowEngineService;
+    private final DisputeService disputeService;
 
     public BuyerController(TransactionService transactionService,
                            UserRepository userRepository,
                            TransactionFeeService feeService,
-                           EscrowEngineService escrowEngineService) {
+                           EscrowEngineService escrowEngineService,
+                           DisputeService disputeService) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
         this.feeService = feeService;
         this.escrowEngineService = escrowEngineService;
+        this.disputeService = disputeService;
     }
 
     /** Bare /buyer → canonical dashboard URL. */
@@ -156,6 +163,17 @@ public class BuyerController {
             model.addAttribute("tx", tx);
             model.addAttribute("buyerFee", buyerFee);
             model.addAttribute("buyerTotal", tx.getAgreedAmount().add(buyerFee));
+
+            // Dispute context for the inline dispute card. A dispute that is
+            // OPEN or UNDER_REVIEW is "active": it suppresses confirm-receipt
+            // and the raise form. A RESOLVED/CLOSED dispute renders read-only.
+            Optional<Dispute> latestDispute = disputeService.latestDisputeForTransaction(tx);
+            boolean disputeActive = latestDispute
+                    .map(d -> d.getStatus() == DisputeStatus.OPEN
+                            || d.getStatus() == DisputeStatus.UNDER_REVIEW)
+                    .orElse(false);
+            model.addAttribute("dispute", latestDispute.orElse(null));
+            model.addAttribute("disputeActive", disputeActive);
             return "buyer/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
@@ -238,6 +256,34 @@ public class BuyerController {
             flash.addFlashAttribute("successMessage",
                     "Receipt confirmed for transaction #" + id
                             + ". Funds have been released to the seller and the transaction is complete.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer raises a dispute against the transaction. Permitted in the
+     * disputable states (PAID through COMPLETED/REFUNDED); the service
+     * verifies party membership and blocks a second active dispute. The
+     * counterparty is notified and an admin reviews.
+     */
+    @PostMapping("/transactions/{id}/dispute")
+    public String raiseDispute(@AuthenticationPrincipal UserPrincipal principal,
+                               @PathVariable Long id,
+                               @RequestParam("reason") String reason,
+                               RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        if (reason == null || reason.isBlank()) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please describe the problem before raising a dispute.");
+            return "redirect:/buyer/transactions/" + id;
+        }
+        try {
+            disputeService.createDispute(id, buyer, reason.trim());
+            flash.addFlashAttribute("successMessage",
+                    "Dispute raised for transaction #" + id
+                            + ". The other party has been notified and an admin will review it.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
