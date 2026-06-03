@@ -142,7 +142,7 @@
     <!-- service requires all four) and is unlocked only once mutual       -->
     <!-- consent is complete; STANDARD_COURIER / PICKUP is a simple button.-->
     <!-- ================================================================ -->
-    <div th:if="${tx.status.name() == 'PAID' and tx.seller.id == user.id}"
+    <div th:if="${tx.status.name() == 'PAID' and tx.seller.id == user.id and !disputeActive}"
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-box-arrow-up me-2"></i>Dispatch</h5>
 
@@ -233,6 +233,96 @@
         </div>
     </div>
     <!-- ===== end Seller dispatch ===== -->
+
+    <!-- ================================================================ -->
+    <!-- DISPUTE — raise one while the transaction is disputable, or view   -->
+    <!-- an existing dispute's status and resolution. Mirrors the buyer      -->
+    <!-- page. While a dispute is OPEN/UNDER_REVIEW (disputeActive) the       -->
+    <!-- Dispatch card above is hidden so the lifecycle can't advance         -->
+    <!-- mid-dispute.                                                         -->
+    <!-- ================================================================ -->
+
+    <!-- (a) No dispute yet and the transaction is in a disputable state -->
+    <div th:if="${dispute == null and tx.seller.id == user.id
+                 and (tx.status.name() == 'PAID' or tx.status.name() == 'DISPATCHED'
+                      or tx.status.name() == 'DELIVERED' or tx.status.name() == 'COMPLETED'
+                      or tx.status.name() == 'REFUNDED')}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-flag me-2"></i>Raise a dispute</h5>
+        <p class="text-muted small mb-3">
+            If there's a problem on your side — for example the buyer has received the item but
+            won't confirm receipt, or is unresponsive — you can raise a dispute. The buyer is
+            notified and an admin will review it. You can only have one active dispute at a time.
+        </p>
+        <form th:action="@{/seller/transactions/{id}/dispute(id=${tx.id})}" method="post" class="mb-0"
+              data-confirm="Raise a dispute on this transaction? An admin will review it."
+              data-confirm-title="Raise dispute" data-confirm-label="Raise dispute"
+              data-confirm-variant="danger">
+            <div class="mb-3">
+                <label for="disputeReason"
+                       class="form-label small text-uppercase fw-semibold text-muted">What's the problem?</label>
+                <textarea id="disputeReason" name="reason" class="form-control" rows="3"
+                          maxlength="2000" required
+                          placeholder="Describe the issue clearly — e.g. the buyer has had the item for over a week and hasn't confirmed receipt."></textarea>
+            </div>
+            <button type="submit" class="btn btn-outline-danger">
+                <i class="bi bi-flag me-1"></i>Raise dispute
+            </button>
+        </form>
+    </div>
+
+    <!-- (b) A dispute exists → show its status, reason, and resolution -->
+    <div th:if="${dispute != null}" class="alarina-card p-4 mb-4">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+            <h5 class="mb-0"><i class="bi bi-flag me-2"></i>Dispute</h5>
+            <span class="badge"
+                  th:classappend="${dispute.status.name() == 'OPEN' ? 'bg-warning text-dark'
+                                 : (dispute.status.name() == 'UNDER_REVIEW' ? 'bg-info text-dark'
+                                 : (dispute.status.name() == 'RESOLVED' ? 'bg-success' : 'bg-secondary'))}"
+                  th:text="${dispute.status.name() == 'UNDER_REVIEW' ? 'UNDER REVIEW' : dispute.status.name()}">STATUS</span>
+        </div>
+
+        <!-- Active-state hint — changes once the admin starts reviewing -->
+        <div th:if="${dispute.status.name() == 'OPEN' or dispute.status.name() == 'UNDER_REVIEW'}"
+             class="alert alert-light border small mb-3">
+            <i class="bi bi-hourglass-split me-1"></i>
+            <span th:if="${dispute.status.name() == 'OPEN'}">This transaction is under dispute and is awaiting an admin.</span>
+            <span th:if="${dispute.status.name() == 'UNDER_REVIEW'}">An admin is now reviewing this dispute.</span>
+            You'll be notified of the outcome.
+        </div>
+
+        <div class="mb-3">
+            <div class="text-muted small text-uppercase fw-semibold">Raised by</div>
+            <div>
+                <span th:text="${dispute.raisedBy.id == user.id ? 'You' : tx.buyer.fullName}">Raiser</span>
+                <span class="text-muted small"
+                      th:text="' · ' + ${#temporals.format(dispute.createdAt, 'd MMM yyyy, HH:mm')}"> · date</span>
+            </div>
+        </div>
+
+        <div class="mb-0">
+            <div class="text-muted small text-uppercase fw-semibold">Reason</div>
+            <div th:text="${dispute.reason}">Reason text</div>
+        </div>
+
+        <!-- Resolution — shown once an admin has decided -->
+        <div th:if="${dispute.status.name() == 'RESOLVED' or dispute.status.name() == 'CLOSED'}">
+            <hr class="my-3">
+            <div class="mb-3">
+                <div class="text-muted small text-uppercase fw-semibold">Outcome</div>
+                <div th:switch="${dispute.outcome.name()}">
+                    <span th:case="'FAVOUR_BUYER'"><i class="bi bi-info-circle text-secondary me-1"></i>Resolved in the buyer's favour</span>
+                    <span th:case="'FAVOUR_SELLER'"><i class="bi bi-check-circle-fill text-success me-1"></i>Resolved in your favour</span>
+                    <span th:case="'PARTIAL_REFUND'"><i class="bi bi-pie-chart text-info me-1"></i>Partial refund</span>
+                    <span th:case="*" th:text="${dispute.outcome.name()}">Outcome</span>
+                </div>
+            </div>
+            <div class="mb-0" th:if="${dispute.resolutionNotes != null}">
+                <div class="text-muted small text-uppercase fw-semibold">Admin notes</div>
+                <div th:text="${dispute.resolutionNotes}">Notes</div>
+            </div>
+        </div>
+    </div>
 
     <!-- ================================================================ -->
     <!-- PARTIES — buyer + seller; "You" badge marks the current viewer    -->
