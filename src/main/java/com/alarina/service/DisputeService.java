@@ -331,6 +331,41 @@ public class DisputeService {
         return saved;
     }
 
+    // ── Auto-resolution on buyer confirmation ───────────────────────────
+
+    /**
+     * Closes a seller-raised dispute when the buyer confirms receipt: the
+     * confirmation IS the resolution, in the seller's favour. Called from
+     * EscrowEngineService.confirmReceipt — no admin, and no escrow change
+     * here (confirmReceipt releases the escrow). resolvedBy stays null to
+     * mark a system resolution.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void resolveOnBuyerConfirmation(Dispute dispute) {
+        if (dispute.getStatus() != DisputeStatus.OPEN
+                && dispute.getStatus() != DisputeStatus.UNDER_REVIEW) {
+            return; // not active — nothing to close
+        }
+        dispute.setStatus(DisputeStatus.RESOLVED);
+        dispute.setOutcome(DisputeOutcome.FAVOUR_SELLER);
+        dispute.setResolvedAt(Instant.now());
+        dispute.setResolutionNotes(
+                "Buyer confirmed receipt — dispute closed in the seller's favour.");
+        disputeRepository.save(dispute);
+
+        Transaction tx = dispute.getTransaction();
+        log.info("Dispute auto-resolved on buyer confirmation: disputeId={}, txId={}",
+                dispute.getId(), tx.getId());
+
+        String body = "The dispute on \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                + ") was closed because the buyer confirmed receipt. Funds have been "
+                + "released to the seller.";
+        notificationService.createInAppAndEmailNotification(tx.getBuyer(),
+                "Dispute Resolved", body);
+        notificationService.createInAppAndEmailNotification(tx.getSeller(),
+                "Dispute Resolved", body);
+    }
+
     // ── Read access ────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
@@ -356,6 +391,15 @@ public class DisputeService {
     @Transactional(readOnly = true)
     public Optional<Dispute> latestDisputeForTransaction(Transaction tx) {
         return disputeRepository.findFirstByTransactionOrderByCreatedAtDesc(tx);
+    }
+
+    /**
+     * The active (OPEN or UNDER_REVIEW) dispute on a transaction, if any.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Dispute> activeDisputeForTransaction(Transaction tx) {
+        return disputeRepository.findFirstByTransactionAndStatusInOrderByCreatedAtDesc(
+                tx, Set.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW));
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────
