@@ -243,16 +243,13 @@
     <!-- ================================================================ -->
 
     <!-- (a) No dispute yet and the transaction is in a disputable state -->
-    <div th:if="${dispute == null and tx.seller.id == user.id
-                 and (tx.status.name() == 'PAID' or tx.status.name() == 'DISPATCHED'
-                      or tx.status.name() == 'DELIVERED' or tx.status.name() == 'COMPLETED'
-                      or tx.status.name() == 'REFUNDED')}"
+    <div th:if="${dispute == null and tx.seller.id == user.id and sellerCanRaiseDispute}"
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-flag me-2"></i>Raise a dispute</h5>
         <p class="text-muted small mb-3">
             If there's a problem on your side — for example the buyer has received the item but
             won't confirm receipt, or is unresponsive — you can raise a dispute. The buyer is
-            notified and an admin will review it. You can only have one active dispute at a time.
+            notified and an admin will review it. Each transaction can have only one active dispute at a time.
         </p>
         <form th:action="@{/seller/transactions/{id}/dispute(id=${tx.id})}" method="post" class="mb-0"
               data-confirm="Raise a dispute on this transaction? An admin will review it."
