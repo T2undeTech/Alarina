@@ -265,8 +265,7 @@ public class SellerController {
      */
     private static boolean sellerMayRaiseDispute(Transaction tx) {
         boolean shipped = tx.getStatus() == TransactionStatus.DISPATCHED
-                || tx.getStatus() == TransactionStatus.DELIVERED
-                || tx.getStatus() == TransactionStatus.COMPLETED;
+                || tx.getStatus() == TransactionStatus.DELIVERED;
         boolean deadlinePassed = tx.getDeliveryDeadline() != null
                 && tx.getDeliveryDeadline().isBefore(LocalDate.now(WAT));
         return shipped && deadlinePassed;
