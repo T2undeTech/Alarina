@@ -29,7 +29,7 @@
                 </h2>
                 <p class="mb-0 text-white-50" th:text="${tx.itemTitle}">Item title</p>
             </div>
-            <th:block th:replace="~{common/status-badge :: badge(${tx.status})}"></th:block>
+            <th:block th:replace="~{common/status-badge :: badge(${tx})}"></th:block>
         </div>
     </div>
 
