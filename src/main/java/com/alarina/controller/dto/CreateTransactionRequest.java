@@ -1,10 +1,8 @@
 package com.alarina.controller.dto;
 
 import com.alarina.model.enums.DeliveryMode;
-import jakarta.validation.constraints.Future;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.*;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
@@ -14,9 +12,10 @@ import java.time.LocalDate;
  * service-layer guards in TransactionValidationService re-check the
  * domain-level rules (amount range, KYC state, etc.).
  *
- * <p>The deliveryDeadline field is new in S3.0 per thesis §3.10.1:
- * "VALIDATE deadline >= LocalDate.now().plusDays(1)". @Future enforces
- * strictly-future dates, i.e., tomorrow or later, on the LocalDate type.
+ * <p>The deliveryDeadline field is new in S3.0 (thesis §3.10.1). The
+ * original rule required tomorrow-or-later; it is relaxed to
+ * @FutureOrPresent so a buyer can choose same-day delivery (today or
+ * later) on the LocalDate type.
  */
 public record CreateTransactionRequest(
 
@@ -38,6 +37,6 @@ public record CreateTransactionRequest(
         DeliveryMode deliveryMode,
 
         @NotNull
-        @Future(message = "Delivery deadline must be at least tomorrow")
+        @FutureOrPresent(message = "Delivery deadline cannot be in the past")
         LocalDate deliveryDeadline
 ) {}
