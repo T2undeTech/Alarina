@@ -462,7 +462,8 @@
                 <i class="bi me-2 mt-1"
                    th:classappend="${tx.deliveredAt != null ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
                 <div>
-                    <div class="fw-semibold">Delivered</div>
+                    <div class="fw-semibold"
+                         th:text="${tx.deliveryMode.name() == 'PICKUP' ? 'Collected' : 'Delivered'}">Delivered</div>
                     <div class="small text-muted"
                          th:text="${tx.deliveredAt != null ? #temporals.format(tx.deliveredAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
                 </div>
