@@ -48,13 +48,18 @@ public class DisputeService {
 
     private static final Logger log = LoggerFactory.getLogger(DisputeService.class);
 
-    /** Transaction states where a party can raise a manual dispute. */
+    /**
+     * Transaction states where a party can raise a manual dispute — only
+     * while funds are still held in escrow. Once COMPLETED the escrow has
+     * been released and once REFUNDED it has been returned, so a dispute
+     * then would have no held funds to act on (resolving it could not move
+     * money that has already left escrow). The escalated-return path uses
+     * createDisputeForEscalatedReturn, which bypasses this check.
+     */
     private static final Set<TransactionStatus> DISPUTABLE_STATUSES = Set.of(
             TransactionStatus.PAID,
             TransactionStatus.DISPATCHED,
-            TransactionStatus.DELIVERED,
-            TransactionStatus.COMPLETED,
-            TransactionStatus.REFUNDED
+            TransactionStatus.DELIVERED
     );
 
     private final DisputeRepository disputeRepository;
