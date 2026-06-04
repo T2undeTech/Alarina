@@ -17,6 +17,7 @@ import com.alarina.repository.PaymentRepository;
 import com.alarina.repository.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -39,13 +40,16 @@ import com.alarina.model.enums.DeliveryMode;
  *
  * <p>Designed so each completion runs in its own database transaction
  * even when triggered by the monitor: the monitor finds candidate IDs
- * in a read step and then calls completeTransaction once per ID through
- * a self-injected proxy, so one failure can't cascade-fail the rest.
+ * in a read step and then completes each one through a self-injected
+ * proxy, so one failure can't cascade-fail the rest.
  */
 @Service
 public class EscrowEngineService {
 
     private static final Logger log = LoggerFactory.getLogger(EscrowEngineService.class);
+
+    /** Clock zone for deadline boundaries — Nigeria observes no DST. */
+    private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
 
     private final TransactionRepository transactionRepository;
     private final EscrowRecordRepository escrowRecordRepository;
@@ -211,14 +215,24 @@ public class EscrowEngineService {
         log.info("Transaction dispatched: txId={}, mode={}", txId, tx.getDeliveryMode());
 
         String dispatchedBody = "The seller dispatched \"" + tx.getItemTitle()
-                + "\" (#" + tx.getId() + "). Expect delivery soon. "
-                + "You'll have " + EscrowConstants.INSPECTION_WINDOW_HOURS
-                + " hours after receipt to confirm or raise a dispute.";
-        if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER
-                && tx.getTrackingNumber() != null) {
-            dispatchedBody += " Track it with "
-                    + (tx.getCourierName() != null ? tx.getCourierName() + ", " : "")
-                    + "tracking number " + tx.getTrackingNumber() + ".";
+                + "\" (#" + tx.getId() + "). Expect delivery soon.";
+        if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER) {
+            dispatchedBody += " Once it arrives, confirm receipt to release the funds. "
+                    + "If you do not confirm within " + EscrowConstants.INSPECTION_WINDOW_HOURS
+                    + " hours after the delivery deadline, the funds are released to the "
+                    + "seller automatically.";
+            if (tx.getTrackingNumber() != null) {
+                dispatchedBody += " Track it with "
+                        + (tx.getCourierName() != null ? tx.getCourierName() + ", " : "")
+                        + "tracking number " + tx.getTrackingNumber() + ".";
+            }
+        } else {
+            // LOCAL_DISPATCH / PICKUP have no external delivery proof, so funds are
+            // never auto-released — the buyer must confirm; silence past the
+            // deadline is held for review.
+            dispatchedBody += " You must confirm receipt to release the funds. They are "
+                    + "not released automatically — if you go silent past the delivery "
+                    + "deadline, the platform will hold the transaction for review.";
         }
         // LOCAL_DISPATCH: fold the delivery code into the dispatch message so the buyer
         // receives it by email too — the parallel of the courier tracking number above.
@@ -312,8 +326,10 @@ public class EscrowEngineService {
     // ── Final transition: DELIVERED → COMPLETED ─────────────────────────
 
     /**
-     * Public completion method, called by the scheduled monitor after
-     * the inspection window expires. Re-fetches the transaction to
+     * Completes a transaction already in DELIVERED state, in its own
+     * transactional boundary. Retained as the general DELIVERED → COMPLETED
+     * path; the scheduled monitor now auto-completes from DISPATCHED via
+     * {@link #autoCompleteDispatched(Long)}. Re-fetches the transaction to
      * guarantee a managed entity in this transaction's session.
      */
     @Transactional(rollbackFor = Exception.class)
@@ -327,6 +343,37 @@ public class EscrowEngineService {
                     "Transaction can only be completed from DELIVERED state. Current: "
                             + tx.getStatus());
         }
+        return completeInternal(tx);
+    }
+
+    /**
+     * Auto-completes a transaction whose buyer never confirmed within the
+     * grace window: DISPATCHED → DELIVERED → COMPLETED in a single boundary.
+     * Only the scheduled monitor calls this, and only for STANDARD_COURIER
+     * past the grace with no active dispute. Re-fetches and re-checks the
+     * state, so a buyer confirmation that landed first (already advancing the
+     * status past DISPATCHED) makes this a safe no-op rather than a double
+     * release.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Transaction autoCompleteDispatched(Long txId) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        if (tx.getStatus() != TransactionStatus.DISPATCHED) {
+            throw new InvalidStateException(
+                    "Auto-complete expects DISPATCHED state. Current: " + tx.getStatus());
+        }
+
+        Instant now = Instant.now();
+        tx.setStatus(TransactionStatus.DELIVERED);
+        tx.setDeliveredAt(now);
+        transactionRepository.save(tx);
+
+        log.info("Auto-releasing transaction {} — buyer did not confirm within the grace window",
+                txId);
+
         return completeInternal(tx);
     }
 
@@ -385,35 +432,59 @@ public class EscrowEngineService {
     // ── Scheduled inspection-window monitor ─────────────────────────────
 
     /**
-     * Runs every {@link EscrowConstants#MONITOR_INTERVAL_MS}. Finds
-     * DELIVERED transactions whose buyer inspection window has elapsed
-     * and completes them. Each completion runs in its own @Transactional
-     * boundary (via self-injection) so one failure doesn't roll back
-     * the others.
+     * Runs every {@link EscrowConstants#MONITOR_INTERVAL_MS}. Auto-releases
+     * STANDARD_COURIER transactions still sitting in DISPATCHED once the
+     * delivery deadline plus the inspection-window grace has passed
+     * (evaluated in WAT), provided the buyer has neither confirmed receipt
+     * nor an active dispute. LOCAL_DISPATCH and PICKUP are deliberately
+     * excluded — they have no external delivery proof, so a silent buyer
+     * there is held for review rather than auto-released to the seller.
+     * Each completion runs in its own @Transactional boundary (via
+     * self-injection) so one failure doesn't roll back the others.
      */
     @Scheduled(fixedRateString = "#{T(com.alarina.config.EscrowConstants).MONITOR_INTERVAL_MS}",
             initialDelay = 60000)
     public void runInspectionWindowMonitor() {
-        Instant deadline = Instant.now()
-                .minus(EscrowConstants.INSPECTION_WINDOW_HOURS, ChronoUnit.HOURS);
+        Instant now = Instant.now();
 
-        List<Long> overdueIds = transactionRepository.findByStatus(TransactionStatus.DELIVERED)
+        List<Long> overdueIds = transactionRepository.findByStatus(TransactionStatus.DISPATCHED)
                 .stream()
-                .filter(tx -> tx.getDeliveredAt() != null
-                        && tx.getDeliveredAt().isBefore(deadline))
+                // Auto-release applies only to STANDARD_COURIER — courier tracking
+                // is external proof of delivery. LOCAL_DISPATCH (delivery code) and
+                // PICKUP (no proof at all) are handled by escalation, not here.
+                .filter(tx -> tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER)
+                .filter(tx -> tx.getDeliveryDeadline() != null
+                        && now.isAfter(autoReleaseThreshold(tx)))
+                // Never auto-release a transaction under dispute — those resolve by
+                // buyer confirmation or admin decision.
+                .filter(tx -> disputeService.activeDisputeForTransaction(tx).isEmpty())
                 .map(Transaction::getId)
                 .toList();
 
-        log.info("Inspection window monitor: {} overdue transaction(s) to complete",
+        log.info("Auto-release monitor: {} STANDARD_COURIER transaction(s) past the grace window",
                 overdueIds.size());
 
         for (Long txId : overdueIds) {
             try {
-                self.completeTransaction(txId);
+                self.autoCompleteDispatched(txId);
             } catch (Exception e) {
                 log.error("Failed to auto-complete transaction {}: {}",
                         txId, e.getMessage(), e);
             }
         }
+    }
+
+    /**
+     * The instant a dispatched transaction becomes eligible for auto-release:
+     * the end of the delivery-deadline day (start of the next day) plus the
+     * inspection-window grace, evaluated in WAT so the boundary doesn't slip
+     * an hour under a UTC server clock.
+     */
+    private static Instant autoReleaseThreshold(Transaction tx) {
+        return tx.getDeliveryDeadline()
+                .plusDays(1)
+                .atStartOfDay(WAT)
+                .toInstant()
+                .plus(EscrowConstants.INSPECTION_WINDOW_HOURS, ChronoUnit.HOURS);
     }
 }
