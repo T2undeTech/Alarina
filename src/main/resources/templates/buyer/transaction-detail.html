@@ -93,8 +93,11 @@
         </div>
 
         <form th:action="@{/buyer/transactions/{id}/fund(id=${tx.id})}" method="post" class="mb-0"
-              th:with="totalText=${#numbers.formatDecimal(buyerTotal, 1, 'COMMA', 2, 'POINT')}"
-              th:attr="data-confirm=|Fund escrow now? You'll pay NGN ${totalText} — the item price plus your 1% fee. This cannot be undone.|"
+              th:with="totalText=${#numbers.formatDecimal(buyerTotal, 1, 'COMMA', 2, 'POINT')},
+                       releaseNote=${tx.deliveryMode.name() == 'STANDARD_COURIER'
+                           ? 'After delivery, confirm receipt to release the funds. If you go silent past the delivery deadline, they release to the seller automatically.'
+                           : 'Funds are released only when you confirm receipt — never automatically. If you go silent past the deadline, the platform holds the transaction for review.'}"
+              th:attr="data-confirm=|Fund escrow now? You'll pay NGN ${totalText} — the item price plus your 1% fee. This cannot be undone. ${releaseNote}|"
               data-confirm-title="Fund escrow" data-confirm-label="Fund escrow">
             <button type="submit" class="btn btn-alarina-primary"
                     th:disabled="${tx.deliveryMode.name() == 'LOCAL_DISPATCH' and !tx.buyerDispatchConsented}">
@@ -113,6 +116,19 @@
     <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id and !buyerConfirmBlocked}"
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-check2-square me-2"></i>Confirm Receipt</h5>
+
+        <!-- Mode-aware reminder of what happens if the buyer never confirms -->
+        <div class="small text-muted mb-3">
+            <i class="bi bi-info-circle me-1"></i>
+            <span th:if="${tx.deliveryMode.name() == 'STANDARD_COURIER'}">
+                If you don't confirm, the funds release to the seller automatically once the
+                inspection window after the delivery deadline passes.
+            </span>
+            <span th:unless="${tx.deliveryMode.name() == 'STANDARD_COURIER'}">
+                Funds are released only when you confirm — never automatically. If you go silent
+                past the delivery deadline, the platform holds the transaction for review.
+            </span>
+        </div>
 
         <!-- If the SELLER raised a dispute, confirming still works and closes it -->
         <div th:if="${disputeActive}" class="alert alert-warning small">
