@@ -161,6 +161,21 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
     <!-- ============================================================ -->
+    <!-- GLOBAL LOADING OVERLAY                                        -->
+    <!-- Shown while a POST action (fund, dispatch, confirm, etc.) is  -->
+    <!-- in flight, so the user gets feedback and can't double-submit. -->
+    <!-- Cleared automatically when the next page loads.              -->
+    <!-- ============================================================ -->
+    <div id="loadingOverlay" aria-hidden="true"
+         style="display:none; position:fixed; inset:0; z-index:2000;
+                background:rgba(255,255,255,0.65);
+                align-items:center; justify-content:center;">
+        <div class="spinner-border text-primary" role="status" style="width:3rem; height:3rem;">
+            <span class="visually-hidden">Loading…</span>
+        </div>
+    </div>
+
+    <!-- ============================================================ -->
     <!-- SHARED CONFIRMATION MODAL                                     -->
     <!-- Any <form data-confirm="..."> opens this instead of          -->
     <!-- submitting. Optional: data-confirm-title, data-confirm-label,-->
@@ -191,12 +206,33 @@
                 return bootstrap.Modal.getOrCreateInstance(el);
             }
 
+            // Loading overlay — shown while a POST action is processing.
+            function showLoadingOverlay() {
+                var o = document.getElementById('loadingOverlay');
+                if (o) o.style.display = 'flex';
+            }
+            function hideLoadingOverlay() {
+                var o = document.getElementById('loadingOverlay');
+                if (o) o.style.display = 'none';
+            }
+            // Clear it if the page is restored from the back/forward cache.
+            window.addEventListener('pageshow', hideLoadingOverlay);
+
             // Attached unconditionally — load order can't disable it.
             document.addEventListener('submit', function (e) {
                 var form = e.target;
                 if (!form || typeof form.getAttribute !== 'function') return;
                 var msg = form.getAttribute('data-confirm');
-                if (!msg) return;
+                if (!msg) {
+                    // No confirmation step — the form submits now. Show the
+                    // overlay for POST actions (fund/dispatch/confirm/etc.).
+                    // The submit event only fires after HTML5 validation passes,
+                    // so this won't show on a form blocked for invalid input.
+                    if (form.method && form.method.toLowerCase() === 'post') {
+                        showLoadingOverlay();
+                    }
+                    return;
+                }
 
                 var modal = modalInstance();
                 if (!modal) {
@@ -223,6 +259,7 @@
                 pendingForm = null;
                 var modal = modalInstance();
                 if (modal) modal.hide();
+                showLoadingOverlay();
                 f.submit(); // DOM submit — does not re-fire the submit event
             });
         })();
