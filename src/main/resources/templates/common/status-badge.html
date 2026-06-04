@@ -1,16 +1,19 @@
 <!--
   Status badge fragment — src/main/resources/templates/common/status-badge.html
-  Usage: <th:block th:replace="~{common/status-badge :: badge(${txn.status})}"/>
+  Usage: <th:block th:replace="~{common/status-badge :: badge(${txn})}"/>
 
-  Renders a coloured Bootstrap badge for each TransactionStatus value.
-  The CSS class is built dynamically from the status name:
-    e.g. status=FUNDED -> class="status-funded" -> green background.
+  Takes the whole transaction (not just the status) so the label can be
+  mode-aware: a PICKUP transaction in DISPATCHED reads "Ready for collection"
+  instead of "Dispatched". The colour is still driven by the status name
+  (status-${lowercase} -> e.g. status-dispatched), so only the wording changes.
 -->
-<th:block th:fragment="badge(status)"
+<th:block th:fragment="badge(tx)"
           xmlns:th="http://www.thymeleaf.org">
   <span class="badge rounded-pill px-3 py-2"
-        th:classappend="|status-${#strings.toLowerCase(status)}|"
-        th:text="${status}">
+        th:classappend="|status-${#strings.toLowerCase(tx.status)}|"
+        th:text="${tx.deliveryMode != null and tx.deliveryMode.name() == 'PICKUP'
+                    and tx.status.name() == 'DISPATCHED'
+                  ? 'Ready for collection' : tx.status}">
     STATUS
   </span>
 </th:block>
