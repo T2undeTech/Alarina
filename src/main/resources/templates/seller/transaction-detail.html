@@ -217,17 +217,19 @@
             </form>
         </div>
 
-        <!-- PICKUP: no carrier capture; simple dispatch -->
+        <!-- PICKUP: no carrier capture; the seller marks the item ready for the
+             buyer to collect in person (PAID → DISPATCHED). "Dispatch" is a
+             misnomer here, so the action reads "ready for collection". -->
         <div th:if="${tx.deliveryMode.name() == 'PICKUP'}">
             <p class="text-muted small mb-3">
                 Confirm the item is ready for the buyer to collect in person. The buyer confirms
                 receipt to release the escrow.
             </p>
             <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
-                  data-confirm="Mark this item as dispatched?"
-                  data-confirm-title="Dispatch" data-confirm-label="Mark as dispatched">
+                  data-confirm="Mark this item as ready for collection?"
+                  data-confirm-title="Ready for collection" data-confirm-label="Mark as ready for collection">
                 <button type="submit" class="btn btn-alarina-primary">
-                    <i class="bi bi-truck me-1"></i>Mark as dispatched
+                    <i class="bi bi-bag-check me-1"></i>Mark as ready for collection
                 </button>
             </form>
         </div>
@@ -459,7 +461,8 @@
                 <i class="bi me-2 mt-1"
                    th:classappend="${tx.dispatchedAt != null ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
                 <div>
-                    <div class="fw-semibold">Dispatched</div>
+                    <div class="fw-semibold"
+                         th:text="${tx.deliveryMode.name() == 'PICKUP' ? 'Ready for collection' : 'Dispatched'}">Dispatched</div>
                     <div class="small text-muted"
                          th:text="${tx.dispatchedAt != null ? #temporals.format(tx.dispatchedAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
                 </div>
