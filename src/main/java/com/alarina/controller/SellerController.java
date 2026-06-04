@@ -13,6 +13,7 @@ import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -43,6 +44,9 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 @RequestMapping("/seller")
 @PreAuthorize("hasRole('SELLER')")
 public class SellerController {
+
+    /** Clock zone for deadline comparisons — matches the escrow engine. */
+    private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
 
     private final TransactionService transactionService;
     private final TransactionFeeService feeService;
@@ -264,7 +268,7 @@ public class SellerController {
                 || tx.getStatus() == TransactionStatus.DELIVERED
                 || tx.getStatus() == TransactionStatus.COMPLETED;
         boolean deadlinePassed = tx.getDeliveryDeadline() != null
-                && tx.getDeliveryDeadline().isBefore(LocalDate.now());
+                && tx.getDeliveryDeadline().isBefore(LocalDate.now(WAT));
         return shipped && deadlinePassed;
     }
 }
