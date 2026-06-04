@@ -180,11 +180,13 @@
     <!-- is hidden so funds can't be released mid-dispute.                   -->
     <!-- ================================================================ -->
 
-    <!-- (a) No dispute yet and the transaction is in a disputable state -->
+    <!-- (a) No dispute yet and the transaction is in a disputable state.
+         Allowed only while funds are still in escrow (PAID/DISPATCHED/
+         DELIVERED): once COMPLETED the escrow is released and once REFUNDED
+         it is returned, so a dispute then has nothing to act on. -->
     <div th:if="${dispute == null and tx.buyer.id == user.id
                  and (tx.status.name() == 'PAID' or tx.status.name() == 'DISPATCHED'
-                      or tx.status.name() == 'DELIVERED' or tx.status.name() == 'COMPLETED'
-                      or tx.status.name() == 'REFUNDED')}"
+                      or tx.status.name() == 'DELIVERED')}"
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-flag me-2"></i>Raise a dispute</h5>
         <p class="text-muted small mb-3">
