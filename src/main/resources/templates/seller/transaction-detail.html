@@ -89,6 +89,28 @@
     </div>
 
     <!-- ================================================================ -->
+    <!-- SELLER ACTIONS (ACCEPTED) — the seller has accepted but the buyer  -->
+    <!-- hasn't funded yet. Either party may cancel at no cost while         -->
+    <!-- ACCEPTED; from PAID onwards use the mutual-cancellation flow.       -->
+    <!-- ================================================================ -->
+    <div th:if="${tx.status.name() == 'ACCEPTED' and tx.seller.id == user.id}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-lightning-charge me-2"></i>Actions</h5>
+        <p class="text-muted small mb-3">
+            You've accepted this transaction and are waiting for the buyer to fund the escrow. If you
+            no longer want to proceed, you can cancel now at no cost — nothing has been funded yet.
+        </p>
+        <form th:action="@{/seller/transactions/{id}/cancel(id=${tx.id})}" method="post" class="mb-0"
+              data-confirm="Cancel this transaction? This cannot be undone."
+              data-confirm-title="Cancel transaction" data-confirm-label="Cancel transaction"
+              data-confirm-variant="danger">
+            <button type="submit" class="btn btn-outline-danger">
+                <i class="bi bi-x-circle me-1"></i>Cancel transaction
+            </button>
+        </form>
+    </div>
+
+    <!-- ================================================================ -->
     <!-- ITEM & AMOUNT — seller's fee framing (1% seller share + net).     -->
     <!-- sellerFee / sellerNet come from the controller via                -->
     <!-- TransactionFeeService, consistent with the buyer-side figures.    -->
@@ -142,7 +164,7 @@
     <!-- service requires all four) and is unlocked only once mutual       -->
     <!-- consent is complete; STANDARD_COURIER / PICKUP is a simple button.-->
     <!-- ================================================================ -->
-    <div th:if="${tx.status.name() == 'PAID' and tx.seller.id == user.id and !disputeActive}"
+    <div th:if="${tx.status.name() == 'PAID' and tx.seller.id == user.id and !disputeActive and !cancelRequestPending}"
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-box-arrow-up me-2"></i>Dispatch</h5>
 
@@ -260,6 +282,83 @@
                     <i class="bi bi-check2 me-1"></i>Confirm collection
                 </button>
             </div>
+        </form>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- MUTUAL CANCELLATION (seller) — PAID only. Mirrors the buyer page:   -->
+    <!-- request a no-fault cancellation, respond to the buyer's request, or -->
+    <!-- withdraw your own. A pending request freezes dispatch and is        -->
+    <!-- mutually exclusive with disputes.                                   -->
+    <!-- ================================================================ -->
+
+    <!-- (i) Request a mutual cancellation -->
+    <div th:if="${canRequestCancel}" class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-x-octagon me-2"></i>Cancel this transaction</h5>
+        <p class="text-muted small mb-3">
+            Need to call this off — mispriced, out of stock, or agreed with the buyer to cancel?
+            Request a mutual cancellation. If the buyer accepts, their escrow is refunded in full and
+            the transaction is cancelled. If they decline, you can raise a dispute for admin review.
+            You get one cancellation request per transaction.
+        </p>
+        <form th:action="@{/seller/transactions/{id}/cancel-request(id=${tx.id})}" method="post" class="mb-0"
+              data-confirm="Request to cancel this transaction? The buyer will be asked to accept or decline."
+              data-confirm-title="Request cancellation" data-confirm-label="Request cancellation"
+              data-confirm-variant="danger">
+            <button type="submit" class="btn btn-outline-danger">
+                <i class="bi bi-x-octagon me-1"></i>Request cancellation
+            </button>
+        </form>
+    </div>
+
+    <!-- (ii) Respond to the buyer's pending request -->
+    <div th:if="${cancelRequestPending and !cancelRequestByMe}" class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-x-octagon me-2"></i>Cancellation requested</h5>
+        <p class="text-muted small mb-3">
+            <span th:text="${tx.buyer.fullName}">The buyer</span> has requested to cancel this
+            transaction<span class="text-muted"
+                             th:text="' · ' + ${#temporals.format(cancelRequest.requestedAt, 'd MMM yyyy, HH:mm')}"> · date</span>.
+            Accept to cancel the transaction — the buyer is refunded in full and you're released from
+            delivery — or decline, in which case they can raise a dispute for admin review.
+        </p>
+        <div class="d-flex flex-wrap gap-3 align-items-start">
+            <form th:action="@{/seller/transactions/{id}/cancel-accept(id=${tx.id})}" method="post" class="mb-0"
+                  data-confirm="Accept the cancellation? The buyer will be refunded in full and the transaction cancelled."
+                  data-confirm-title="Accept cancellation" data-confirm-label="Accept cancellation">
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-check2 me-1"></i>Accept cancellation
+                </button>
+            </form>
+            <form th:action="@{/seller/transactions/{id}/cancel-decline(id=${tx.id})}" method="post" class="mb-0"
+                  data-confirm="Decline this cancellation request?"
+                  data-confirm-title="Decline cancellation" data-confirm-label="Decline"
+                  data-confirm-variant="danger">
+                <div class="input-group">
+                    <input type="text" name="reason" class="form-control"
+                           placeholder="Reason (optional)" maxlength="1000" style="min-width: 220px;">
+                    <button type="submit" class="btn btn-outline-danger">
+                        <i class="bi bi-x-circle me-1"></i>Decline
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- (iii) Your own pending request -->
+    <div th:if="${cancelRequestPending and cancelRequestByMe}" class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-hourglass-split me-2"></i>Cancellation requested</h5>
+        <p class="text-muted small mb-3">
+            You've requested to cancel this transaction<span class="text-muted"
+                                                             th:text="' · ' + ${#temporals.format(cancelRequest.requestedAt, 'd MMM yyyy, HH:mm')}"> · date</span>.
+            Waiting for the buyer to accept or decline. You can withdraw the request while it's still
+            pending — but note you get only one cancellation request per transaction.
+        </p>
+        <form th:action="@{/seller/transactions/{id}/cancel-withdraw(id=${tx.id})}" method="post" class="mb-0"
+              data-confirm="Withdraw your cancellation request? You won't be able to request another cancellation on this transaction."
+              data-confirm-title="Withdraw request" data-confirm-label="Withdraw request">
+            <button type="submit" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Withdraw request
+            </button>
         </form>
     </div>
 
