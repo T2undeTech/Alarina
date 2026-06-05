@@ -59,6 +59,7 @@ public class EscrowEngineService {
     private final ManualDeliveryService manualDeliveryService;
     private final FeeAgreementService feeAgreementService;
     private final DisputeService disputeService;
+    private final CancellationService cancellationService;
 
 
     /**
@@ -76,6 +77,7 @@ public class EscrowEngineService {
                                ManualDeliveryService manualDeliveryService,
                                FeeAgreementService feeAgreementService,
                                DisputeService disputeService,
+                               CancellationService cancellationService,
                                @Lazy EscrowEngineService self) {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
@@ -85,6 +87,7 @@ public class EscrowEngineService {
         this.manualDeliveryService = manualDeliveryService;
         this.feeAgreementService = feeAgreementService;
         this.disputeService = disputeService;
+        this.cancellationService = cancellationService;
         this.self = self;
     }
 
@@ -171,6 +174,15 @@ public class EscrowEngineService {
             throw new InvalidStateException(
                     "Transaction can only be dispatched from PAID state. Current: "
                             + tx.getStatus());
+        }
+
+        // A pending mutual-cancellation request freezes the transaction: the
+        // seller can't dispatch until it's accepted (the deal ends) or
+        // declined/withdrawn (the freeze lifts).
+        if (cancellationService.hasPendingRequest(tx)) {
+            throw new InvalidStateException(
+                    "There is a pending cancellation request on this transaction. "
+                            + "Respond to it before dispatching.");
         }
 
         // LOCAL_DISPATCH cannot be dispatched until BOTH parties have
