@@ -199,13 +199,20 @@ public class EscrowEngineService {
             }
         }
 
-        // For LOCAL_DISPATCH, record the carrier and issue a delivery code
+        // LOCAL_DISPATCH records a carrier + issues a delivery code (buyer reveals
+        // it to the rider). PICKUP issues a collection code with no carrier record
+        // (buyer gives it to the seller at collection). Both reuse the same
+        // DeliveryConfirmation machinery; createConfirmation needs no ManualDelivery.
         String deliveryCodeToNotify = null;
+        String pickupCodeToNotify = null;
 
         if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH) {
             manualDeliveryService.createDelivery(tx, details);
             DeliveryConfirmation confirmation = manualDeliveryService.createConfirmation(tx);
             deliveryCodeToNotify = confirmation.getDeliveryCode();
+        } else if (tx.getDeliveryMode() == DeliveryMode.PICKUP) {
+            DeliveryConfirmation confirmation = manualDeliveryService.createConfirmation(tx);
+            pickupCodeToNotify = confirmation.getDeliveryCode();
         }
 
         tx.setStatus(TransactionStatus.DISPATCHED);
@@ -214,8 +221,19 @@ public class EscrowEngineService {
 
         log.info("Transaction dispatched: txId={}, mode={}", txId, tx.getDeliveryMode());
 
-        String dispatchedBody = "The seller dispatched \"" + tx.getItemTitle()
-                + "\" (#" + tx.getId() + "). Expect delivery soon.";
+        // PICKUP is "ready for collection" rather than dispatched — title it so.
+        String dispatchedTitle = (tx.getDeliveryMode() == DeliveryMode.PICKUP)
+                ? "Item Ready for Collection" : "Item Dispatched";
+
+        String dispatchedBody;
+        if (tx.getDeliveryMode() == DeliveryMode.PICKUP) {
+            dispatchedBody = "\"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                    + ") is ready for you to collect from the seller in person.";
+        } else {
+            dispatchedBody = "The seller dispatched \"" + tx.getItemTitle()
+                    + "\" (#" + tx.getId() + "). Expect delivery soon.";
+        }
+
         if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER) {
             dispatchedBody += " Once it arrives, confirm receipt to release the funds. "
                     + "If you do not confirm within " + EscrowConstants.INSPECTION_WINDOW_HOURS
@@ -226,10 +244,16 @@ public class EscrowEngineService {
                         + (tx.getCourierName() != null ? tx.getCourierName() + ", " : "")
                         + "tracking number " + tx.getTrackingNumber() + ".";
             }
+        } else if (tx.getDeliveryMode() == DeliveryMode.PICKUP) {
+            // PICKUP: the seller confirms collection with the buyer's code. Give the
+            // code to the seller ONLY after inspecting — entering it releases payment.
+            dispatchedBody += " When you collect, give the seller your collection code"
+                    + " (below) ONLY after you have inspected the item and are satisfied —"
+                    + " the seller enters it to release your payment. Funds are not released"
+                    + " automatically; if you go silent past the deadline, the platform will"
+                    + " hold the transaction for review.";
         } else {
-            // LOCAL_DISPATCH / PICKUP have no external delivery proof, so funds are
-            // never auto-released — the buyer must confirm; silence past the
-            // deadline is held for review.
+            // LOCAL_DISPATCH: no external delivery proof; the buyer confirms with a code.
             dispatchedBody += " You must confirm receipt to release the funds. They are "
                     + "not released automatically — if you go silent past the delivery "
                     + "deadline, the platform will hold the transaction for review.";
@@ -241,8 +265,12 @@ public class EscrowEngineService {
                     + " — reveal it to the dispatch rider ONLY after you have physically "
                     + "received the item.";
         }
+        // PICKUP: fold the collection code into the message too.
+        if (pickupCodeToNotify != null) {
+            dispatchedBody += " Your collection code is " + pickupCodeToNotify + ".";
+        }
         notificationService.createInAppAndEmailNotification(
-                tx.getBuyer(), "Item Dispatched", dispatchedBody);
+                tx.getBuyer(), dispatchedTitle, dispatchedBody);
 
         if (deliveryCodeToNotify != null) {
             notificationService.createInAppAndEmailNotification(
@@ -252,6 +280,17 @@ public class EscrowEngineService {
                             + ") is: " + deliveryCodeToNotify
                             + ". Reveal this code to the dispatch rider ONLY when you have "
                             + "physically received the item.");
+        }
+
+        if (pickupCodeToNotify != null) {
+            notificationService.createInAppAndEmailNotification(
+                    tx.getBuyer(),
+                    "Collection Code Issued",
+                    "Your collection code for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                            + ") is: " + pickupCodeToNotify
+                            + ". Give this code to the seller when you collect the item — ONLY "
+                            + "after you have inspected it and are satisfied, as it releases "
+                            + "your payment.");
         }
 
         return saved;
@@ -278,6 +317,14 @@ public class EscrowEngineService {
             throw new InvalidStateException(
                     "Transaction can only confirm receipt from DISPATCHED state. Current: "
                             + tx.getStatus());
+        }
+        // PICKUP completes via the seller's confirm-collection (with the buyer's
+        // code), not a buyer confirm-receipt. Guard it server-side; the buyer UI
+        // shows a collection note rather than a confirm button for PICKUP.
+        if (tx.getDeliveryMode() == DeliveryMode.PICKUP) {
+            throw new InvalidStateException(
+                    "For a Pickup, the seller confirms collection with your code — "
+                            + "there is no buyer confirm-receipt step.");
         }
 
         // A dispute pauses the buyer's confirmation only if the BUYER raised it.
@@ -321,6 +368,63 @@ public class EscrowEngineService {
             disputeService.resolveOnBuyerConfirmation(sellerDisputeToClose);
         }
         return completed;
+    }
+
+    // ── Seller confirms PICKUP collection: DISPATCHED → DELIVERED → COMPLETED ──
+
+    /**
+     * Seller confirms in-person collection of a PICKUP transaction by entering
+     * the buyer's collection code, completing the transaction and releasing the
+     * escrow in one step. The code is held by the buyer and given to the seller
+     * only after the buyer has inspected and accepted the item, so it both proves
+     * the collector is the legitimate buyer and serves as the buyer's release
+     * authorization. Mirrors the buyer's code-confirm for LOCAL_DISPATCH, with the
+     * seller as the verifier. No ManualDelivery row exists for PICKUP, so only the
+     * DeliveryConfirmation code is verified (markDeliveryCompleted is not called).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Transaction confirmPickupCollection(Long txId, User seller, String collectionCode) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException("Only the seller can confirm collection");
+        }
+        if (tx.getDeliveryMode() != DeliveryMode.PICKUP) {
+            throw new InvalidStateException(
+                    "Collection confirmation applies only to Pickup transactions.");
+        }
+        if (tx.getStatus() != TransactionStatus.DISPATCHED) {
+            throw new InvalidStateException(
+                    "Collection can only be confirmed from DISPATCHED state. Current: "
+                            + tx.getStatus());
+        }
+        // Block while any dispute is active — a buyer-raised dispute is an open
+        // complaint, and a seller-raised one must be resolved by an admin rather
+        // than by the seller self-completing. (Happy-path pickups have no dispute.)
+        if (disputeService.activeDisputeForTransaction(tx).isPresent()) {
+            throw new InvalidStateException(
+                    "This transaction is under dispute; collection can't be confirmed "
+                            + "until the dispute is resolved.");
+        }
+        if (collectionCode == null || collectionCode.isBlank()) {
+            throw new EntityValidationException(
+                    "The buyer's collection code is required to confirm collection.");
+        }
+
+        // Verifies the code against the DeliveryConfirmation (throws on mismatch,
+        // incrementing the failed-attempts counter).
+        manualDeliveryService.verifyCode(txId, collectionCode);
+
+        Instant now = Instant.now();
+        tx.setStatus(TransactionStatus.DELIVERED);
+        tx.setDeliveredAt(now);
+        transactionRepository.save(tx);
+
+        log.info("Pickup collection confirmed by seller: txId={}", txId);
+
+        return completeInternal(tx);
     }
 
     // ── Final transition: DELIVERED → COMPLETED ─────────────────────────
