@@ -185,6 +185,17 @@ public class EscrowEngineService {
                             + "Respond to it before dispatching.");
         }
 
+        // An active dispute likewise freezes dispatch: while a dispute is OPEN
+        // or UNDER_REVIEW the lifecycle must not advance until an admin
+        // resolves it. The seller's dispatch card is hidden in the UI, but the
+        // server enforces it too — mirroring the confirm-receipt and
+        // confirm-collection dispute guards.
+        if (disputeService.activeDisputeForTransaction(tx).isPresent()) {
+            throw new InvalidStateException(
+                    "This transaction is under dispute; you can't dispatch until the "
+                            + "dispute is resolved.");
+        }
+
         // LOCAL_DISPATCH cannot be dispatched until BOTH parties have
         // consented. (STANDARD_COURIER / PICKUP need no consent.) Without
         // this gate the S3.1b consent flow would only record intent, not

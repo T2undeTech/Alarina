@@ -1,5 +1,6 @@
 package com.alarina.service;
 
+import com.alarina.config.EscrowConstants;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.CancellationRequest;
@@ -14,9 +15,13 @@ import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,18 +62,28 @@ public class CancellationService {
     private final DisputeService disputeService;
     private final NotificationService notificationService;
 
+    /**
+     * Self-injection (via @Lazy to break the construction cycle) lets the
+     * scheduled monitor invoke {@link #autoDeclineExpired(Long)} through
+     * Spring's proxy, giving each auto-decline its own @Transactional
+     * boundary so one failure can't roll back the rest.
+     */
+    private final CancellationService self;
+
     public CancellationService(CancellationRequestRepository cancellationRequestRepository,
                                TransactionRepository transactionRepository,
                                EscrowRecordRepository escrowRecordRepository,
                                TransactionFeeService transactionFeeService,
                                DisputeService disputeService,
-                               NotificationService notificationService) {
+                               NotificationService notificationService,
+                               @Lazy CancellationService self) {
         this.cancellationRequestRepository = cancellationRequestRepository;
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.transactionFeeService = transactionFeeService;
         this.disputeService = disputeService;
         this.notificationService = notificationService;
+        this.self = self;
     }
 
     // ── Raise a request: PAID only ──────────────────────────────────────
@@ -337,5 +352,78 @@ public class CancellationService {
 
     private User otherParty(Transaction tx, User user) {
         return tx.getBuyer().getId().equals(user.getId()) ? tx.getSeller() : tx.getBuyer();
+    }
+
+    // ── Scheduled auto-decline monitor ──────────────────────────────────
+
+    /**
+     * Runs every {@link EscrowConstants#MONITOR_INTERVAL_MS}. Auto-declines
+     * any cancellation request still PENDING after
+     * {@link EscrowConstants#CANCELLATION_RESPONSE_WINDOW_HOURS} hours, so a
+     * silent counterparty can't freeze the transaction indefinitely. Each
+     * request is auto-declined in its own @Transactional boundary (via
+     * self-injection) so one failure doesn't roll back the others.
+     */
+    @Scheduled(fixedRateString = "#{T(com.alarina.config.EscrowConstants).MONITOR_INTERVAL_MS}",
+            initialDelay = 60000)
+    public void runCancellationRequestMonitor() {
+        Instant cutoff = Instant.now().minus(
+                EscrowConstants.CANCELLATION_RESPONSE_WINDOW_HOURS, ChronoUnit.HOURS);
+
+        List<Long> expiredIds = cancellationRequestRepository
+                .findByDecision(CancellationDecision.PENDING)
+                .stream()
+                .filter(request -> request.getRequestedAt().isBefore(cutoff))
+                .map(CancellationRequest::getId)
+                .toList();
+
+        log.info("Cancellation auto-decline monitor: {} pending request(s) past the response window",
+                expiredIds.size());
+
+        for (Long requestId : expiredIds) {
+            try {
+                self.autoDeclineExpired(requestId);
+            } catch (Exception e) {
+                log.error("Failed to auto-decline cancellation request {}: {}",
+                        requestId, e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
+     * Auto-declines a single expired request in its own transaction.
+     * Re-fetches and re-checks PENDING, so a manual accept / decline /
+     * withdraw that landed between the sweep and here makes this a safe
+     * no-op. Writes only the request — like a manual decline, the
+     * transaction stays PAID and the freeze lifts, leaving the requester
+     * free to raise a dispute.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void autoDeclineExpired(Long requestId) {
+        CancellationRequest request = cancellationRequestRepository.findById(requestId)
+                .orElse(null);
+        if (request == null || request.getDecision() != CancellationDecision.PENDING) {
+            return;
+        }
+
+        Instant now = Instant.now();
+        request.setDecision(CancellationDecision.AUTO_DECLINED);
+        request.setDecidedAt(now);
+        cancellationRequestRepository.save(request);
+
+        Transaction tx = request.getTransaction();
+        User requester = request.getRequester();
+
+        log.info("Cancellation auto-declined: requestId={}, txId={}, requesterId={}",
+                request.getId(), tx.getId(), requester.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                requester,
+                "Cancellation Request Expired",
+                "Your request to cancel \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                        + ") expired after " + EscrowConstants.CANCELLATION_RESPONSE_WINDOW_HOURS
+                        + " hours without a response and has been automatically declined. The "
+                        + "transaction continues; if you still want to call off the deal, you "
+                        + "can raise a dispute for admin review.");
     }
 }
