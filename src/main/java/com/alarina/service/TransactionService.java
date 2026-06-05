@@ -138,27 +138,49 @@ public class TransactionService {
         return transactionRepository.findByBuyerOrSeller(user);
     }
 
+    /**
+     * Unilateral cancellation of a pre-funding transaction.
+     *
+     * <p>INITIATED: only the buyer may cancel — the seller's pre-acceptance
+     * exit is Reject. ACCEPTED: either party may cancel, because the deal is
+     * agreed but no escrow is funded yet, so there is no money to move and no
+     * reason to strand an accepted-but-never-funded row. From PAID onwards the
+     * escrow holds the buyer's money, so cancellation goes through the mutual
+     * cancellation-request flow (CancellationService) or a dispute.
+     */
     @Transactional(rollbackFor = Exception.class)
     public Transaction cancelTransaction(Long txId, User canceller) {
         Transaction tx = findById(txId, canceller);
 
-        if (!tx.getBuyer().getId().equals(canceller.getId())) {
+        boolean isBuyer = tx.getBuyer().getId().equals(canceller.getId());
+        boolean isSeller = tx.getSeller().getId().equals(canceller.getId());
+        if (!isBuyer && !isSeller) {
             throw new AccessDeniedException(
-                    "Only the buyer can cancel a transaction");
+                    "Only the buyer or seller can cancel a transaction");
         }
-        if (tx.getStatus() != TransactionStatus.INITIATED) {
+
+        TransactionStatus status = tx.getStatus();
+        if (status == TransactionStatus.INITIATED) {
+            if (!isBuyer) {
+                throw new AccessDeniedException(
+                        "Only the buyer can cancel a transaction before it is accepted. "
+                                + "As the seller, use Reject instead.");
+            }
+        } else if (status != TransactionStatus.ACCEPTED) {
             throw new InvalidStateException(
-                    "Transaction can only be cancelled from INITIATED state. Current: "
-                            + tx.getStatus());
+                    "A transaction can only be cancelled before it is funded (while "
+                            + "INITIATED or ACCEPTED). Current: " + status);
         }
 
         tx.setStatus(TransactionStatus.CANCELLED);
         Transaction saved = transactionRepository.save(tx);
 
+        User counterparty = isBuyer ? tx.getSeller() : tx.getBuyer();
+        String actor = isBuyer ? "buyer" : "seller";
         notificationService.createInAppAndEmailNotification(
-                tx.getSeller(),
+                counterparty,
                 "Transaction Cancelled",
-                "The buyer cancelled transaction \"" + tx.getItemTitle()
+                "The " + actor + " cancelled transaction \"" + tx.getItemTitle()
                         + "\" (#" + tx.getId() + ").");
         return saved;
     }
