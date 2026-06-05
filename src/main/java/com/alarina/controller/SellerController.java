@@ -2,12 +2,14 @@ package com.alarina.controller;
 
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
+import com.alarina.model.entity.CancellationRequest;
 import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.security.UserPrincipal;
+import com.alarina.service.CancellationService;
 import com.alarina.service.DisputeService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
@@ -52,15 +54,18 @@ public class SellerController {
     private final TransactionFeeService feeService;
     private final EscrowEngineService escrowEngineService;
     private final DisputeService disputeService;
+    private final CancellationService cancellationService;
 
     public SellerController(TransactionService transactionService,
                             TransactionFeeService feeService,
                             EscrowEngineService escrowEngineService,
-                            DisputeService disputeService) {
+                            DisputeService disputeService,
+                            CancellationService cancellationService) {
         this.transactionService = transactionService;
         this.feeService = feeService;
         this.escrowEngineService = escrowEngineService;
         this.disputeService = disputeService;
+        this.cancellationService = cancellationService;
     }
 
     /** Bare /seller → canonical dashboard URL. */
@@ -122,6 +127,18 @@ public class SellerController {
             model.addAttribute("dispute", latestDispute.orElse(null));
             model.addAttribute("disputeActive", disputeActive);
             model.addAttribute("sellerCanRaiseDispute", sellerMayRaiseDispute(tx));
+
+            // Mutual-cancellation context — mirrors the buyer page.
+            Optional<CancellationRequest> pendingCancel =
+                    cancellationService.findPendingForTransaction(tx);
+            boolean cancelRequestByMe = pendingCancel
+                    .map(r -> r.getRequester().getId().equals(seller.getId()))
+                    .orElse(false);
+            model.addAttribute("cancelRequest", pendingCancel.orElse(null));
+            model.addAttribute("cancelRequestPending", pendingCancel.isPresent());
+            model.addAttribute("cancelRequestByMe", cancelRequestByMe);
+            model.addAttribute("canRequestCancel",
+                    cancellationService.canRequestCancellation(tx, seller));
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
@@ -153,6 +170,97 @@ public class SellerController {
         try {
             transactionService.rejectTransaction(id, seller, reason);
             flash.addFlashAttribute("successMessage", "Transaction #" + id + " has been rejected.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller unilaterally cancels an ACCEPTED-but-unfunded transaction. The
+     * service permits this only while INITIATED (buyer-only) or ACCEPTED
+     * (either party); from PAID onwards the seller must use the mutual
+     * cancellation-request flow or a dispute.
+     */
+    @PostMapping("/transactions/{id}/cancel")
+    public String cancelTransaction(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            transactionService.cancelTransaction(id, seller);
+            flash.addFlashAttribute("successMessage", "Transaction #" + id + " has been cancelled.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller requests a mutual cancellation of a funded (PAID) transaction. The
+     * buyer accepts (full refund + CANCELLED) or declines (the seller's
+     * remaining lever is a dispute).
+     */
+    @PostMapping("/transactions/{id}/cancel-request")
+    public String requestCancellation(@AuthenticationPrincipal UserPrincipal principal,
+                                      @PathVariable Long id,
+                                      RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            cancellationService.requestCancellation(id, seller);
+            flash.addFlashAttribute("successMessage",
+                    "Cancellation requested for transaction #" + id
+                            + ". The buyer has been notified to accept or decline.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /** Seller accepts the buyer's cancellation request → full refund + CANCELLED. */
+    @PostMapping("/transactions/{id}/cancel-accept")
+    public String acceptCancellation(@AuthenticationPrincipal UserPrincipal principal,
+                                     @PathVariable Long id,
+                                     RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            cancellationService.acceptCancellation(id, seller);
+            flash.addFlashAttribute("successMessage",
+                    "Cancellation accepted for transaction #" + id
+                            + ". The buyer has been refunded in full.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /** Seller declines the buyer's cancellation request. */
+    @PostMapping("/transactions/{id}/cancel-decline")
+    public String declineCancellation(@AuthenticationPrincipal UserPrincipal principal,
+                                      @PathVariable Long id,
+                                      @RequestParam(value = "reason", required = false) String reason,
+                                      RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            cancellationService.declineCancellation(id, seller, reason);
+            flash.addFlashAttribute("successMessage",
+                    "Cancellation request declined for transaction #" + id + ".");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /** Seller withdraws their own pending cancellation request. */
+    @PostMapping("/transactions/{id}/cancel-withdraw")
+    public String withdrawCancellation(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            cancellationService.withdrawCancellation(id, seller);
+            flash.addFlashAttribute("successMessage",
+                    "Your cancellation request for transaction #" + id + " has been withdrawn.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
