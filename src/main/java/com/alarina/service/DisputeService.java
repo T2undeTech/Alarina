@@ -6,12 +6,14 @@ import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.CancellationDecision;
 import com.alarina.model.enums.DisputeOutcome;
 import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.EscrowStatus;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.model.entity.FeeAgreement;
 import com.alarina.model.enums.FaultType;
+import com.alarina.repository.CancellationRequestRepository;
 import com.alarina.repository.FeeAgreementRepository;
 import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
@@ -67,17 +69,20 @@ public class DisputeService {
     private final EscrowRecordRepository escrowRecordRepository;
     private final NotificationService notificationService;
     private final FeeAgreementRepository feeAgreementRepository;
+    private final CancellationRequestRepository cancellationRequestRepository;
 
     public DisputeService(DisputeRepository disputeRepository,
                           TransactionRepository transactionRepository,
                           EscrowRecordRepository escrowRecordRepository,
                           NotificationService notificationService,
-                          FeeAgreementRepository feeAgreementRepository) {
+                          FeeAgreementRepository feeAgreementRepository,
+                          CancellationRequestRepository cancellationRequestRepository) {
         this.disputeRepository = disputeRepository;
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.notificationService = notificationService;
         this.feeAgreementRepository = feeAgreementRepository;
+        this.cancellationRequestRepository = cancellationRequestRepository;
     }
 
     // ── Manual dispute creation (buyer or seller) ───────────────────────
@@ -105,6 +110,15 @@ public class DisputeService {
         if (hasActive) {
             throw new InvalidStateException(
                     "Transaction already has an active dispute");
+        }
+        // Mutually exclusive with a mutual-cancellation request: if one is
+        // pending it must be resolved (accepted/declined/withdrawn) before a
+        // dispute can be raised. The cancellation side enforces the converse.
+        if (cancellationRequestRepository.existsByTransactionAndDecision(
+                tx, CancellationDecision.PENDING)) {
+            throw new InvalidStateException(
+                    "There is a pending cancellation request on this transaction. "
+                            + "Resolve it before raising a dispute.");
         }
 
         Dispute d = new Dispute();
