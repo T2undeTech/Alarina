@@ -44,7 +44,7 @@ public class EscrowConstants {
     @Value("${alarina.transaction.max-amount:50000000}")
     private BigDecimal maxTransactionAmountValue;
 
-    @Value("${alarina.cancellation.response-window-hours:72}")
+    @Value("${alarina.cancellation.response-window-hours:24}")
     private long cancellationResponseWindowHoursValue;
 
     // ── PUBLIC STATIC CONSTANTS (referenced throughout the application) ──
@@ -71,7 +71,7 @@ public class EscrowConstants {
     public static long SELLER_DEADLINE_HOURS = 48L;
 
     /** Hours a cancellation request waits for a response before auto-decline. */
-    public static long CANCELLATION_RESPONSE_WINDOW_HOURS = 72L;
+    public static long CANCELLATION_RESPONSE_WINDOW_HOURS = 24L;
 
     /** Scheduled monitor execution interval in milliseconds (30 minutes). */
     public static final long MONITOR_INTERVAL_MS = 1_800_000L;
