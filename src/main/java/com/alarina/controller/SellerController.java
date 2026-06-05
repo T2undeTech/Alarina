@@ -207,6 +207,29 @@ public class SellerController {
     }
 
     /**
+     * Seller confirms in-person collection of a PICKUP transaction by entering
+     * the buyer's collection code, completing the transaction and releasing the
+     * escrow. The escrow engine verifies the code and the PICKUP + DISPATCHED
+     * state, and blocks while a dispute is active.
+     */
+    @PostMapping("/transactions/{id}/confirm-collection")
+    public String confirmCollection(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    @RequestParam("collectionCode") String collectionCode,
+                                    RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            escrowEngineService.confirmPickupCollection(id, seller, collectionCode);
+            flash.addFlashAttribute("successMessage",
+                    "Collection confirmed for transaction #" + id
+                            + ". The escrow has been released to you.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
      * Seller raises a dispute against the transaction — e.g. the buyer is
      * sitting on a delivered item without confirming receipt. Permitted in
      * the disputable states (PAID through COMPLETED/REFUNDED); the service
