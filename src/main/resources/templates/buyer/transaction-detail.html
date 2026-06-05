@@ -113,7 +113,8 @@
     <!-- the buyer was sent; other modes are a simple confirm. Either way   -->
     <!-- this releases the escrow and completes the transaction.            -->
     <!-- ================================================================ -->
-    <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id and !buyerConfirmBlocked}"
+    <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
+                 and tx.deliveryMode.name() != 'PICKUP' and !buyerConfirmBlocked}"
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-check2-square me-2"></i>Confirm Receipt</h5>
 
@@ -172,6 +173,27 @@
         </div>
     </div>
     <!-- ===== end Buyer confirm-receipt ===== -->
+
+    <!-- ================================================================ -->
+    <!-- PICKUP COLLECTION (buyer) — for PICKUP the seller confirms         -->
+    <!-- collection with the buyer's code; show a reminder while DISPATCHED -->
+    <!-- instead of a confirm-receipt form.                                 -->
+    <!-- ================================================================ -->
+    <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
+                 and tx.deliveryMode.name() == 'PICKUP'}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-bag-check me-2"></i>Collection</h5>
+        <div th:if="${disputeActive}" class="alert alert-warning small">
+            <i class="bi bi-exclamation-triangle me-1"></i>
+            There's an open dispute on this transaction. Collection is paused until it's resolved.
+        </div>
+        <p class="text-muted small mb-0">
+            Collect the item from the seller in person. Once you've inspected it and you're satisfied,
+            give the seller your 8-character collection code (sent to you when the item was marked
+            ready). The seller enters it to complete the transaction — so share it only after you're
+            happy with the item, because entering it releases your payment.
+        </p>
+    </div>
 
     <!-- ================================================================ -->
     <!-- DISPUTE — raise one while the transaction is disputable, or view   -->
