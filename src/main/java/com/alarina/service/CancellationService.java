@@ -278,6 +278,29 @@ public class CancellationService {
                 tx, CancellationDecision.PENDING);
     }
 
+    /**
+     * Whether the given user may raise a cancellation request right now —
+     * drives the "Request cancellation" button. True only while the
+     * transaction is funded (PAID), no dispute is active, no request is
+     * pending, and this user has not already used their one request on this
+     * transaction. The throwing checks in {@link #requestCancellation} remain
+     * the authority; this is the matching read-only predicate.
+     */
+    @Transactional(readOnly = true)
+    public boolean canRequestCancellation(Transaction tx, User user) {
+        boolean isParty = tx.getBuyer().getId().equals(user.getId())
+                || tx.getSeller().getId().equals(user.getId());
+        if (!isParty) {
+            return false;
+        }
+        return tx.getStatus() == TransactionStatus.PAID
+                && disputeService.activeDisputeForTransaction(tx).isEmpty()
+                && !cancellationRequestRepository.existsByTransactionAndDecision(
+                tx, CancellationDecision.PENDING)
+                && !cancellationRequestRepository.existsByTransactionIdAndRequesterId(
+                tx.getId(), user.getId());
+    }
+
     // ── Internal guards ─────────────────────────────────────────────────
 
     private CancellationRequest requirePendingRequest(Transaction tx) {
