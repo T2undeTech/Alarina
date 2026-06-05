@@ -237,6 +237,33 @@
     <!-- ===== end Seller dispatch ===== -->
 
     <!-- ================================================================ -->
+    <!-- SELLER CONFIRM COLLECTION — PICKUP only, shown while DISPATCHED.   -->
+    <!-- The buyer brings the collection code; the seller enters it to      -->
+    <!-- verify the collector and release the escrow in one step.           -->
+    <!-- ================================================================ -->
+    <div th:if="${tx.status.name() == 'DISPATCHED' and tx.deliveryMode.name() == 'PICKUP'
+                 and tx.seller.id == user.id and !disputeActive}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-bag-check me-2"></i>Confirm Collection</h5>
+        <p class="text-muted small mb-3">
+            When the buyer comes to collect, ask for their 8-character collection code and enter it
+            here. This confirms they are the buyer and releases the escrow to you — so hand the item
+            over only once the code checks out.
+        </p>
+        <form th:action="@{/seller/transactions/{id}/confirm-collection(id=${tx.id})}" method="post" class="mb-0"
+              data-confirm="Confirm collection and release the escrow to you? This cannot be undone."
+              data-confirm-title="Confirm collection" data-confirm-label="Confirm collection">
+            <div class="input-group" style="max-width: 360px;">
+                <input type="text" name="collectionCode" class="form-control text-uppercase"
+                       maxlength="8" placeholder="e.g. K7M2PQR9" autocomplete="off" required>
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-check2 me-1"></i>Confirm collection
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- ================================================================ -->
     <!-- DISPUTE — raise one while the transaction is disputable, or view   -->
     <!-- an existing dispute's status and resolution. Mirrors the buyer      -->
     <!-- page. While a dispute is OPEN/UNDER_REVIEW (disputeActive) the       -->
