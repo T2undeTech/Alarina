@@ -44,6 +44,9 @@ public class EscrowConstants {
     @Value("${alarina.transaction.max-amount:50000000}")
     private BigDecimal maxTransactionAmountValue;
 
+    @Value("${alarina.cancellation.response-window-hours:72}")
+    private long cancellationResponseWindowHoursValue;
+
     // ── PUBLIC STATIC CONSTANTS (referenced throughout the application) ──
 
     /** Hours the buyer has to confirm receipt or raise a dispute. */
@@ -66,6 +69,9 @@ public class EscrowConstants {
 
     /** Hours before seller non-response triggers deadlock escalation. */
     public static long SELLER_DEADLINE_HOURS = 48L;
+
+    /** Hours a cancellation request waits for a response before auto-decline. */
+    public static long CANCELLATION_RESPONSE_WINDOW_HOURS = 72L;
 
     /** Scheduled monitor execution interval in milliseconds (30 minutes). */
     public static final long MONITOR_INTERVAL_MS = 1_800_000L;
@@ -103,6 +109,7 @@ public class EscrowConstants {
         SELLER_DEADLINE_HOURS   = sellerDeadlineHoursValue;
         MIN_TRANSACTION_AMOUNT  = minTransactionAmountValue;
         MAX_TRANSACTION_AMOUNT  = maxTransactionAmountValue;
+        CANCELLATION_RESPONSE_WINDOW_HOURS = cancellationResponseWindowHoursValue;
     }
 
     /**
@@ -135,6 +142,11 @@ public class EscrowConstants {
             throw new IllegalStateException(
                     "alarina.returns.seller-deadline-hours must be between 1 and 720 (got "
                             + sellerDeadlineHoursValue + ")");
+        }
+        if (cancellationResponseWindowHoursValue <= 0 || cancellationResponseWindowHoursValue > 720) {
+            throw new IllegalStateException(
+                    "alarina.cancellation.response-window-hours must be between 1 and 720 (got "
+                            + cancellationResponseWindowHoursValue + ")");
         }
         if (minTransactionAmountValue.compareTo(ABSOLUTE_MIN_AMOUNT) < 0) {
             throw new IllegalStateException(
