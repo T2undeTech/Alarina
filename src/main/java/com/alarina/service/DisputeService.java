@@ -421,6 +421,17 @@ public class DisputeService {
                 tx, Set.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW));
     }
 
+    /**
+     * Every dispute, newest first, for the admin queue — transaction, parties,
+     * raiser and resolver eagerly loaded so the queue and detail pages render
+     * under open-in-view=false. The controller splits these into the active
+     * (OPEN/UNDER_REVIEW) and settled (RESOLVED/CLOSED) groups.
+     */
+    @Transactional(readOnly = true)
+    public List<Dispute> listAllForAdmin() {
+        return disputeRepository.findAllByOrderByCreatedAtDesc();
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
     private Dispute loadDispute(Long disputeId) {
