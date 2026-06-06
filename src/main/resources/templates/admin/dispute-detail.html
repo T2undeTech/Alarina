@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head(${'Dispute #' + dispute.id + ' — Alarina'})}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 760px;"
+      th:with="fmt=${T(java.time.format.DateTimeFormatter).ofPattern('dd MMM yyyy, HH:mm').withZone(T(java.time.ZoneId).of('Africa/Lagos'))}">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <a th:href="@{/admin/disputes}" class="btn btn-sm btn-link text-decoration-none ps-0 mb-2">
+        <i class="bi bi-arrow-left me-1"></i>Back to dispute queue
+    </a>
+
+    <div class="page-title-bar mb-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h2 class="mb-0">
+            <i class="bi bi-exclamation-diamond me-2"></i>Dispute
+            <span th:text="'#' + ${dispute.id}">#1</span>
+        </h2>
+        <span class="badge fs-6"
+              th:classappend="${dispute.status.name() == 'OPEN' ? 'bg-warning text-dark'
+                            : (dispute.status.name() == 'UNDER_REVIEW' ? 'bg-info text-dark'
+                            : (dispute.status.name() == 'RESOLVED' ? 'bg-success'
+                            : 'bg-secondary'))}"
+              th:text="${dispute.status}">STATUS</span>
+    </div>
+
+    <!-- Dispute details -->
+    <div class="alarina-card p-4 mb-4">
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Transaction</div>
+                <div class="fw-semibold" th:text="${dispute.transaction.itemTitle}">Item</div>
+                <div class="small text-muted" th:text="'#' + ${dispute.transaction.id}">#1</div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Opened</div>
+                <div th:text="${fmt.format(dispute.createdAt)}">date</div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Buyer</div>
+                <div th:text="${dispute.transaction.buyer.fullName}">Buyer</div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Seller</div>
+                <div th:text="${dispute.transaction.seller.fullName}">Seller</div>
+            </div>
+            <div class="col-12">
+                <div class="text-muted small text-uppercase fw-semibold">Raised by</div>
+                <div th:text="${dispute.raisedBy.fullName}">Name</div>
+            </div>
+            <div class="col-12">
+                <div class="text-muted small text-uppercase fw-semibold">Reason</div>
+                <div class="border rounded p-3 bg-light" th:text="${dispute.reason}">Reason text</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Resolution (shown once resolved/closed) -->
+    <div class="alarina-card p-4 mb-4"
+         th:if="${dispute.status.name() == 'RESOLVED' or dispute.status.name() == 'CLOSED'}">
+        <h5 class="mb-3"><i class="bi bi-check2-circle me-2 text-success"></i>Resolution</h5>
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Outcome</div>
+                <div class="fw-semibold" th:text="${dispute.outcome}">OUTCOME</div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Resolved</div>
+                <div th:text="${dispute.resolvedAt != null ? fmt.format(dispute.resolvedAt) : '—'}">date</div>
+            </div>
+            <div class="col-12">
+                <div class="text-muted small text-uppercase fw-semibold">Resolved by</div>
+                <div th:text="${dispute.resolvedBy != null ? dispute.resolvedBy.fullName : 'System (buyer confirmation)'}">Admin</div>
+            </div>
+            <div class="col-12" th:if="${dispute.resolutionNotes != null}">
+                <div class="text-muted small text-uppercase fw-semibold">Notes</div>
+                <div class="border rounded p-3 bg-light" th:text="${dispute.resolutionNotes}">Notes</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OPEN → start review -->
+    <div class="alarina-card p-4" th:if="${dispute.status.name() == 'OPEN'}">
+        <h5 class="mb-3"><i class="bi bi-play-circle me-2"></i>Begin review</h5>
+        <p class="text-muted small mb-3">
+            Move this dispute into review to signal that an admin is investigating. Both
+            parties are notified.
+        </p>
+        <form th:action="@{/admin/disputes/{id}/review(id=${dispute.id})}" method="post">
+            <button type="submit" class="btn btn-alarina-primary">
+                <i class="bi bi-search me-1"></i>Start review
+            </button>
+        </form>
+    </div>
+
+    <!-- UNDER_REVIEW → resolve -->
+    <div class="alarina-card p-4" th:if="${dispute.status.name() == 'UNDER_REVIEW'}">
+        <h5 class="mb-3"><i class="bi bi-clipboard-check me-2"></i>Resolve dispute</h5>
+        <form th:action="@{/admin/disputes/{id}/resolve(id=${dispute.id})}" method="post">
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="outcome">Outcome</label>
+                <select class="form-select" id="outcome" name="outcome" required>
+                    <option value="" selected disabled>Select an outcome…</option>
+                    <option value="FAVOUR_BUYER">Favour buyer — refund the buyer</option>
+                    <option value="FAVOUR_SELLER">Favour seller — release funds to the seller</option>
+                    <option value="PARTIAL_REFUND">Partial refund</option>
+                </select>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="faultType">Fault type
+                    <span class="text-muted fw-normal">— for "Favour buyer" outcomes</span>
+                </label>
+                <select class="form-select" id="faultType" name="faultType">
+                    <option value="">— none (full refund) —</option>
+                    <option value="SELLER_FAULT">Seller at fault — full refund</option>
+                    <option value="BUYER_FAULT">Buyer at fault — refund less buyer fee</option>
+                    <option value="SHARED">Shared fault — refund less seller fee</option>
+                </select>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="partialRefundAmount">Partial refund amount (NGN)
+                    <span class="text-muted fw-normal">— required for "Partial refund"</span>
+                </label>
+                <input type="number" class="form-control" id="partialRefundAmount"
+                       name="partialRefundAmount" step="0.01" min="0" placeholder="e.g. 15000.00">
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="notes">Resolution notes
+                    <span class="text-muted fw-normal">— optional</span>
+                </label>
+                <textarea class="form-control" id="notes" name="notes" rows="3"
+                          placeholder="Explain the decision for the record…"></textarea>
+            </div>
+
+            <button type="submit" class="btn btn-alarina-primary"
+                    data-confirm="This will resolve the dispute and apply the financial outcome to the escrow. This can't be undone."
+                    data-confirm-title="Resolve dispute?"
+                    data-confirm-label="Resolve"
+                    data-confirm-variant="primary">
+                <i class="bi bi-check2-circle me-1"></i>Resolve dispute
+            </button>
+        </form>
+    </div>
+
+    <!-- RESOLVED → close -->
+    <div class="alarina-card p-4" th:if="${dispute.status.name() == 'RESOLVED'}">
+        <h5 class="mb-3"><i class="bi bi-archive me-2"></i>Close dispute</h5>
+        <p class="text-muted small mb-3">
+            Closing archives the dispute once the resolution is fully settled. No further
+            changes can be made afterwards.
+        </p>
+        <form th:action="@{/admin/disputes/{id}/close(id=${dispute.id})}" method="post">
+            <button type="submit" class="btn btn-outline-secondary">
+                <i class="bi bi-archive me-1"></i>Close dispute
+            </button>
+        </form>
+    </div>
+
+    <!-- CLOSED → read only -->
+    <div class="alarina-card p-4 text-center text-muted" th:if="${dispute.status.name() == 'CLOSED'}">
+        <i class="bi bi-lock fs-3 d-block mb-2"></i>
+        This dispute is closed. No further action can be taken.
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>
