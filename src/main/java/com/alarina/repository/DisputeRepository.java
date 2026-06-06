@@ -43,6 +43,21 @@ public interface DisputeRepository extends JpaRepository<Dispute, Long> {
     List<Dispute> findByStatus(DisputeStatus status);
 
     /**
+     * All disputes, newest first, with the transaction (and its buyer and
+     * seller) plus the raiser and resolver eagerly loaded — powers the admin
+     * dispute queue. The @EntityGraph mirrors findById so the list and the
+     * detail page can read these associations under open-in-view=false.
+     */
+    @EntityGraph(attributePaths = {
+            "transaction",
+            "transaction.buyer",
+            "transaction.seller",
+            "raisedBy",
+            "resolvedBy"
+    })
+    List<Dispute> findAllByOrderByCreatedAtDesc();
+
+    /**
      * The most recent dispute on a transaction, eagerly loaded. Powers the
      * dispute card on the buyer/seller transaction-detail page and the
      * decision to suppress confirm-receipt while a dispute is active. The
