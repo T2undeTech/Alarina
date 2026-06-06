@@ -267,6 +267,10 @@ public class DisputeService {
                 }
                 log.info("Dispute outcome FAVOUR_BUYER — escrow flipped to REFUNDED: txId={}",
                         tx.getId());
+
+                // The dispute reverses the deal — the transaction is now refunded.
+                tx.setStatus(TransactionStatus.REFUNDED);
+                transactionRepository.save(tx);
             }
             case FAVOUR_SELLER -> {
                 EscrowRecord escrow = escrowRecordRepository
@@ -278,9 +282,20 @@ public class DisputeService {
                 escrowRecordRepository.save(escrow);
                 log.info("Dispute outcome FAVOUR_SELLER — escrow flipped to RELEASED: txId={}",
                         tx.getId());
+
+                // Funds released to the seller — the transaction is now complete.
+                tx.setStatus(TransactionStatus.COMPLETED);
+                tx.setCompletedAt(now);
+                transactionRepository.save(tx);
             }
             case PARTIAL_REFUND -> {
-                // No automatic change — Paystack split-refund handled in Phase 7
+                // No automatic escrow change — Paystack split-refund is Phase 7.
+                // The transaction lifecycle still concludes here; the held funds
+                // are reconciled (part refunded, part released) when the real
+                // refund runs. Escrow stays HELD until then.
+                tx.setStatus(TransactionStatus.COMPLETED);
+                tx.setCompletedAt(now);
+                transactionRepository.save(tx);
                 log.info("Dispute outcome PARTIAL_REFUND — amount {} recorded for txId={}",
                         partialRefundAmount, tx.getId());
             }
