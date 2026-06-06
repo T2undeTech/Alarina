@@ -602,14 +602,41 @@
                          th:text="${tx.deliveredAt != null ? #temporals.format(tx.deliveredAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
                 </div>
             </li>
-            <li class="d-flex align-items-start">
-                <i class="bi me-2 mt-1"
-                   th:classappend="${tx.completedAt != null ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+            <!-- Dispute branch — shown only if the transaction went to dispute -->
+            <li class="d-flex align-items-start mb-2" th:if="${dispute != null}">
+                <i class="bi bi-flag-fill text-warning me-2 mt-1"></i>
                 <div>
-                    <div class="fw-semibold">Completed</div>
+                    <div class="fw-semibold">Disputed</div>
                     <div class="small text-muted"
-                         th:text="${tx.completedAt != null ? #temporals.format(tx.completedAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
+                         th:text="${#temporals.format(dispute.createdAt, 'd MMM yyyy, HH:mm')}">—</div>
                 </div>
+            </li>
+
+            <!-- Terminal outcome — reflects how the transaction actually ended -->
+            <li class="d-flex align-items-start" th:switch="${tx.status.name()}">
+                <th:block th:case="'REFUNDED'">
+                    <i class="bi bi-arrow-counterclockwise text-success me-2 mt-1"></i>
+                    <div>
+                        <div class="fw-semibold">Refunded</div>
+                        <div class="small text-muted">Funds returned to the buyer.</div>
+                    </div>
+                </th:block>
+                <th:block th:case="'CANCELLED'">
+                    <i class="bi bi-x-circle-fill text-secondary me-2 mt-1"></i>
+                    <div>
+                        <div class="fw-semibold">Cancelled</div>
+                        <div class="small text-muted">This transaction was cancelled.</div>
+                    </div>
+                </th:block>
+                <th:block th:case="*">
+                    <i class="bi me-2 mt-1"
+                       th:classappend="${tx.completedAt != null ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                    <div>
+                        <div class="fw-semibold">Completed</div>
+                        <div class="small text-muted"
+                             th:text="${tx.completedAt != null ? #temporals.format(tx.completedAt, 'd MMM yyyy, HH:mm') : 'Pending'}">—</div>
+                    </div>
+                </th:block>
             </li>
         </ul>
     </div>
