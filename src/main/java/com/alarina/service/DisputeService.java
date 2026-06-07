@@ -229,6 +229,19 @@ public class DisputeService {
         Transaction tx = d.getTransaction();
         Instant now = Instant.now();
 
+        // Releasing escrow to the seller only makes sense once they've actually
+        // shipped (DISPATCHED, or DELIVERED). For an unshipped item the right
+        // tools are Cancel & refund or Resume — guard so an admin can't pay a
+        // seller who never sent anything. (For PICKUP, "marked ready" is the
+        // DISPATCHED state, so this covers it too.)
+        if (outcome == DisputeOutcome.FAVOUR_SELLER
+                && tx.getStatus() != TransactionStatus.DISPATCHED
+                && tx.getStatus() != TransactionStatus.DELIVERED) {
+            throw new InvalidStateException(
+                    "Releasing funds to the seller is only allowed once the item has been "
+                            + "dispatched. For an unshipped item, use Cancel & refund or Resume.");
+        }
+
         // Tracks the computed refund amount (only set for FAVOUR_BUYER).
         // Used to enrich resolution notes and notifications.
         BigDecimal computedRefundAmount = null;
@@ -298,6 +311,32 @@ public class DisputeService {
                 transactionRepository.save(tx);
                 log.info("Dispute outcome PARTIAL_REFUND — amount {} recorded for txId={}",
                         partialRefundAmount, tx.getId());
+            }
+            case CANCEL_REFUND -> {
+                // A granted cancellation: the deal is called off and the buyer
+                // gets the full held amount back. No fault apportionment — a
+                // clean, no-fault cancellation. The transaction is marked
+                // CANCELLED (not COMPLETED), so it reads as called-off on both
+                // sides. (Buyer-fee refund mechanics settle in Phase 7, like
+                // every other refund.)
+                EscrowRecord escrow = escrowRecordRepository
+                        .findByTransactionId(tx.getId())
+                        .orElseThrow(() -> new IllegalStateException(
+                                "No escrow record for transaction " + tx.getId()));
+                escrow.setStatus(EscrowStatus.REFUNDED);
+                escrow.setRefundedAt(now);
+                escrowRecordRepository.save(escrow);
+                tx.setStatus(TransactionStatus.CANCELLED);
+                transactionRepository.save(tx);
+                log.info("Dispute outcome CANCEL_REFUND — cancellation granted, escrow "
+                        + "REFUNDED, transaction CANCELLED, txId={}", tx.getId());
+            }
+            case RESUME -> {
+                // A denied cancellation: the deal stands. No money moves and the
+                // transaction stays PAID, so the seller can proceed to dispatch
+                // once the dispute is closed. Escrow remains HELD.
+                log.info("Dispute outcome RESUME — cancellation denied, transaction "
+                        + "continues at PAID, txId={}", tx.getId());
             }
             default -> throw new EntityValidationException("Invalid outcome: " + outcome);
         }
