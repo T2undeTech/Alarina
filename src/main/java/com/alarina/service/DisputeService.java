@@ -169,6 +169,55 @@ public class DisputeService {
         return saved;
     }
 
+    // ── Counterparty response ───────────────────────────────────────────
+
+    /**
+     * The party who did NOT raise the dispute adds their side, so the admin can
+     * judge on both accounts rather than one. Allowed only while the dispute is
+     * active (OPEN/UNDER_REVIEW) and ONLY for the counterparty — the raiser's
+     * account is already the reason. Deliberately NOT gated by the disputable
+     * window: a seller who can't yet raise a dispute (deadline not passed) must
+     * still be able to answer a buyer's dispute. May be updated while active.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute respondToDispute(Long txId, User responder, String responseText) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        Dispute d = disputeRepository
+                .findFirstByTransactionAndStatusInOrderByCreatedAtDesc(
+                        tx, Set.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW))
+                .orElseThrow(() -> new InvalidStateException(
+                        "There is no active dispute on this transaction to respond to."));
+
+        boolean isParty = tx.getBuyer().getId().equals(responder.getId())
+                || tx.getSeller().getId().equals(responder.getId());
+        if (!isParty) {
+            throw new AccessDeniedException("Only the buyer or seller can respond to a dispute");
+        }
+        if (d.getRaisedBy().getId().equals(responder.getId())) {
+            throw new InvalidStateException(
+                    "You raised this dispute, so your account is already on record. "
+                            + "Only the other party can respond.");
+        }
+
+        d.setResponse(responseText.trim());
+        d.setRespondedAt(Instant.now());
+        Dispute saved = disputeRepository.save(d);
+
+        log.info("Dispute response recorded: disputeId={}, txId={}, responderId={}",
+                saved.getId(), tx.getId(), responder.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                d.getRaisedBy(),
+                "Dispute Response Added",
+                "The other party has responded to your dispute on \"" + tx.getItemTitle()
+                        + "\" (#" + tx.getId() + "). An admin will review both sides.");
+
+        return saved;
+    }
+
     // ── Admin: start review ─────────────────────────────────────────────
 
     @Transactional(rollbackFor = Exception.class)
