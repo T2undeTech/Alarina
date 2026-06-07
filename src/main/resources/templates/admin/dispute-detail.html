@@ -138,11 +138,19 @@
             </div>
 
             <div class="mb-3">
-                <label class="form-label fw-semibold" for="notes">Resolution notes
-                    <span class="text-muted fw-normal">— optional</span>
+                <label class="form-label fw-semibold" for="buyerNote">Note to the buyer
+                    <span class="text-muted fw-normal">— optional, seen only by the buyer</span>
                 </label>
-                <textarea class="form-control" id="notes" name="notes" rows="3"
-                          placeholder="Explain the decision for the record…"></textarea>
+                <textarea class="form-control" id="buyerNote" name="buyerNote" rows="2"
+                          maxlength="2000" placeholder="A message the buyer will see…"></textarea>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-semibold" for="sellerNote">Note to the seller
+                    <span class="text-muted fw-normal">— optional, seen only by the seller</span>
+                </label>
+                <textarea class="form-control" id="sellerNote" name="sellerNote" rows="2"
+                          maxlength="2000" placeholder="A message the seller will see…"></textarea>
             </div>
 
             <button type="submit" class="btn btn-alarina-primary"
