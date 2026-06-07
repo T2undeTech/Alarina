@@ -106,15 +106,22 @@
                 <label class="form-label fw-semibold" for="outcome">Outcome</label>
                 <select class="form-select" id="outcome" name="outcome" required>
                     <option value="" selected disabled>Select an outcome…</option>
-                    <option value="FAVOUR_BUYER">Favour buyer — refund the buyer</option>
-                    <option value="FAVOUR_SELLER">Favour seller — release funds to the seller</option>
+                    <option value="CANCEL_REFUND">Cancel &amp; refund the buyer — call off the deal, full refund</option>
+                    <option value="RESUME">Resume the transaction — deny the cancellation, the deal continues</option>
+                    <option value="FAVOUR_BUYER">Refund the buyer — item dispute (not as described / not delivered)</option>
+                    <option th:if="${dispute.transaction.status.name() == 'DISPATCHED' or dispute.transaction.status.name() == 'DELIVERED'}"
+                            value="FAVOUR_SELLER">Release to the seller — buyer wrongly withholding after delivery</option>
                     <option value="PARTIAL_REFUND">Partial refund</option>
                 </select>
+                <div class="form-text">
+                    Cancel &amp; refund marks the transaction cancelled; Resume leaves it active so the
+                    seller can ship. “Release to the seller” appears only once the item is dispatched.
+                </div>
             </div>
 
-            <div class="mb-3">
+            <div class="mb-3" id="faultTypeBlock">
                 <label class="form-label fw-semibold" for="faultType">Fault type
-                    <span class="text-muted fw-normal">— for "Favour buyer" outcomes</span>
+                    <span class="text-muted fw-normal">— who absorbs the platform fee</span>
                 </label>
                 <select class="form-select" id="faultType" name="faultType">
                     <option value="">— none (full refund) —</option>
@@ -124,10 +131,8 @@
                 </select>
             </div>
 
-            <div class="mb-3">
-                <label class="form-label fw-semibold" for="partialRefundAmount">Partial refund amount (NGN)
-                    <span class="text-muted fw-normal">— required for "Partial refund"</span>
-                </label>
+            <div class="mb-3" id="partialAmountBlock">
+                <label class="form-label fw-semibold" for="partialRefundAmount">Partial refund amount (NGN)</label>
                 <input type="number" class="form-control" id="partialRefundAmount"
                        name="partialRefundAmount" step="0.01" min="0" placeholder="e.g. 15000.00">
             </div>
@@ -141,13 +146,29 @@
             </div>
 
             <button type="submit" class="btn btn-alarina-primary"
-                    data-confirm="This will resolve the dispute and apply the financial outcome to the escrow. This can't be undone."
+                    data-confirm="This will resolve the dispute and apply the chosen outcome. This can't be undone."
                     data-confirm-title="Resolve dispute?"
                     data-confirm-label="Resolve"
                     data-confirm-variant="primary">
                 <i class="bi bi-check2-circle me-1"></i>Resolve dispute
             </button>
         </form>
+
+        <script>
+            (function () {
+                var outcome = document.getElementById('outcome');
+                if (!outcome) return;
+                var faultBlock = document.getElementById('faultTypeBlock');
+                var partialBlock = document.getElementById('partialAmountBlock');
+                function sync() {
+                    var v = outcome.value;
+                    faultBlock.style.display = (v === 'FAVOUR_BUYER' || v === 'PARTIAL_REFUND') ? '' : 'none';
+                    partialBlock.style.display = (v === 'PARTIAL_REFUND') ? '' : 'none';
+                }
+                outcome.addEventListener('change', sync);
+                sync();
+            })();
+        </script>
     </div>
 
     <!-- RESOLVED → close -->
