@@ -382,6 +382,33 @@ public class SellerController {
         return "redirect:/seller/transactions/" + id;
     }
 
+    /**
+     * Seller responds to a dispute the buyer raised, giving their side so the
+     * admin hears both. Only the non-raising party, only while the dispute is
+     * active; deliberately NOT gated by the delivery deadline, so a seller who
+     * can't yet raise a dispute can still answer one. The service enforces it.
+     */
+    @PostMapping("/transactions/{id}/dispute-respond")
+    public String respondToDispute(@AuthenticationPrincipal UserPrincipal principal,
+                                   @PathVariable Long id,
+                                   @RequestParam("response") String response,
+                                   RedirectAttributes flash) {
+        User seller = principal.getUser();
+        if (response == null || response.isBlank()) {
+            flash.addFlashAttribute("errorMessage", "Please write your response before submitting.");
+            return "redirect:/seller/transactions/" + id;
+        }
+        try {
+            disputeService.respondToDispute(id, seller, response);
+            flash.addFlashAttribute("successMessage",
+                    "Your response has been added to the dispute for transaction #" + id
+                            + ". An admin will review both sides.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
     private static boolean isActive(TransactionStatus s) {
         return s != TransactionStatus.COMPLETED
                 && s != TransactionStatus.CANCELLED
