@@ -12,5 +12,7 @@ public enum DisputeOutcome {
     PENDING,
     FAVOUR_BUYER,
     FAVOUR_SELLER,
-    PARTIAL_REFUND
+    PARTIAL_REFUND,
+    CANCEL_REFUND,
+    RESUME
 }
