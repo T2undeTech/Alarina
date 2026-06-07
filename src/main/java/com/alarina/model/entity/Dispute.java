@@ -53,9 +53,18 @@ public class Dispute {
     @Column(nullable = false, length = 2000)
     private String reason;
 
-    /** The admin's written resolution notes. Null until resolved. */
+    /** The admin's written resolution notes — the internal record; carries the
+     *  computed refund/partial amount. Null until resolved. */
     @Column(length = 2000)
     private String resolutionNotes;
+
+    /** Optional resolution note shown only to the buyer. Null if left blank. */
+    @Column(length = 2000)
+    private String buyerNote;
+
+    /** Optional resolution note shown only to the seller. Null if left blank. */
+    @Column(length = 2000)
+    private String sellerNote;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -110,6 +119,12 @@ public class Dispute {
 
     public String getResolutionNotes() { return resolutionNotes; }
     public void setResolutionNotes(String resolutionNotes) { this.resolutionNotes = resolutionNotes; }
+
+    public String getBuyerNote() { return buyerNote; }
+    public void setBuyerNote(String buyerNote) { this.buyerNote = buyerNote; }
+
+    public String getSellerNote() { return sellerNote; }
+    public void setSellerNote(String sellerNote) { this.sellerNote = sellerNote; }
 
     public DisputeStatus getStatus() { return status; }
     public void setStatus(DisputeStatus status) { this.status = status; }
