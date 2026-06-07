@@ -290,7 +290,7 @@
          Allowed only while funds are still in escrow (PAID/DISPATCHED/
          DELIVERED): once COMPLETED the escrow is released and once REFUNDED
          it is returned, so a dispute then has nothing to act on. -->
-    <div th:if="${dispute == null and tx.buyer.id == user.id and !cancelRequestPending
+    <div th:if="${!disputeActive and tx.buyer.id == user.id and !cancelRequestPending
                  and (tx.status.name() == 'PAID' or tx.status.name() == 'DISPATCHED'
                       or tx.status.name() == 'DELIVERED')}"
          class="alarina-card p-4 mb-4">
