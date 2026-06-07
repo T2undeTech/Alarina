@@ -366,9 +366,9 @@ public class SellerController {
         }
         if (!sellerMayRaiseDispute(tx)) {
             flash.addFlashAttribute("errorMessage",
-                    "You can raise a dispute before the item ships or once it's delivered. "
-                            + "While it's in transit, you can only dispute after the delivery "
-                            + "deadline has passed.");
+                    "You can raise a dispute before the item ships, or once it has been "
+                            + "dispatched and the delivery deadline has passed without the buyer "
+                            + "confirming receipt.");
             return "redirect:/seller/transactions/" + id;
         }
         try {
@@ -390,16 +390,18 @@ public class SellerController {
     }
 
     /**
-     * Disputable window (the same for both parties): PAID is always disputable
-     * (e.g. after a rejected cancellation, before the item ships); DELIVERED is
-     * always disputable (the buyer has the item and full information); DISPATCHED
-     * is disputable only once the delivery deadline has passed, because while the
-     * item is in transit the courier still has the agreed window and a premature
-     * "non-delivery" dispute would be unfair.
+     * When the seller may raise a dispute. The seller's only legitimate grounds
+     * are: PAID — before the item ships (e.g. after a rejected cancellation
+     * request); or DISPATCHED once the delivery deadline has passed — the buyer
+     * is sitting on a shipped item without confirming receipt. The seller gets
+     * NO dispute path once the buyer has the item: there is nothing for the
+     * seller to dispute, and if the buyer goes quiet the auto-release pays the
+     * seller anyway. (Confirming receipt moves the transaction to COMPLETED,
+     * which nobody can dispute.)
      */
     private static boolean sellerMayRaiseDispute(Transaction tx) {
         TransactionStatus s = tx.getStatus();
-        if (s == TransactionStatus.PAID || s == TransactionStatus.DELIVERED) {
+        if (s == TransactionStatus.PAID) {
             return true;
         }
         if (s == TransactionStatus.DISPATCHED) {
