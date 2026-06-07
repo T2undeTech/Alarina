@@ -366,8 +366,9 @@ public class SellerController {
         }
         if (!sellerMayRaiseDispute(tx)) {
             flash.addFlashAttribute("errorMessage",
-                    "You can raise a dispute only after the item has been dispatched and the "
-                            + "delivery deadline has passed.");
+                    "You can raise a dispute before the item ships or once it's delivered. "
+                            + "While it's in transit, you can only dispute after the delivery "
+                            + "deadline has passed.");
             return "redirect:/seller/transactions/" + id;
         }
         try {
@@ -389,16 +390,22 @@ public class SellerController {
     }
 
     /**
-     * A seller may raise a dispute only once the item has been dispatched
-     * AND the delivery deadline has passed. Before shipping there is nothing
-     * to dispute; before the deadline the buyer still has time to confirm
-     * receipt, so a seller dispute then would unfairly freeze them.
+     * Disputable window (the same for both parties): PAID is always disputable
+     * (e.g. after a rejected cancellation, before the item ships); DELIVERED is
+     * always disputable (the buyer has the item and full information); DISPATCHED
+     * is disputable only once the delivery deadline has passed, because while the
+     * item is in transit the courier still has the agreed window and a premature
+     * "non-delivery" dispute would be unfair.
      */
     private static boolean sellerMayRaiseDispute(Transaction tx) {
-        boolean shipped = tx.getStatus() == TransactionStatus.DISPATCHED
-                || tx.getStatus() == TransactionStatus.DELIVERED;
-        boolean deadlinePassed = tx.getDeliveryDeadline() != null
-                && tx.getDeliveryDeadline().isBefore(LocalDate.now(WAT));
-        return shipped && deadlinePassed;
+        TransactionStatus s = tx.getStatus();
+        if (s == TransactionStatus.PAID || s == TransactionStatus.DELIVERED) {
+            return true;
+        }
+        if (s == TransactionStatus.DISPATCHED) {
+            return tx.getDeliveryDeadline() != null
+                    && tx.getDeliveryDeadline().isBefore(LocalDate.now(WAT));
+        }
+        return false;
     }
 }
