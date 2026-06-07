@@ -436,6 +436,8 @@
             <div class="mb-3">
                 <div class="text-muted small text-uppercase fw-semibold">Outcome</div>
                 <div th:switch="${dispute.outcome.name()}">
+                    <span th:case="'CANCEL_REFUND'"><i class="bi bi-x-circle-fill text-secondary me-1"></i>Cancellation granted — the buyer was refunded in full</span>
+                    <span th:case="'RESUME'"><i class="bi bi-arrow-repeat text-secondary me-1"></i>Cancellation denied — the transaction continues</span>
                     <span th:case="'FAVOUR_BUYER'"><i class="bi bi-info-circle text-secondary me-1"></i>Resolved in the buyer's favour</span>
                     <span th:case="'FAVOUR_SELLER'"><i class="bi bi-check-circle-fill text-success me-1"></i>Resolved in your favour</span>
                     <span th:case="'PARTIAL_REFUND'"><i class="bi bi-pie-chart text-info me-1"></i>Partial refund</span>
