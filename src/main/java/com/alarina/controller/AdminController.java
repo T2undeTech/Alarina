@@ -179,10 +179,11 @@ public class AdminController {
                                  @RequestParam DisputeOutcome outcome,
                                  @RequestParam(required = false) FaultType faultType,
                                  @RequestParam(required = false) BigDecimal partialRefundAmount,
-                                 @RequestParam(required = false) String notes,
+                                 @RequestParam(required = false) String buyerNote,
+                                 @RequestParam(required = false) String sellerNote,
                                  RedirectAttributes redirectAttributes) {
         try {
-            disputeService.resolve(id, principal.getUser(), outcome, notes,
+            disputeService.resolve(id, principal.getUser(), outcome, buyerNote, sellerNote,
                     partialRefundAmount, faultType);
             redirectAttributes.addFlashAttribute("successMessage",
                     "Dispute #" + id + " resolved (" + outcome.name() + ").");
