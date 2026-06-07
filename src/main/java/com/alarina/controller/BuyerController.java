@@ -389,6 +389,32 @@ public class BuyerController {
         return "redirect:/buyer/transactions/" + id;
     }
 
+    /**
+     * Buyer responds to a dispute the seller raised, giving their side so the
+     * admin hears both. Only the non-raising party, only while the dispute is
+     * active; not gated by delivery timing. The service enforces the rules.
+     */
+    @PostMapping("/transactions/{id}/dispute-respond")
+    public String respondToDispute(@AuthenticationPrincipal UserPrincipal principal,
+                                   @PathVariable Long id,
+                                   @RequestParam("response") String response,
+                                   RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        if (response == null || response.isBlank()) {
+            flash.addFlashAttribute("errorMessage", "Please write your response before submitting.");
+            return "redirect:/buyer/transactions/" + id;
+        }
+        try {
+            disputeService.respondToDispute(id, buyer, response);
+            flash.addFlashAttribute("successMessage",
+                    "Your response has been added to the dispute for transaction #" + id
+                            + ". An admin will review both sides.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────
 
     private List<User> verifiedSellers() {
