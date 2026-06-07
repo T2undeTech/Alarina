@@ -59,7 +59,7 @@ public class DisputeController {
             @PathVariable Long id,
             @Valid @RequestBody DisputeResolveRequest request) {
         Dispute d = disputeService.resolve(id, principal.getUser(),
-                request.outcome(), request.notes(),
+                request.outcome(), request.notes(), request.notes(),
                 request.partialRefundAmount(),
                 request.faultType());
         return ResponseEntity.ok(toView(d));
