@@ -205,8 +205,8 @@ public class DisputeService {
 
     @Transactional(rollbackFor = Exception.class)
     public Dispute resolve(Long disputeId, User admin, DisputeOutcome outcome,
-                           String notes, BigDecimal partialRefundAmount,
-                           FaultType faultType) {
+                           String buyerNote, String sellerNote,
+                           BigDecimal partialRefundAmount, FaultType faultType) {
         requireAdmin(admin, "resolve a dispute");
 
         if (outcome == null || outcome == DisputeOutcome.PENDING) {
@@ -341,20 +341,17 @@ public class DisputeService {
             default -> throw new EntityValidationException("Invalid outcome: " + outcome);
         }
 
-        // Build the resolution notes, embedding computed amounts where present
-        StringBuilder noteText = new StringBuilder();
-        if (notes != null && !notes.isBlank()) {
-            noteText.append(notes);
-        }
+        // resolutionNotes is the internal record — the computed financial
+        // summary. The admin's free-text now lives in the per-party notes below.
+        StringBuilder record = new StringBuilder();
         if (outcome == DisputeOutcome.PARTIAL_REFUND) {
-            if (noteText.length() > 0) noteText.append(" | ");
-            noteText.append("Partial refund amount: NGN ").append(partialRefundAmount);
+            record.append("Partial refund amount: NGN ").append(partialRefundAmount);
         }
         if (outcome == DisputeOutcome.FAVOUR_BUYER && computedRefundAmount != null) {
-            if (noteText.length() > 0) noteText.append(" | ");
-            noteText.append("Refund amount: NGN ").append(computedRefundAmount);
+            if (record.length() > 0) record.append(" | ");
+            record.append("Refund amount: NGN ").append(computedRefundAmount);
             if (faultType != null) {
-                noteText.append(" (fault: ").append(faultType.name()).append(")");
+                record.append(" (fault: ").append(faultType.name()).append(")");
             }
         }
 
@@ -362,24 +359,31 @@ public class DisputeService {
         d.setOutcome(outcome);
         d.setResolvedBy(admin);
         d.setResolvedAt(now);
-        d.setResolutionNotes(noteText.length() > 0 ? noteText.toString() : null);
+        d.setResolutionNotes(record.length() > 0 ? record.toString() : null);
+        d.setBuyerNote(buyerNote != null && !buyerNote.isBlank() ? buyerNote.trim() : null);
+        d.setSellerNote(sellerNote != null && !sellerNote.isBlank() ? sellerNote.trim() : null);
         Dispute saved = disputeRepository.save(d);
 
-        // Notify both parties — include refund amount when applicable
-        StringBuilder bodyBuilder = new StringBuilder();
-        bodyBuilder.append("The dispute on \"").append(tx.getItemTitle())
-                .append("\" has been resolved: ").append(outcome.name()).append(".");
+        // Notify both parties. A shared base line carries the outcome (and the
+        // refund amount, for the buyer); each party then receives only their own
+        // note, if the admin left one.
+        String base = "The dispute on \"" + tx.getItemTitle()
+                + "\" has been resolved: " + outcomeLabel(outcome) + ".";
+        String buyerBody = base;
         if (computedRefundAmount != null && outcome == DisputeOutcome.FAVOUR_BUYER) {
-            bodyBuilder.append(" Refund amount: NGN ").append(computedRefundAmount).append(".");
+            buyerBody += " Refund amount: NGN " + computedRefundAmount + ".";
         }
-        if (notes != null && !notes.isBlank()) {
-            bodyBuilder.append(" Admin notes: ").append(notes);
+        if (d.getBuyerNote() != null) {
+            buyerBody += " Note from the admin: " + d.getBuyerNote();
         }
-        String body = bodyBuilder.toString();
+        String sellerBody = base;
+        if (d.getSellerNote() != null) {
+            sellerBody += " Note from the admin: " + d.getSellerNote();
+        }
         notificationService.createInAppAndEmailNotification(tx.getBuyer(),
-                "Dispute Resolved", body);
+                "Dispute Resolved", buyerBody);
         notificationService.createInAppAndEmailNotification(tx.getSeller(),
-                "Dispute Resolved", body);
+                "Dispute Resolved", sellerBody);
 
         return saved;
     }
@@ -487,6 +491,18 @@ public class DisputeService {
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────
+
+    /** A reader-friendly phrase for the outcome, used in resolution notices. */
+    private static String outcomeLabel(DisputeOutcome outcome) {
+        return switch (outcome) {
+            case FAVOUR_BUYER -> "in the buyer's favour";
+            case FAVOUR_SELLER -> "in the seller's favour";
+            case PARTIAL_REFUND -> "a partial refund";
+            case CANCEL_REFUND -> "cancelled, with a full refund to the buyer";
+            case RESUME -> "the transaction will continue";
+            case PENDING -> "pending";
+        };
+    }
 
     private Dispute loadDispute(Long disputeId) {
         return disputeRepository.findById(disputeId)
