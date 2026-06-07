@@ -66,6 +66,15 @@ public class Dispute {
     @Column(length = 2000)
     private String sellerNote;
 
+    /** The counterparty's response — the side of the party who did NOT raise
+     *  the dispute, so the admin hears both before deciding. Null until they
+     *  respond. */
+    @Column(length = 2000)
+    private String response;
+
+    /** When the counterparty responded. Null until they respond. */
+    private Instant respondedAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private DisputeStatus status;
@@ -134,6 +143,12 @@ public class Dispute {
 
     public Instant getResolvedAt() { return resolvedAt; }
     public void setResolvedAt(Instant resolvedAt) { this.resolvedAt = resolvedAt; }
+
+    public String getResponse() { return response; }
+    public void setResponse(String response) { this.response = response; }
+
+    public Instant getRespondedAt() { return respondedAt; }
+    public void setRespondedAt(Instant respondedAt) { this.respondedAt = respondedAt; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
