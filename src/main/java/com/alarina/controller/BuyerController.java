@@ -426,7 +426,7 @@ public class BuyerController {
     }
 
     private static CreateTransactionRequest emptyRequest() {
-        return new CreateTransactionRequest(null, "", "", null, null, null);
+        return new CreateTransactionRequest(null, "", "", null, null, null, "");
     }
 
     private static boolean isActive(TransactionStatus s) {
