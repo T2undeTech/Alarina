@@ -70,9 +70,19 @@ public class CancellationRequest {
     private Instant decidedAt;
 
     /**
-     * Optional free-text note supplied by the counterparty when declining
-     * (e.g. "already shipped — tracking AB123"). Surfaced to the requester,
-     * and to the admin reviewer if the requester then raises a dispute.
+     * Why the requester wants to cancel — required at request time (obs 10),
+     * shown to the counterparty when they accept/decline and afterward, and to
+     * an admin if the matter later escalates to a dispute. Nullable in the
+     * column for any pre-obs-10 rows; new requests always carry one.
+     */
+    @Column(length = 1000)
+    private String requestReason;
+
+    /**
+     * Free-text note supplied by the counterparty when declining (e.g.
+     * "already shipped — tracking AB123"). Required at decline time (obs 10),
+     * surfaced to the requester and to an admin reviewer if the requester then
+     * raises a dispute.
      */
     @Column(length = 1000)
     private String decisionReason;
@@ -108,6 +118,9 @@ public class CancellationRequest {
 
     public Instant getDecidedAt() { return decidedAt; }
     public void setDecidedAt(Instant decidedAt) { this.decidedAt = decidedAt; }
+
+    public String getRequestReason() { return requestReason; }
+    public void setRequestReason(String requestReason) { this.requestReason = requestReason; }
 
     public String getDecisionReason() { return decisionReason; }
     public void setDecisionReason(String decisionReason) { this.decisionReason = decisionReason; }
