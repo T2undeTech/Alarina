@@ -539,6 +539,11 @@
             </div>
         </div>
 
+        <div class="mb-3" th:if="${tx.deliveryAddress != null}">
+            <div class="text-muted small text-uppercase fw-semibold">Delivery address</div>
+            <div th:text="${tx.deliveryAddress}">Address</div>
+        </div>
+
         <!-- STANDARD_COURIER tracking — shown once the item is dispatched -->
         <div th:if="${tx.deliveryMode.name() == 'STANDARD_COURIER' and tx.trackingNumber != null}"
              class="border rounded p-3 bg-light mb-3">
