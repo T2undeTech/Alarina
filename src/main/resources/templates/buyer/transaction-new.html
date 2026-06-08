@@ -186,6 +186,25 @@
                 </div>
             </div>
 
+            <!-- ── Delivery address (shipped modes only) ────────────── -->
+            <div class="mb-4" id="deliveryAddressBlock">
+                <label for="deliveryAddress" class="form-label fw-bold">Delivery Address</label>
+                <textarea id="deliveryAddress"
+                          th:field="*{deliveryAddress}"
+                          class="form-control"
+                          th:classappend="${#fields.hasErrors('deliveryAddress')} ? 'is-invalid' : ''"
+                          rows="3"
+                          maxlength="500"
+                          placeholder="Where should the seller send the item? Include landmark and a phone number."
+                          required></textarea>
+                <div class="invalid-feedback"
+                     th:if="${#fields.hasErrors('deliveryAddress')}"
+                     th:errors="*{deliveryAddress}">Address error</div>
+                <div class="form-text text-muted">
+                    Shared with the seller so they can ship to you. Not needed for Buyer Pickup.
+                </div>
+            </div>
+
             <!-- ── Delivery deadline ────────────────────────────────── -->
             <div class="mb-4">
                 <label for="deliveryDeadline" class="form-label fw-bold">Delivery Deadline</label>
@@ -256,14 +275,20 @@
         const dd   = String(today.getDate()).padStart(2, '0');
         deadlineInput.min = yyyy + '-' + mm + '-' + dd;
 
-        // Show the Mutual Consent note only when LOCAL_DISPATCH is selected.
-        function updateConsentNote() {
+        // Toggle the Mutual Consent note (LOCAL_DISPATCH) and the delivery
+        // address block (hidden for Buyer Pickup — collected in person).
+        const addressBlock = document.getElementById('deliveryAddressBlock');
+        const addressInput = document.getElementById('deliveryAddress');
+        function updateDeliveryUi() {
             const selected = document.querySelector('input[name="deliveryMode"]:checked');
-            localNote.style.display = (selected && selected.value === 'LOCAL_DISPATCH')
-                ? 'block' : 'none';
+            const isLocal  = selected && selected.value === 'LOCAL_DISPATCH';
+            const isPickup = selected && selected.value === 'PICKUP';
+            localNote.style.display = isLocal ? 'block' : 'none';
+            addressBlock.style.display = isPickup ? 'none' : 'block';
+            if (isPickup) { addressInput.value = ''; }
         }
-        modeRadios.forEach(r => r.addEventListener('change', updateConsentNote));
-        updateConsentNote();
+        modeRadios.forEach(r => r.addEventListener('change', updateDeliveryUi));
+        updateDeliveryUi();
     })();
 </script>
 
