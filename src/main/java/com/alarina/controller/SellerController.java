@@ -139,6 +139,8 @@ public class SellerController {
             model.addAttribute("cancelRequestByMe", cancelRequestByMe);
             model.addAttribute("canRequestCancel",
                     cancellationService.canRequestCancellation(tx, seller));
+            model.addAttribute("declinedCancelRequest",
+                    cancellationService.latestDeclinedRequestByRequester(tx, seller).orElse(null));
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
