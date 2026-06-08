@@ -175,6 +175,13 @@
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-box-arrow-up me-2"></i>Dispatch</h5>
 
+        <div class="alert alert-light border small"
+             th:if="${tx.deliveryMode.name() != 'PICKUP' and tx.deliveryAddress != null}">
+            <i class="bi bi-geo-alt me-1"></i>Shipping to:
+            <span class="fw-semibold" th:text="${tx.deliveryAddress}">address</span>.
+            Double-check this is correct before you dispatch.
+        </div>
+
         <!-- LOCAL_DISPATCH: carrier form, gated on mutual consent -->
         <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}"
              th:with="consentComplete=${tx.buyerDispatchConsented and tx.sellerDispatchConsented}">
@@ -192,7 +199,7 @@
                     only — it is not part of the escrow.)
                 </p>
                 <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
-                      data-confirm="Mark this item as dispatched?"
+                      data-confirm="Confirm the buyer's delivery address shown above is correct, then mark this item as dispatched."
                       data-confirm-title="Dispatch" data-confirm-label="Mark as dispatched">
                     <div class="row g-3">
                         <div class="col-sm-6">
@@ -227,7 +234,7 @@
                 give you. The buyer confirms receipt to release the escrow.
             </p>
             <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
-                  data-confirm="Mark this item as dispatched?"
+                  data-confirm="Confirm the buyer's delivery address shown above is correct, then mark this item as dispatched."
                   data-confirm-title="Dispatch" data-confirm-label="Mark as dispatched">
                 <div class="row g-3">
                     <div class="col-sm-6">
