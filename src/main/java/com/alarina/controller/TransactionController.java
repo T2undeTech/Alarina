@@ -75,7 +75,7 @@ public class TransactionController {
     public ResponseEntity<TransactionView> cancel(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id) {
-        Transaction tx = transactionService.cancelTransaction(id, principal.getUser());
+        Transaction tx = transactionService.cancelTransaction(id, principal.getUser(), null);
         return ResponseEntity.ok(toView(tx));
     }
 
