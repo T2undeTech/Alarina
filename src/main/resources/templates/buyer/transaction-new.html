@@ -236,6 +236,40 @@
         </form>
     </div>
 
+    <!-- Review-before-send confirmation modal (populated by the page script) -->
+    <div class="modal fade" id="reviewModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-clipboard-check me-2"></i>Confirm transaction details</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small">
+                        Please check everything is correct — especially the delivery address —
+                        before sending this to the seller.
+                    </p>
+                    <dl class="row mb-0 small">
+                        <dt class="col-4 text-muted">Seller</dt><dd class="col-8" id="rvSeller">—</dd>
+                        <dt class="col-4 text-muted">Item</dt><dd class="col-8" id="rvItem">—</dd>
+                        <dt class="col-4 text-muted">Amount</dt><dd class="col-8" id="rvAmount">—</dd>
+                        <dt class="col-4 text-muted">Delivery</dt><dd class="col-8" id="rvMode">—</dd>
+                        <dt class="col-4 text-muted">Address</dt><dd class="col-8" id="rvAddress">—</dd>
+                        <dt class="col-4 text-muted">Deadline</dt><dd class="col-8" id="rvDeadline">—</dd>
+                    </dl>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+                        <i class="bi bi-pencil me-1"></i>Go back &amp; edit
+                    </button>
+                    <button type="button" class="btn btn-alarina-primary" id="reviewConfirmBtn">
+                        <i class="bi bi-send me-1"></i>Confirm &amp; send
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
 </main>
 
 <div th:replace="~{common/layout :: footer}"></div>
@@ -285,10 +319,46 @@
             const isPickup = selected && selected.value === 'PICKUP';
             localNote.style.display = isLocal ? 'block' : 'none';
             addressBlock.style.display = isPickup ? 'none' : 'block';
+            addressInput.required = !isPickup;
             if (isPickup) { addressInput.value = ''; }
         }
         modeRadios.forEach(r => r.addEventListener('change', updateDeliveryUi));
         updateDeliveryUi();
+
+        // ── Review-before-send modal ──────────────────────────────────
+        // The submit button stays a real submit (works without JS). With JS,
+        // intercept the first submit to show a read-back of the entered values
+        // (especially the address); only submit for real on confirm.
+        const createForm = document.querySelector('main form');
+        const reviewEl   = document.getElementById('reviewModal');
+        const confirmBtn = document.getElementById('reviewConfirmBtn');
+        const sellerSel  = document.getElementById('sellerId');
+        const titleInput = document.getElementById('itemTitle');
+        if (createForm && reviewEl && confirmBtn && window.bootstrap) {
+            const reviewModal = new bootstrap.Modal(reviewEl);
+            const setText = (id, val) => { document.getElementById(id).textContent = val; };
+            const modeLabel = v => v === 'STANDARD_COURIER' ? 'Standard Courier'
+                : v === 'LOCAL_DISPATCH'   ? 'Local Dispatch'
+                    : v === 'PICKUP'           ? 'Buyer Pickup' : '—';
+            createForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                if (!createForm.checkValidity()) { createForm.reportValidity(); return; }
+                const mode = (document.querySelector('input[name="deliveryMode"]:checked') || {}).value;
+                setText('rvSeller', sellerSel.selectedIndex >= 0 ? sellerSel.options[sellerSel.selectedIndex].text : '—');
+                setText('rvItem', titleInput.value || '—');
+                const amt = parseFloat(amountInput.value);
+                setText('rvAmount', isNaN(amt) ? '—'
+                    : 'NGN ' + amt.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+                setText('rvMode', modeLabel(mode));
+                setText('rvAddress', mode === 'PICKUP' ? 'Buyer pickup — no delivery address' : (addressInput.value || '—'));
+                setText('rvDeadline', deadlineInput.value || '—');
+                reviewModal.show();
+            });
+            confirmBtn.addEventListener('click', function() {
+                reviewModal.hide();
+                createForm.submit();   // the method form of submit() skips this listener
+            });
+        }
     })();
 </script>
 
