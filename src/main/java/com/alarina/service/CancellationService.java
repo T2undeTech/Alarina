@@ -89,7 +89,7 @@ public class CancellationService {
     // ── Raise a request: PAID only ──────────────────────────────────────
 
     @Transactional(rollbackFor = Exception.class)
-    public CancellationRequest requestCancellation(Long txId, User requester) {
+    public CancellationRequest requestCancellation(Long txId, User requester, String reason) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
@@ -121,9 +121,15 @@ public class CancellationService {
                             + "If you still want out, you can raise a dispute.");
         }
 
+        if (reason == null || reason.isBlank()) {
+            throw new EntityValidationException(
+                    "Please give a reason for the cancellation request.");
+        }
+
         CancellationRequest request = new CancellationRequest();
         request.setTransaction(tx);
         request.setRequester(requester);
+        request.setRequestReason(reason.trim());
         CancellationRequest saved = cancellationRequestRepository.save(request);
 
         log.info("Cancellation requested: requestId={}, txId={}, requesterId={}",
@@ -133,9 +139,9 @@ public class CancellationService {
                 counterparty,
                 "Cancellation Requested",
                 requester.getFullName() + " has requested to cancel \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + "). Accept to cancel the transaction and "
-                        + "refund the buyer in full, or decline — if you decline, the other "
-                        + "party can raise a dispute for admin review.");
+                        + "\" (#" + tx.getId() + ") — \"" + reason.trim() + "\". Accept to cancel "
+                        + "the transaction and refund the buyer in full, or decline; if you "
+                        + "decline, the other party can raise a dispute for admin review.");
 
         return saved;
     }
@@ -213,8 +219,13 @@ public class CancellationService {
         requireCounterparty(tx, request, decider,
                 "Only the other party can decline a cancellation request.");
 
+        if (reason == null || reason.isBlank()) {
+            throw new EntityValidationException(
+                    "Please give a reason for declining the cancellation request.");
+        }
+
         Instant now = Instant.now();
-        String trimmedReason = (reason != null && !reason.isBlank()) ? reason.trim() : null;
+        String trimmedReason = reason.trim();
 
         request.setDecision(CancellationDecision.DECLINED);
         request.setDecidedAt(now);
