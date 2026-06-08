@@ -83,6 +83,15 @@ public class TransactionService {
 
         validationService.validateAll(managedBuyer, seller, request.agreedAmount());
 
+        // A delivery address is required for shipped modes (the seller needs
+        // somewhere to send the item); PICKUP is collected in person.
+        String deliveryAddress = (request.deliveryAddress() != null && !request.deliveryAddress().isBlank())
+                ? request.deliveryAddress().trim() : null;
+        if (request.deliveryMode() != DeliveryMode.PICKUP && deliveryAddress == null) {
+            throw new EntityValidationException(
+                    "A delivery address is required for courier and local-dispatch deliveries.");
+        }
+
         BigDecimal escrowFee = request.agreedAmount()
                 .multiply(ESCROW_FEE_RATE)
                 .setScale(2, RoundingMode.HALF_UP);
@@ -96,6 +105,7 @@ public class TransactionService {
         tx.setEscrowFee(escrowFee);
         tx.setDeliveryMode(request.deliveryMode());
         tx.setDeliveryDeadline(request.deliveryDeadline());
+        tx.setDeliveryAddress(deliveryAddress);
         tx.setStatus(TransactionStatus.INITIATED);
 
         Transaction saved = transactionRepository.save(tx);
