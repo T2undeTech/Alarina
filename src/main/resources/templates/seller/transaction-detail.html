@@ -380,6 +380,21 @@
         </form>
     </div>
 
+    <!-- Your request was declined — shown after a decline, when nothing is pending -->
+    <div th:if="${declinedCancelRequest != null and !cancelRequestPending}" class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-x-circle me-2 text-secondary"></i>Your cancellation request was declined</h5>
+        <p class="text-muted small mb-2">
+            The other party declined your request to cancel this transaction<span class="text-muted"
+                                                                                  th:if="${declinedCancelRequest.decidedAt != null}"
+                                                                                  th:text="' · ' + ${#temporals.format(declinedCancelRequest.decidedAt, 'd MMM yyyy, HH:mm')}"> · date</span>.
+            If you still want to call off the deal, you can raise a dispute for admin review.
+        </p>
+        <div class="border rounded p-3 bg-light mb-0" th:if="${declinedCancelRequest.decisionReason != null}">
+            <div class="text-muted small text-uppercase fw-semibold">Reason given</div>
+            <div th:text="${declinedCancelRequest.decisionReason}">Reason</div>
+        </div>
+    </div>
+
     <!-- ================================================================ -->
     <!-- DISPUTE — raise one while the transaction is disputable, or view   -->
     <!-- an existing dispute's status and resolution. Mirrors the buyer      -->
