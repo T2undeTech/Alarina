@@ -104,6 +104,13 @@
               data-confirm="Cancel this transaction? This cannot be undone."
               data-confirm-title="Cancel transaction" data-confirm-label="Cancel transaction"
               data-confirm-variant="danger">
+            <div class="mb-3">
+                <label for="acceptedCancelReason"
+                       class="form-label small text-uppercase fw-semibold text-muted">Reason for cancelling</label>
+                <textarea id="acceptedCancelReason" name="reason" class="form-control" rows="2"
+                          maxlength="1000" required
+                          placeholder="Let the buyer know why you're cancelling."></textarea>
+            </div>
             <button type="submit" class="btn btn-outline-danger">
                 <i class="bi bi-x-circle me-1"></i>Cancel transaction
             </button>
@@ -679,6 +686,9 @@
                     <div>
                         <div class="fw-semibold">Cancelled</div>
                         <div class="small text-muted">This transaction was cancelled.</div>
+                        <div class="small text-muted mt-1" th:if="${tx.cancellationReason != null}">
+                            Reason: <span th:text="${tx.cancellationReason}">reason</span>
+                        </div>
                     </div>
                 </th:block>
                 <th:block th:case="*">
