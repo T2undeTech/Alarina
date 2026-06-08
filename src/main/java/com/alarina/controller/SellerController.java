@@ -185,10 +185,11 @@ public class SellerController {
     @PostMapping("/transactions/{id}/cancel")
     public String cancelTransaction(@AuthenticationPrincipal UserPrincipal principal,
                                     @PathVariable Long id,
+                                    @RequestParam(value = "reason", required = false) String reason,
                                     RedirectAttributes flash) {
         User seller = principal.getUser();
         try {
-            transactionService.cancelTransaction(id, seller);
+            transactionService.cancelTransaction(id, seller, reason);
             flash.addFlashAttribute("successMessage", "Transaction #" + id + " has been cancelled.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
