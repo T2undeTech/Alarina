@@ -327,6 +327,19 @@ public class CancellationService {
                 tx.getId(), user.getId());
     }
 
+    /**
+     * The requester's most recent request on a transaction, but only if it was
+     * DECLINED — used to show "your request was declined — reason" on their
+     * detail page after it's no longer pending (obs 10). With the one-request-
+     * per-requester rule, this is simply their single request.
+     */
+    @Transactional(readOnly = true)
+    public Optional<CancellationRequest> latestDeclinedRequestByRequester(Transaction tx, User requester) {
+        return cancellationRequestRepository
+                .findFirstByTransactionAndRequesterOrderByRequestedAtDesc(tx, requester)
+                .filter(r -> r.getDecision() == CancellationDecision.DECLINED);
+    }
+
     // ── Internal guards ─────────────────────────────────────────────────
 
     private CancellationRequest requirePendingRequest(Transaction tx) {
