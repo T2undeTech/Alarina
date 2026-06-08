@@ -116,6 +116,15 @@ public class Transaction {
     private LocalDate deliveryDeadline;
 
     /**
+     * The buyer's delivery address, captured at creation and shown to the
+     * seller. Required for shipped modes (STANDARD_COURIER, LOCAL_DISPATCH);
+     * null for PICKUP (collected in person) and for rows created before this
+     * field existed.
+     */
+    @Column(length = 500)
+    private String deliveryAddress;
+
+    /**
      * STANDARD_COURIER only: the courier service and its tracking number,
      * captured at dispatch (the create form promises a tracking number).
      * Deliberately inline rather than a parallel table: unlike LOCAL_DISPATCH
@@ -244,6 +253,9 @@ public class Transaction {
 
     public LocalDate getDeliveryDeadline() { return deliveryDeadline; }
     public void setDeliveryDeadline(LocalDate deliveryDeadline) { this.deliveryDeadline = deliveryDeadline; }
+
+    public String getDeliveryAddress() { return deliveryAddress; }
+    public void setDeliveryAddress(String deliveryAddress) { this.deliveryAddress = deliveryAddress; }
 
     public String getCourierName() { return courierName; }
     public void setCourierName(String courierName) { this.courierName = courierName; }
