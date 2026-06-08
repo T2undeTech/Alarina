@@ -317,6 +317,34 @@
         </form>
     </div>
 
+    <!-- (a2) Respond to a dispute the other party raised — counterparty only,
+         while the dispute is active. NOT gated by the delivery window. -->
+    <div th:if="${disputeActive and dispute.raisedBy.id != user.id}"
+         class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-chat-left-text me-2"></i>Respond to this dispute</h5>
+        <p class="text-muted small mb-3">
+            The other party raised this dispute. Add your side so the admin can weigh both
+            accounts before deciding — you can do this regardless of any delivery deadline.
+            <span th:if="${dispute.response != null}" class="text-success">You've already
+                responded; submitting again replaces your response.</span>
+        </p>
+        <form th:action="@{/buyer/transactions/{id}/dispute-respond(id=${tx.id})}" method="post" class="mb-0"
+              data-confirm="Submit your response to the admin?"
+              data-confirm-title="Submit response" data-confirm-label="Submit response">
+            <div class="mb-3">
+                <label for="disputeResponse"
+                       class="form-label small text-uppercase fw-semibold text-muted">Your response</label>
+                <textarea id="disputeResponse" name="response" class="form-control" rows="3"
+                          maxlength="2000" required th:text="${dispute.response}"
+                          placeholder="Explain your side clearly — what happened, and why."></textarea>
+            </div>
+            <button type="submit" class="btn btn-alarina-primary">
+                <i class="bi bi-send me-1"></i>
+                <span th:text="${dispute.response != null ? 'Update response' : 'Submit response'}">Submit response</span>
+            </button>
+        </form>
+    </div>
+
     <!-- (b) A dispute exists → show its status, reason, and resolution -->
     <div th:if="${dispute != null}" class="alarina-card p-4 mb-4">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
@@ -349,6 +377,13 @@
         <div class="mb-0">
             <div class="text-muted small text-uppercase fw-semibold">Reason</div>
             <div th:text="${dispute.reason}">Reason text</div>
+        </div>
+
+        <!-- The other party's response, if they've added one -->
+        <div class="mt-3 mb-0" th:if="${dispute.response != null}">
+            <div class="text-muted small text-uppercase fw-semibold"
+                 th:text="${dispute.raisedBy.id == user.id ? 'The other party''s response' : 'Your response'}">Response</div>
+            <div th:text="${dispute.response}">Response text</div>
         </div>
 
         <!-- Resolution — shown once an admin has decided -->
