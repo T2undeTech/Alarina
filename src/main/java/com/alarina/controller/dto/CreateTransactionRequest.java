@@ -38,5 +38,8 @@ public record CreateTransactionRequest(
 
         @NotNull
         @FutureOrPresent(message = "Delivery deadline cannot be in the past")
-        LocalDate deliveryDeadline
+        LocalDate deliveryDeadline,
+
+        @Size(max = 500, message = "Delivery address must be at most 500 characters")
+        String deliveryAddress
 ) {}
