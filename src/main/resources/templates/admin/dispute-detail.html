@@ -57,6 +57,19 @@
                 <div class="text-muted small text-uppercase fw-semibold">Reason</div>
                 <div class="border rounded p-3 bg-light" th:text="${dispute.reason}">Reason text</div>
             </div>
+            <div class="col-12" th:if="${dispute.response != null}">
+                <div class="text-muted small text-uppercase fw-semibold">
+                    Response from the other party<span class="fw-normal text-muted"
+                                                       th:if="${dispute.respondedAt != null}"
+                                                       th:text="' · ' + ${fmt.format(dispute.respondedAt)}"> · date</span>
+                </div>
+                <div class="border rounded p-3 bg-light" th:text="${dispute.response}">Response text</div>
+            </div>
+            <div class="col-12"
+                 th:if="${dispute.response == null and (dispute.status.name() == 'OPEN' or dispute.status.name() == 'UNDER_REVIEW')}">
+                <div class="text-muted small text-uppercase fw-semibold">Response from the other party</div>
+                <div class="text-muted small fst-italic">No response yet.</div>
+            </div>
         </div>
     </div>
 
