@@ -149,7 +149,7 @@ public class TransactionService {
      * cancellation-request flow (CancellationService) or a dispute.
      */
     @Transactional(rollbackFor = Exception.class)
-    public Transaction cancelTransaction(Long txId, User canceller) {
+    public Transaction cancelTransaction(Long txId, User canceller, String reason) {
         Transaction tx = findById(txId, canceller);
 
         boolean isBuyer = tx.getBuyer().getId().equals(canceller.getId());
@@ -172,16 +172,27 @@ public class TransactionService {
                             + "INITIATED or ACCEPTED). Current: " + status);
         }
 
+        // obs 10: an ACCEPTED cancel (either party) must carry a reason; a
+        // buyer's pre-acceptance (INITIATED) cancel needs none.
+        String trimmedReason = (reason != null && !reason.isBlank()) ? reason.trim() : null;
+        if (status == TransactionStatus.ACCEPTED && trimmedReason == null) {
+            throw new EntityValidationException(
+                    "Please give a reason for cancelling this transaction.");
+        }
+
         tx.setStatus(TransactionStatus.CANCELLED);
+        if (trimmedReason != null) {
+            tx.setCancellationReason(trimmedReason);
+        }
         Transaction saved = transactionRepository.save(tx);
 
         User counterparty = isBuyer ? tx.getSeller() : tx.getBuyer();
         String actor = isBuyer ? "buyer" : "seller";
+        String body = "The " + actor + " cancelled transaction \"" + tx.getItemTitle()
+                + "\" (#" + tx.getId() + ")"
+                + (trimmedReason != null ? " — \"" + trimmedReason + "\"" : "") + ".";
         notificationService.createInAppAndEmailNotification(
-                counterparty,
-                "Transaction Cancelled",
-                "The " + actor + " cancelled transaction \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + ").");
+                counterparty, "Transaction Cancelled", body);
         return saved;
     }
 
