@@ -25,6 +25,15 @@ public interface CancellationRequestRepository
     Optional<CancellationRequest> findFirstByTransactionAndDecisionOrderByRequestedAtDesc(
             Transaction transaction, CancellationDecision decision);
 
+    /**
+     * The requester's most recent request on a transaction (any decision), used
+     * to surface a declined outcome on their detail page after it's no longer
+     * pending.
+     */
+    @EntityGraph(attributePaths = "requester")
+    Optional<CancellationRequest> findFirstByTransactionAndRequesterOrderByRequestedAtDesc(
+            Transaction transaction, com.alarina.model.entity.User requester);
+
     /** Whether a request in the given decision state exists for the transaction. */
     boolean existsByTransactionAndDecision(Transaction transaction, CancellationDecision decision);
 
