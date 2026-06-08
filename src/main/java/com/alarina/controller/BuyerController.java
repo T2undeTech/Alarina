@@ -231,10 +231,11 @@ public class BuyerController {
     @PostMapping("/transactions/{id}/cancel-request")
     public String requestCancellation(@AuthenticationPrincipal UserPrincipal principal,
                                       @PathVariable Long id,
+                                      @RequestParam(value = "reason", required = false) String reason,
                                       RedirectAttributes flash) {
         User buyer = principal.getUser();
         try {
-            cancellationService.requestCancellation(id, buyer);
+            cancellationService.requestCancellation(id, buyer, reason);
             flash.addFlashAttribute("successMessage",
                     "Cancellation requested for transaction #" + id
                             + ". The seller has been notified to accept or decline.");
