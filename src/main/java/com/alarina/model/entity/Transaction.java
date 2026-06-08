@@ -137,6 +137,16 @@ public class Transaction {
     @Column(nullable = false, length = 20)
     private TransactionStatus status;
 
+    /**
+     * Why the transaction was unilaterally cancelled before funding (obs 10).
+     * Required when either party cancels an ACCEPTED transaction; null for a
+     * buyer's pre-acceptance (INITIATED) cancel, which needs no reason, and for
+     * transactions that never took this path. Mutual (PAID) cancellations carry
+     * their reason on the CancellationRequest instead.
+     */
+    @Column(length = 1000)
+    private String cancellationReason;
+
     // ── LIFECYCLE TIMESTAMPS ─────────────────────────────────────────────
 
     private Instant acceptedAt;
@@ -243,6 +253,9 @@ public class Transaction {
 
     public TransactionStatus getStatus() { return status; }
     public void setStatus(TransactionStatus status) { this.status = status; }
+
+    public String getCancellationReason() { return cancellationReason; }
+    public void setCancellationReason(String cancellationReason) { this.cancellationReason = cancellationReason; }
 
     public Instant getAcceptedAt() { return acceptedAt; }
     public void setAcceptedAt(Instant acceptedAt) { this.acceptedAt = acceptedAt; }
