@@ -24,9 +24,10 @@
         <span class="badge fs-6"
               th:classappend="${dispute.status.name() == 'OPEN' ? 'bg-warning text-dark'
                             : (dispute.status.name() == 'UNDER_REVIEW' ? 'bg-info text-dark'
+                            : (dispute.status.name() == 'DEFERRED' ? 'bg-dark'
                             : (dispute.status.name() == 'RESOLVED' ? 'bg-success'
-                            : 'bg-secondary'))}"
-              th:text="${dispute.status}">STATUS</span>
+                            : 'bg-secondary')))}"
+              th:text="${dispute.status.name() == 'DEFERRED' ? 'ON HOLD' : dispute.status}">STATUS</span>
     </div>
 
     <!-- Dispute details -->
@@ -95,6 +96,54 @@
                 <div class="border rounded p-3 bg-light" th:text="${dispute.resolutionNotes}">Notes</div>
             </div>
         </div>
+    </div>
+
+    <!-- DEFERRED → on hold, with countdown + resume -->
+    <div class="alarina-card p-4 mb-4" th:if="${dispute.status.name() == 'DEFERRED'}">
+        <h5 class="mb-3"><i class="bi bi-pause-circle me-2 text-dark"></i>On hold</h5>
+        <p class="mb-2">
+            This dispute is paused until
+            <strong th:text="${dispute.deferredUntil != null ? fmt.format(dispute.deferredUntil) : '—'}">date</strong> (WAT).
+        </p>
+        <div th:if="${dispute.deferredUntil != null}"
+             class="alert alert-light border d-flex align-items-center gap-2 mb-3">
+            <i class="bi bi-hourglass-split"></i>
+            <span id="deferralCountdown" th:attr="data-until=${dispute.deferredUntil.toEpochMilli()}">…</span>
+        </div>
+        <p class="text-muted small mb-3">
+            If the buyer confirms receipt before you resume, the dispute closes automatically in the
+            seller's favour. Resume to bring it back under review and judge it.
+        </p>
+        <form th:action="@{/admin/disputes/{id}/resume(id=${dispute.id})}" method="post"
+              data-confirm="Lift the hold and bring this dispute back under review?"
+              data-confirm-title="Resume review?"
+              data-confirm-label="Resume"
+              data-confirm-variant="primary">
+            <button type="submit" class="btn btn-alarina-primary">
+                <i class="bi bi-play-circle me-1"></i>Resume review
+            </button>
+        </form>
+        <script>
+            (function () {
+                var el = document.getElementById('deferralCountdown');
+                if (!el) return;
+                var until = parseInt(el.getAttribute('data-until'), 10);
+                function tick() {
+                    var diff = until - Date.now();
+                    if (diff <= 0) {
+                        el.textContent = 'Hold period has elapsed — ready to resume.';
+                        el.classList.add('fw-semibold');
+                        return;
+                    }
+                    var h = Math.floor(diff / 3600000);
+                    var m = Math.floor((diff % 3600000) / 60000);
+                    var s = Math.floor((diff % 60000) / 1000);
+                    el.textContent = 'Time remaining: ' + h + 'h ' + m + 'm ' + s + 's';
+                    setTimeout(tick, 1000);
+                }
+                tick();
+            })();
+        </script>
     </div>
 
     <!-- OPEN → start review -->
@@ -190,6 +239,35 @@
                 sync();
             })();
         </script>
+    </div>
+
+    <!-- OPEN or UNDER_REVIEW → put on hold -->
+    <div class="alarina-card p-4 mt-4"
+         th:if="${dispute.status.name() == 'OPEN' or dispute.status.name() == 'UNDER_REVIEW'}">
+        <h5 class="mb-3"><i class="bi bi-pause-circle me-2"></i>Put on hold</h5>
+        <p class="text-muted small mb-3">
+            Pause this case to let an in-transit item arrive before judging. Escrow stays held, and
+            if the buyer confirms receipt during the hold the dispute auto-closes in the seller's
+            favour. Only an admin can lift the hold.
+        </p>
+        <form th:action="@{/admin/disputes/{id}/defer(id=${dispute.id})}" method="post"
+              class="row g-2 align-items-end"
+              data-confirm="Place this dispute on hold until the date shown?"
+              data-confirm-title="Put on hold?"
+              data-confirm-label="Put on hold"
+              data-confirm-variant="primary">
+            <div class="col-sm-7">
+                <label class="form-label small fw-semibold" for="deferredUntil">Hold until (WAT)</label>
+                <input type="datetime-local" class="form-control" id="deferredUntil"
+                       name="deferredUntil" th:value="${defaultDeferralLocal}">
+                <div class="form-text">Defaults to 48h after the delivery deadline — adjust if needed.</div>
+            </div>
+            <div class="col-sm-5">
+                <button type="submit" class="btn btn-outline-dark w-100">
+                    <i class="bi bi-pause-circle me-1"></i>Put on hold
+                </button>
+            </div>
+        </form>
     </div>
 
     <!-- RESOLVED → close -->
