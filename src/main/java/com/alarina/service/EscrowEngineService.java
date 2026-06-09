@@ -8,6 +8,7 @@ import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Payment;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.EscrowStatus;
 import com.alarina.model.enums.FeePayer;
 import com.alarina.model.enums.PaymentStatus;
@@ -350,21 +351,26 @@ public class EscrowEngineService {
                             + "there is no buyer confirm-receipt step.");
         }
 
-        // A dispute pauses the buyer's confirmation only if the BUYER raised it.
-        // A SELLER-raised dispute is the seller complaining the buyer won't
-        // confirm — so confirming here is exactly the resolution (in the
-        // seller's favour); we close it once the transaction completes.
-        Dispute sellerDisputeToClose = null;
+        // A dispute pauses the buyer's confirmation only if the BUYER raised it
+        // AND it is not on hold. A SELLER-raised dispute is the seller
+        // complaining the buyer won't confirm, so confirming here is exactly the
+        // resolution (seller's favour). A DEFERRED (on-hold) dispute exists
+        // precisely to let an in-transit item arrive — so if it now has, the
+        // buyer confirming closes it in the seller's favour too, even one the
+        // buyer raised. Either way we close it once the transaction completes.
+        Dispute disputeToClose = null;
         java.util.Optional<Dispute> activeDispute =
                 disputeService.activeDisputeForTransaction(tx);
         if (activeDispute.isPresent()) {
             Dispute d = activeDispute.get();
-            if (d.getRaisedBy().getId().equals(buyer.getId())) {
+            boolean buyerRaised = d.getRaisedBy().getId().equals(buyer.getId());
+            boolean onHold = d.getStatus() == DisputeStatus.DEFERRED;
+            if (buyerRaised && !onHold) {
                 throw new InvalidStateException(
                         "You raised a dispute on this transaction; an admin will resolve it. "
                                 + "You can't confirm receipt while your own dispute is open.");
             }
-            sellerDisputeToClose = d;
+            disputeToClose = d;
         }
 
         // For LOCAL_DISPATCH, the code is required and must match
@@ -386,9 +392,9 @@ public class EscrowEngineService {
         // Buyer explicitly confirmed — skip the inspection window
         Transaction completed = completeInternal(tx);
 
-        // A seller-raised dispute is resolved by the confirmation itself.
-        if (sellerDisputeToClose != null) {
-            disputeService.resolveOnBuyerConfirmation(sellerDisputeToClose);
+        // A seller-raised or on-hold dispute is resolved by the confirmation itself.
+        if (disputeToClose != null) {
+            disputeService.resolveOnBuyerConfirmation(disputeToClose);
         }
         return completed;
     }
