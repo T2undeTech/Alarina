@@ -122,7 +122,8 @@ public class SellerController {
             Optional<Dispute> latestDispute = disputeService.latestDisputeForTransaction(tx);
             boolean disputeActive = latestDispute
                     .map(d -> d.getStatus() == DisputeStatus.OPEN
-                            || d.getStatus() == DisputeStatus.UNDER_REVIEW)
+                            || d.getStatus() == DisputeStatus.UNDER_REVIEW
+                            || d.getStatus() == DisputeStatus.DEFERRED)
                     .orElse(false);
             model.addAttribute("dispute", latestDispute.orElse(null));
             model.addAttribute("disputeActive", disputeActive);
