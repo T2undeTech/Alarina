@@ -564,8 +564,13 @@ public class DisputeService {
      * date, and to pre-fill the admin's date picker in stage 2.
      */
     public Instant defaultDeferralUntil(Transaction tx) {
-        return tx.getDeliveryDeadline().atStartOfDay(WAT)
+        // The delivery deadline plus the buffer, but never sooner than the
+        // buffer from now — so an already-passed deadline still yields a sane
+        // future default the admin can accept as-is.
+        Instant deadlineBased = tx.getDeliveryDeadline().atStartOfDay(WAT)
                 .plusHours(deferralBufferHours).toInstant();
+        Instant nowBased = Instant.now().plusSeconds(deferralBufferHours * 3600);
+        return deadlineBased.isAfter(nowBased) ? deadlineBased : nowBased;
     }
 
     // ── Auto-resolution on buyer confirmation ───────────────────────────
