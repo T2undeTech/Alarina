@@ -85,6 +85,10 @@ public class Dispute {
 
     private Instant resolvedAt;
 
+    /** When an admin-placed hold is scheduled to lapse, after which the admin
+     *  resumes the case to judge it. Non-null only while status is DEFERRED. */
+    private Instant deferredUntil;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -143,6 +147,9 @@ public class Dispute {
 
     public Instant getResolvedAt() { return resolvedAt; }
     public void setResolvedAt(Instant resolvedAt) { this.resolvedAt = resolvedAt; }
+
+    public Instant getDeferredUntil() { return deferredUntil; }
+    public void setDeferredUntil(Instant deferredUntil) { this.deferredUntil = deferredUntil; }
 
     public String getResponse() { return response; }
     public void setResponse(String response) { this.response = response; }
