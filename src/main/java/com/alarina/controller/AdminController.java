@@ -12,6 +12,11 @@ import com.alarina.security.UserPrincipal;
 import com.alarina.service.DisputeService;
 import com.alarina.service.KycService;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -48,6 +53,10 @@ public class AdminController {
 
     private final KycService kycService;
     private final DisputeService disputeService;
+
+    private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
+    private static final DateTimeFormatter LOCAL_DT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
 
     public AdminController(KycService kycService, DisputeService disputeService) {
         this.kycService = kycService;
@@ -130,7 +139,8 @@ public class AdminController {
         List<Dispute> all = disputeService.listAllForAdmin();
         List<Dispute> active = all.stream()
                 .filter(d -> d.getStatus() == DisputeStatus.OPEN
-                        || d.getStatus() == DisputeStatus.UNDER_REVIEW)
+                        || d.getStatus() == DisputeStatus.UNDER_REVIEW
+                        || d.getStatus() == DisputeStatus.DEFERRED)
                 .toList();
         List<Dispute> settled = all.stream()
                 .filter(d -> d.getStatus() == DisputeStatus.RESOLVED
@@ -148,9 +158,13 @@ public class AdminController {
                                 Model model,
                                 RedirectAttributes redirectAttributes) {
         try {
+            Dispute dispute = disputeService.fetchForViewer(id, principal.getUser());
             model.addAttribute("user", principal.getUser());
-            model.addAttribute("dispute",
-                    disputeService.fetchForViewer(id, principal.getUser()));
+            model.addAttribute("dispute", dispute);
+            model.addAttribute("defaultDeferralLocal",
+                    LocalDateTime.ofInstant(
+                                    disputeService.defaultDeferralUntil(dispute.getTransaction()), WAT)
+                            .format(LOCAL_DT));
             return "admin/dispute-detail";
         } catch (EntityValidationException ex) {
             redirectAttributes.addFlashAttribute("errorMessage",
@@ -201,6 +215,42 @@ public class AdminController {
             disputeService.close(id, principal.getUser());
             redirectAttributes.addFlashAttribute("successMessage",
                     "Dispute #" + id + " has been closed.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    @PostMapping("/disputes/{id}/defer")
+    public String deferDispute(@PathVariable Long id,
+                               @AuthenticationPrincipal UserPrincipal principal,
+                               @RequestParam(required = false) String deferredUntil,
+                               RedirectAttributes redirectAttributes) {
+        try {
+            Instant until = null;
+            if (deferredUntil != null && !deferredUntil.isBlank()) {
+                until = LocalDateTime.parse(deferredUntil.trim()).atZone(WAT).toInstant();
+            }
+            disputeService.deferDispute(id, principal.getUser(), until);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Dispute #" + id + " has been placed on hold.");
+        } catch (DateTimeParseException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "That hold-until date/time could not be read.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    @PostMapping("/disputes/{id}/resume")
+    public String resumeDispute(@PathVariable Long id,
+                                @AuthenticationPrincipal UserPrincipal principal,
+                                RedirectAttributes redirectAttributes) {
+        try {
+            disputeService.resumeDispute(id, principal.getUser());
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "The hold on dispute #" + id + " has been lifted; it's back under review.");
         } catch (EntityValidationException | InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
