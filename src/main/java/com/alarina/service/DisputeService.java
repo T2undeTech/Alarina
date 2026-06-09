@@ -20,11 +20,13 @@ import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,12 +66,33 @@ public class DisputeService {
             TransactionStatus.DELIVERED
     );
 
+    /**
+     * The statuses where a dispute is still "live" — not yet resolved or closed.
+     * DEFERRED (on hold) counts as live: no second dispute can be raised, the
+     * counterparty can still respond, and a buyer confirming receipt still
+     * closes it. Resolution itself stays gated on UNDER_REVIEW (see resolve),
+     * so an admin must resume a held case before deciding it.
+     */
+    private static final Set<DisputeStatus> ACTIVE_DISPUTE_STATUSES = Set.of(
+            DisputeStatus.OPEN,
+            DisputeStatus.UNDER_REVIEW,
+            DisputeStatus.DEFERRED);
+
+    /** Timezone for interpreting the LocalDate delivery deadline when computing
+     *  a default hold-until (instants are stored in UTC, displayed in WAT). */
+    private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
+
     private final DisputeRepository disputeRepository;
     private final TransactionRepository transactionRepository;
     private final EscrowRecordRepository escrowRecordRepository;
     private final NotificationService notificationService;
     private final FeeAgreementRepository feeAgreementRepository;
     private final CancellationRequestRepository cancellationRequestRepository;
+
+    /** Hours after the delivery deadline that a held dispute defaults to, when
+     *  an admin defers without choosing a date. Overridable via configuration. */
+    @Value("${alarina.dispute.deferral-buffer-hours:48}")
+    private long deferralBufferHours;
 
     public DisputeService(DisputeRepository disputeRepository,
                           TransactionRepository transactionRepository,
@@ -105,8 +128,7 @@ public class DisputeService {
         }
         // Block if there's already an open or under-review dispute on this tx
         boolean hasActive = disputeRepository.findByTransaction(tx).stream()
-                .anyMatch(d -> d.getStatus() == DisputeStatus.OPEN
-                        || d.getStatus() == DisputeStatus.UNDER_REVIEW);
+                .anyMatch(d -> ACTIVE_DISPUTE_STATUSES.contains(d.getStatus()));
         if (hasActive) {
             throw new InvalidStateException(
                     "Transaction already has an active dispute");
@@ -187,7 +209,7 @@ public class DisputeService {
 
         Dispute d = disputeRepository
                 .findFirstByTransactionAndStatusInOrderByCreatedAtDesc(
-                        tx, Set.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW))
+                        tx, ACTIVE_DISPUTE_STATUSES)
                 .orElseThrow(() -> new InvalidStateException(
                         "There is no active dispute on this transaction to respond to."));
 
@@ -457,6 +479,95 @@ public class DisputeService {
         return saved;
     }
 
+    // ── Admin: defer (put on hold) and resume ───────────────────────────
+
+    /**
+     * Puts an active dispute on hold — used when an item is in transit and
+     * should be allowed to arrive before the admin judges. Escrow stays HELD,
+     * and the buyer can still confirm receipt during the hold (which closes the
+     * case in the seller's favour). Admin-only; the seller cannot lift a hold.
+     * If deferredUntil is null it defaults to the delivery deadline plus a
+     * configurable buffer (default 48h).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute deferDispute(Long disputeId, User admin, Instant deferredUntil) {
+        requireAdmin(admin, "defer a dispute");
+
+        Dispute d = loadDispute(disputeId);
+        if (d.getStatus() != DisputeStatus.OPEN
+                && d.getStatus() != DisputeStatus.UNDER_REVIEW) {
+            throw new InvalidStateException(
+                    "Only an open or under-review dispute can be put on hold. Current: "
+                            + d.getStatus());
+        }
+
+        Transaction tx = d.getTransaction();
+        Instant until = (deferredUntil != null) ? deferredUntil : defaultDeferralUntil(tx);
+        if (until.isBefore(Instant.now())) {
+            throw new EntityValidationException("The hold-until time must be in the future.");
+        }
+
+        d.setStatus(DisputeStatus.DEFERRED);
+        d.setDeferredUntil(until);
+        Dispute saved = disputeRepository.save(d);
+
+        log.info("Dispute deferred: disputeId={}, adminId={}, until={}",
+                disputeId, admin.getId(), until);
+
+        String body = "The dispute on \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                + ") has been placed on hold by an admin to give the item time to arrive. "
+                + "If the buyer confirms receipt in the meantime, the dispute closes in "
+                + "the seller's favour.";
+        notificationService.createInAppAndEmailNotification(tx.getBuyer(),
+                "Dispute On Hold", body);
+        notificationService.createInAppAndEmailNotification(tx.getSeller(),
+                "Dispute On Hold", body);
+
+        return saved;
+    }
+
+    /**
+     * Lifts a hold, returning the dispute to UNDER_REVIEW so the admin can judge
+     * it. Admin-only — the seller cannot resume. Clears deferredUntil so it is
+     * set only while a hold is in force.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute resumeDispute(Long disputeId, User admin) {
+        requireAdmin(admin, "resume a dispute");
+
+        Dispute d = loadDispute(disputeId);
+        if (d.getStatus() != DisputeStatus.DEFERRED) {
+            throw new InvalidStateException(
+                    "Only a deferred dispute can be resumed. Current: " + d.getStatus());
+        }
+
+        d.setStatus(DisputeStatus.UNDER_REVIEW);
+        d.setDeferredUntil(null);
+        Dispute saved = disputeRepository.save(d);
+
+        log.info("Dispute resumed: disputeId={}, adminId={}", disputeId, admin.getId());
+
+        Transaction tx = d.getTransaction();
+        String body = "The hold on the dispute for \"" + tx.getItemTitle() + "\" (#"
+                + tx.getId() + ") has been lifted; an admin is reviewing it again.";
+        notificationService.createInAppNotification(tx.getBuyer(),
+                "Dispute Review Resumed", body);
+        notificationService.createInAppNotification(tx.getSeller(),
+                "Dispute Review Resumed", body);
+
+        return saved;
+    }
+
+    /**
+     * The default hold-until for a transaction: the delivery deadline (WAT start
+     * of day) plus the configured buffer. Used when an admin defers without a
+     * date, and to pre-fill the admin's date picker in stage 2.
+     */
+    public Instant defaultDeferralUntil(Transaction tx) {
+        return tx.getDeliveryDeadline().atStartOfDay(WAT)
+                .plusHours(deferralBufferHours).toInstant();
+    }
+
     // ── Auto-resolution on buyer confirmation ───────────────────────────
 
     /**
@@ -468,13 +579,13 @@ public class DisputeService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void resolveOnBuyerConfirmation(Dispute dispute) {
-        if (dispute.getStatus() != DisputeStatus.OPEN
-                && dispute.getStatus() != DisputeStatus.UNDER_REVIEW) {
+        if (!ACTIVE_DISPUTE_STATUSES.contains(dispute.getStatus())) {
             return; // not active — nothing to close
         }
         dispute.setStatus(DisputeStatus.RESOLVED);
         dispute.setOutcome(DisputeOutcome.FAVOUR_SELLER);
         dispute.setResolvedAt(Instant.now());
+        dispute.setDeferredUntil(null);
         dispute.setResolutionNotes(
                 "Buyer confirmed receipt — dispute closed in the seller's favour.");
         disputeRepository.save(dispute);
@@ -525,7 +636,7 @@ public class DisputeService {
     @Transactional(readOnly = true)
     public Optional<Dispute> activeDisputeForTransaction(Transaction tx) {
         return disputeRepository.findFirstByTransactionAndStatusInOrderByCreatedAtDesc(
-                tx, Set.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW));
+                tx, ACTIVE_DISPUTE_STATUSES);
     }
 
     /**
