@@ -52,8 +52,16 @@
                     <td th:text="${d.raisedBy.fullName}">Name</td>
                     <td>
                             <span class="badge"
-                                  th:classappend="${d.status.name() == 'OPEN' ? 'bg-warning text-dark' : 'bg-info text-dark'}"
-                                  th:text="${d.status}">OPEN</span>
+                                  th:classappend="${d.status.name() == 'OPEN' ? 'bg-warning text-dark'
+                                                : (d.status.name() == 'DEFERRED' ? 'bg-dark' : 'bg-info text-dark')}"
+                                  th:text="${d.status.name() == 'DEFERRED' ? 'ON HOLD' : d.status}">OPEN</span>
+                        <div th:if="${d.status.name() == 'DEFERRED' and d.deferredUntil != null}"
+                             class="small mt-1">
+                            <span class="text-muted">until </span>
+                            <span th:text="${fmt.format(d.deferredUntil)}">date</span>
+                            <span class="deferral-flag badge bg-success ms-1" style="display:none"
+                                  th:attr="data-until=${d.deferredUntil.toEpochMilli()}">ready</span>
+                        </div>
                     </td>
                     <td class="small text-muted" th:text="${fmt.format(d.createdAt)}">date</td>
                     <td class="text-end">
@@ -122,6 +130,18 @@
             </table>
         </div>
     </div>
+
+    <script>
+        (function () {
+            document.querySelectorAll('.deferral-flag').forEach(function (el) {
+                var until = parseInt(el.getAttribute('data-until'), 10);
+                if (Date.now() >= until) {
+                    el.textContent = 'ready to resume';
+                    el.style.display = 'inline-block';
+                }
+            });
+        })();
+    </script>
 
 </main>
 
