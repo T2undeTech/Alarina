@@ -82,6 +82,10 @@ public class DisputeService {
      *  a default hold-until (instants are stored in UTC, displayed in WAT). */
     private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
 
+    /** Formats a hold-until instant for WAT display in the on-hold notifications. */
+    private static final java.time.format.DateTimeFormatter HOLD_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm").withZone(WAT);
+
     private final DisputeRepository disputeRepository;
     private final TransactionRepository transactionRepository;
     private final EscrowRecordRepository escrowRecordRepository;
@@ -515,9 +519,9 @@ public class DisputeService {
                 disputeId, admin.getId(), until);
 
         String body = "The dispute on \"" + tx.getItemTitle() + "\" (#" + tx.getId()
-                + ") has been placed on hold by an admin to give the item time to arrive. "
-                + "If the buyer confirms receipt in the meantime, the dispute closes in "
-                + "the seller's favour.";
+                + ") has been placed on hold by an admin until " + HOLD_FMT.format(until)
+                + " (WAT) to give the item time to arrive. If the buyer confirms receipt in "
+                + "the meantime, the dispute closes in the seller's favour.";
         notificationService.createInAppAndEmailNotification(tx.getBuyer(),
                 "Dispute On Hold", body);
         notificationService.createInAppAndEmailNotification(tx.getSeller(),
