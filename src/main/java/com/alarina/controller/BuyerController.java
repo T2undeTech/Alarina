@@ -175,18 +175,24 @@ public class BuyerController {
             Optional<Dispute> latestDispute = disputeService.latestDisputeForTransaction(tx);
             boolean disputeActive = latestDispute
                     .map(d -> d.getStatus() == DisputeStatus.OPEN
-                            || d.getStatus() == DisputeStatus.UNDER_REVIEW)
+                            || d.getStatus() == DisputeStatus.UNDER_REVIEW
+                            || d.getStatus() == DisputeStatus.DEFERRED)
                     .orElse(false);
             model.addAttribute("dispute", latestDispute.orElse(null));
             model.addAttribute("disputeActive", disputeActive);
 
             // Confirm Receipt is blocked only when the BUYER's own dispute is
-            // active. A seller-raised dispute leaves Confirm Receipt available —
-            // confirming resolves it in the seller's favour.
-            boolean buyerRaisedActive = disputeActive
-                    && latestDispute.map(d -> d.getRaisedBy().getId().equals(buyer.getId()))
+            // OPEN or UNDER_REVIEW. A seller-raised dispute leaves it available
+            // (confirming resolves it in the seller's favour); a DEFERRED hold —
+            // even on a buyer-raised dispute — also leaves it available, because
+            // the hold exists for the item to arrive and confirming closes the
+            // dispute in the seller's favour.
+            boolean buyerRaisedBlocking = latestDispute
+                    .map(d -> d.getRaisedBy().getId().equals(buyer.getId())
+                            && (d.getStatus() == DisputeStatus.OPEN
+                            || d.getStatus() == DisputeStatus.UNDER_REVIEW))
                     .orElse(false);
-            model.addAttribute("buyerConfirmBlocked", buyerRaisedActive);
+            model.addAttribute("buyerConfirmBlocked", buyerRaisedBlocking);
 
             // Mutual-cancellation context. A PENDING request freezes the
             // transaction; the viewer either responds to it (if the other
