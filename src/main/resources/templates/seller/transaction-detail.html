@@ -472,8 +472,10 @@
             <span class="badge"
                   th:classappend="${dispute.status.name() == 'OPEN' ? 'bg-warning text-dark'
                                  : (dispute.status.name() == 'UNDER_REVIEW' ? 'bg-info text-dark'
-                                 : (dispute.status.name() == 'RESOLVED' ? 'bg-success' : 'bg-secondary'))}"
-                  th:text="${dispute.status.name() == 'UNDER_REVIEW' ? 'UNDER REVIEW' : dispute.status.name()}">STATUS</span>
+                                 : (dispute.status.name() == 'DEFERRED' ? 'bg-dark'
+                                 : (dispute.status.name() == 'RESOLVED' ? 'bg-success' : 'bg-secondary')))}"
+                  th:text="${dispute.status.name() == 'UNDER_REVIEW' ? 'UNDER REVIEW'
+                          : (dispute.status.name() == 'DEFERRED' ? 'ON HOLD' : dispute.status.name())}">STATUS</span>
         </div>
 
         <!-- Active-state hint — changes once the admin starts reviewing -->
@@ -483,6 +485,15 @@
             <span th:if="${dispute.status.name() == 'OPEN'}">This transaction is under dispute and is awaiting an admin.</span>
             <span th:if="${dispute.status.name() == 'UNDER_REVIEW'}">An admin is now reviewing this dispute.</span>
             You'll be notified of the outcome.
+        </div>
+        <!-- On-hold hint -->
+        <div th:if="${dispute.status.name() == 'DEFERRED'}"
+             class="alert alert-light border small mb-3">
+            <i class="bi bi-pause-circle me-1"></i>
+            This dispute is on hold until
+            <strong th:text="${dispute.deferredUntil != null ? #temporals.format(dispute.deferredUntil, 'd MMM yyyy, HH:mm') : '—'}">date</strong>
+            to let the item arrive. If the buyer confirms receipt in the meantime, it closes in your
+            favour and the funds are released to you.
         </div>
 
         <div class="mb-3">
