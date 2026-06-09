@@ -13,10 +13,12 @@ import com.alarina.service.DisputeService;
 import com.alarina.service.KycService;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -165,6 +167,8 @@ public class AdminController {
                     LocalDateTime.ofInstant(
                                     disputeService.defaultDeferralUntil(dispute.getTransaction()), WAT)
                             .format(LOCAL_DT));
+            model.addAttribute("deliveryDeadlineDays", ChronoUnit.DAYS.between(
+                    LocalDate.now(WAT), dispute.getTransaction().getDeliveryDeadline()));
             return "admin/dispute-detail";
         } catch (EntityValidationException ex) {
             redirectAttributes.addFlashAttribute("errorMessage",
