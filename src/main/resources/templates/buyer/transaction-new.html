@@ -228,7 +228,7 @@
                 <a th:href="@{/buyer/dashboard}" class="btn btn-outline-secondary">
                     <i class="bi bi-x-lg me-1"></i>Cancel
                 </a>
-                <button type="submit" class="btn btn-alarina-primary">
+                <button type="button" id="reviewOpenBtn" class="btn btn-alarina-primary">
                     <i class="bi bi-send me-1"></i>Send to Seller
                 </button>
             </div>
@@ -326,22 +326,24 @@
         updateDeliveryUi();
 
         // ── Review-before-send modal ──────────────────────────────────
-        // The submit button stays a real submit (works without JS). With JS,
-        // intercept the first submit to show a read-back of the entered values
-        // (especially the address); only submit for real on confirm.
+        // "Send to Seller" is a plain button (not a submit), so clicking it
+        // never fires the form's submit event — that keeps the app's global
+        // loading spinner from appearing over this modal. We validate and show
+        // the read-back here, and only fire a real submit (which correctly
+        // shows the spinner) once the buyer confirms.
         const createForm = document.querySelector('main form');
+        const openBtn    = document.getElementById('reviewOpenBtn');
         const reviewEl   = document.getElementById('reviewModal');
         const confirmBtn = document.getElementById('reviewConfirmBtn');
         const sellerSel  = document.getElementById('sellerId');
         const titleInput = document.getElementById('itemTitle');
-        if (createForm && reviewEl && confirmBtn && window.bootstrap) {
+        if (createForm && openBtn && reviewEl && confirmBtn && window.bootstrap) {
             const reviewModal = new bootstrap.Modal(reviewEl);
             const setText = (id, val) => { document.getElementById(id).textContent = val; };
             const modeLabel = v => v === 'STANDARD_COURIER' ? 'Standard Courier'
                 : v === 'LOCAL_DISPATCH'   ? 'Local Dispatch'
                     : v === 'PICKUP'           ? 'Buyer Pickup' : '—';
-            createForm.addEventListener('submit', function(e) {
-                e.preventDefault();
+            openBtn.addEventListener('click', function() {
                 if (!createForm.checkValidity()) { createForm.reportValidity(); return; }
                 const mode = (document.querySelector('input[name="deliveryMode"]:checked') || {}).value;
                 setText('rvSeller', sellerSel.selectedIndex >= 0 ? sellerSel.options[sellerSel.selectedIndex].text : '—');
@@ -356,7 +358,13 @@
             });
             confirmBtn.addEventListener('click', function() {
                 reviewModal.hide();
-                createForm.submit();   // the method form of submit() skips this listener
+                // Fire a real submit so the app's normal spinner shows; fall
+                // back to the no-event submit() on very old browsers.
+                if (typeof createForm.requestSubmit === 'function') {
+                    createForm.requestSubmit();
+                } else {
+                    createForm.submit();
+                }
             });
         }
     })();
