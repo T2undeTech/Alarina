@@ -128,6 +128,8 @@ public class SellerController {
             model.addAttribute("dispute", latestDispute.orElse(null));
             model.addAttribute("disputeActive", disputeActive);
             model.addAttribute("sellerCanRaiseDispute", sellerMayRaiseDispute(tx));
+            model.addAttribute("disputeMessages",
+                    latestDispute.map(disputeService::messagesForDispute).orElse(List.of()));
 
             // Mutual-cancellation context — mirrors the buyer page.
             Optional<CancellationRequest> pendingCancel =
@@ -408,6 +410,31 @@ public class SellerController {
             flash.addFlashAttribute("successMessage",
                     "Your response has been added to the dispute for transaction #" + id
                             + ". An admin will review both sides.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller adds a message to the active dispute's thread (obs 14). Either party
+     * can post while the dispute is active; messages accumulate so the admin sees
+     * the full history. The service enforces party membership and an active dispute.
+     */
+    @PostMapping("/transactions/{id}/dispute-message")
+    public String addDisputeMessage(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    @RequestParam("message") String message,
+                                    RedirectAttributes flash) {
+        User seller = principal.getUser();
+        if (message == null || message.isBlank()) {
+            flash.addFlashAttribute("errorMessage", "Please write a message before submitting.");
+            return "redirect:/seller/transactions/" + id;
+        }
+        try {
+            disputeService.addMessage(id, seller, message);
+            flash.addFlashAttribute("successMessage",
+                    "Your message has been added to the dispute for transaction #" + id + ".");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
