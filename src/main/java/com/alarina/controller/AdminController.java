@@ -169,6 +169,8 @@ public class AdminController {
                             .format(LOCAL_DT));
             model.addAttribute("deliveryDeadlineDays", ChronoUnit.DAYS.between(
                     LocalDate.now(WAT), dispute.getTransaction().getDeliveryDeadline()));
+            model.addAttribute("disputeMessages",
+                    disputeService.messagesForDispute(dispute));
             return "admin/dispute-detail";
         } catch (EntityValidationException ex) {
             redirectAttributes.addFlashAttribute("errorMessage",
