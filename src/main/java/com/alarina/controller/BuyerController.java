@@ -180,6 +180,8 @@ public class BuyerController {
                     .orElse(false);
             model.addAttribute("dispute", latestDispute.orElse(null));
             model.addAttribute("disputeActive", disputeActive);
+            model.addAttribute("disputeMessages",
+                    latestDispute.map(disputeService::messagesForDispute).orElse(List.of()));
 
             // Confirm Receipt is blocked only when the BUYER's own dispute is
             // OPEN or UNDER_REVIEW. A seller-raised dispute leaves it available
@@ -419,6 +421,31 @@ public class BuyerController {
             flash.addFlashAttribute("successMessage",
                     "Your response has been added to the dispute for transaction #" + id
                             + ". An admin will review both sides.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer adds a message to the active dispute's thread (obs 14). Either party
+     * can post while the dispute is active; messages accumulate so the admin sees
+     * the full history. The service enforces party membership and an active dispute.
+     */
+    @PostMapping("/transactions/{id}/dispute-message")
+    public String addDisputeMessage(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    @RequestParam("message") String message,
+                                    RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        if (message == null || message.isBlank()) {
+            flash.addFlashAttribute("errorMessage", "Please write a message before submitting.");
+            return "redirect:/buyer/transactions/" + id;
+        }
+        try {
+            disputeService.addMessage(id, buyer, message);
+            flash.addFlashAttribute("successMessage",
+                    "Your message has been added to the dispute for transaction #" + id + ".");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
