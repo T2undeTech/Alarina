@@ -3,6 +3,7 @@ package com.alarina.service;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.Dispute;
+import com.alarina.model.entity.DisputeMessage;
 import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
@@ -15,6 +16,7 @@ import com.alarina.model.entity.FeeAgreement;
 import com.alarina.model.enums.FaultType;
 import com.alarina.repository.CancellationRequestRepository;
 import com.alarina.repository.FeeAgreementRepository;
+import com.alarina.repository.DisputeMessageRepository;
 import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.TransactionRepository;
@@ -87,6 +89,7 @@ public class DisputeService {
             java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm").withZone(WAT);
 
     private final DisputeRepository disputeRepository;
+    private final DisputeMessageRepository disputeMessageRepository;
     private final TransactionRepository transactionRepository;
     private final EscrowRecordRepository escrowRecordRepository;
     private final NotificationService notificationService;
@@ -99,12 +102,14 @@ public class DisputeService {
     private long deferralBufferHours;
 
     public DisputeService(DisputeRepository disputeRepository,
+                          DisputeMessageRepository disputeMessageRepository,
                           TransactionRepository transactionRepository,
                           EscrowRecordRepository escrowRecordRepository,
                           NotificationService notificationService,
                           FeeAgreementRepository feeAgreementRepository,
                           CancellationRequestRepository cancellationRequestRepository) {
         this.disputeRepository = disputeRepository;
+        this.disputeMessageRepository = disputeMessageRepository;
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.notificationService = notificationService;
@@ -242,6 +247,60 @@ public class DisputeService {
                         + "\" (#" + tx.getId() + "). An admin will review both sides.");
 
         return saved;
+    }
+
+    // ── Dispute conversation thread (obs 14) ────────────────────────────
+
+    /**
+     * Either party adds a message to the active dispute's thread. Unlike
+     * respondToDispute (which overwrites a single field), messages accumulate —
+     * so the raiser can follow up (e.g. "the item arrived damaged") and the
+     * admin sees the whole history. Allowed for both parties while the dispute
+     * is active (OPEN/UNDER_REVIEW/DEFERRED); not gated by the delivery window.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public DisputeMessage addMessage(Long txId, User sender, String body) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        Dispute d = disputeRepository
+                .findFirstByTransactionAndStatusInOrderByCreatedAtDesc(
+                        tx, ACTIVE_DISPUTE_STATUSES)
+                .orElseThrow(() -> new InvalidStateException(
+                        "There is no active dispute on this transaction to add a message to."));
+
+        boolean isParty = tx.getBuyer().getId().equals(sender.getId())
+                || tx.getSeller().getId().equals(sender.getId());
+        if (!isParty) {
+            throw new AccessDeniedException("Only the buyer or seller can post to a dispute");
+        }
+
+        DisputeMessage m = new DisputeMessage();
+        m.setDispute(d);
+        m.setSender(sender);
+        m.setBody(body.trim());
+        DisputeMessage saved = disputeMessageRepository.save(m);
+
+        log.info("Dispute message added: messageId={}, disputeId={}, txId={}, senderId={}",
+                saved.getId(), d.getId(), tx.getId(), sender.getId());
+
+        // Notify the other party (the one who didn't post).
+        User other = tx.getBuyer().getId().equals(sender.getId())
+                ? tx.getSeller() : tx.getBuyer();
+        notificationService.createInAppAndEmailNotification(
+                other,
+                "New Dispute Message",
+                "A new message was added to the dispute on \"" + tx.getItemTitle()
+                        + "\" (#" + tx.getId() + "). An admin will review the full thread.");
+
+        return saved;
+    }
+
+    /** Every message on a dispute, oldest first, for the conversation thread. */
+    @Transactional(readOnly = true)
+    public List<DisputeMessage> messagesForDispute(Dispute dispute) {
+        return disputeMessageRepository.findByDisputeOrderByCreatedAtAsc(dispute);
     }
 
     // ── Admin: start review ─────────────────────────────────────────────
