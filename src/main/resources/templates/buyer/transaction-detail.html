@@ -352,32 +352,8 @@
         </form>
     </div>
 
-    <!-- (a2) Add a message to the dispute — BOTH parties, while it is active.
-         Messages append to the thread (the admin sees the full history); nothing
-         is overwritten. NOT gated by the delivery window. -->
-    <div th:if="${disputeActive}"
-         class="alarina-card p-4 mb-4">
-        <h5 class="mb-3"><i class="bi bi-chat-left-text me-2"></i>Add a message to this dispute</h5>
-        <p class="text-muted small mb-3">
-            Add anything the admin should know — your side of the story, or an update such as the
-            item arriving damaged or not as described. Every message is kept on record, so the full
-            conversation is preserved. You can post regardless of any delivery deadline.
-        </p>
-        <form th:action="@{/buyer/transactions/{id}/dispute-message(id=${tx.id})}" method="post" class="mb-0"
-              data-confirm="Add this message to the dispute? The admin and the other party will see it."
-              data-confirm-title="Add message" data-confirm-label="Add message">
-            <div class="mb-3">
-                <label for="disputeMessage"
-                       class="form-label small text-uppercase fw-semibold text-muted">Your message</label>
-                <textarea id="disputeMessage" name="message" class="form-control" rows="3"
-                          maxlength="2000" required
-                          placeholder="Explain clearly — what happened, or what's changed."></textarea>
-            </div>
-            <button type="submit" class="btn btn-alarina-primary">
-                <i class="bi bi-send me-1"></i>Add message
-            </button>
-        </form>
-    </div>
+    <!-- (a2) The "Add a message" form moved into the Dispute card below, beneath
+         the conversation thread, so all messages appear above the input. -->
 
     <!-- (b) A dispute exists → show its status, reason, and resolution -->
     <div th:if="${dispute != null}" class="alarina-card p-4 mb-4">
@@ -444,6 +420,31 @@
                     <div th:text="${msg.body}">Message body</div>
                 </div>
             </div>
+        </div>
+
+        <!-- Add a message — both parties, while the dispute is active. At the
+             bottom so the conversation above stays in chronological order. -->
+        <div th:if="${disputeActive}">
+            <hr class="my-3">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">Add a message</div>
+            <p class="text-muted small mb-3">
+                Add anything the admin should know — your side, or an update such as the item arriving
+                damaged or not as described. Every message is kept, so the full conversation is preserved.
+            </p>
+            <form th:action="@{/buyer/transactions/{id}/dispute-message(id=${tx.id})}" method="post" class="mb-0"
+                  data-confirm="Add this message to the dispute? The admin and the other party will see it."
+                  data-confirm-title="Add message" data-confirm-label="Add message">
+                <div class="mb-3">
+                    <label for="disputeMessage"
+                           class="form-label small text-uppercase fw-semibold text-muted">Your message</label>
+                    <textarea id="disputeMessage" name="message" class="form-control" rows="3"
+                              maxlength="2000" required
+                              placeholder="Explain clearly — what happened, or what's changed."></textarea>
+                </div>
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-send me-1"></i>Add message
+                </button>
+            </form>
         </div>
 
         <!-- Resolution — shown once an admin has decided -->
