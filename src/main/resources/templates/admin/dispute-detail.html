@@ -268,7 +268,7 @@
             if the buyer confirms receipt during the hold the dispute auto-closes in the seller's
             favour. Only an admin can lift the hold.
         </p>
-        <form th:action="@{/admin/disputes/{id}/defer(id=${dispute.id})}" method="post"
+        <form id="deferForm" th:action="@{/admin/disputes/{id}/defer(id=${dispute.id})}" method="post"
               data-confirm="Place this dispute on hold until the date shown?"
               data-confirm-title="Put on hold?"
               data-confirm-label="Put on hold"
@@ -283,6 +283,29 @@
             </div>
             <div class="form-text">Defaults to 48h after the delivery deadline — any future time is accepted.</div>
         </form>
+        <script>
+            (function () {
+                var form = document.getElementById('deferForm');
+                var input = document.getElementById('deferredUntil');
+                if (!form || !input) return;
+                var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+                function pretty(v) {
+                    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || '');
+                    if (!m) return null;
+                    return parseInt(m[3], 10) + ' ' + MONTHS[parseInt(m[2], 10) - 1] + ' '
+                        + m[1] + ', ' + m[4] + ':' + m[5];
+                }
+                function sync() {
+                    var p = pretty(input.value);
+                    form.setAttribute('data-confirm', p
+                        ? 'Place this dispute on hold until ' + p + ' (WAT)?'
+                        : 'Place this dispute on hold until the date shown?');
+                }
+                input.addEventListener('change', sync);
+                input.addEventListener('input', sync);
+                sync();
+            })();
+        </script>
     </div>
 
     <!-- RESOLVED → close -->
