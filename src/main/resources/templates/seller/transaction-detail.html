@@ -436,31 +436,29 @@
         </form>
     </div>
 
-    <!-- (a2) Respond to a dispute the other party raised — counterparty only,
-         while the dispute is active. NOT gated by the delivery deadline, so a
-         seller who can't yet raise a dispute can still answer one. -->
-    <div th:if="${disputeActive and dispute.raisedBy.id != user.id}"
+    <!-- (a2) Add a message to the dispute — BOTH parties, while it is active.
+         Messages append to the thread (the admin sees the full history); nothing
+         is overwritten. NOT gated by the delivery deadline. -->
+    <div th:if="${disputeActive}"
          class="alarina-card p-4 mb-4">
-        <h5 class="mb-3"><i class="bi bi-chat-left-text me-2"></i>Respond to this dispute</h5>
+        <h5 class="mb-3"><i class="bi bi-chat-left-text me-2"></i>Add a message to this dispute</h5>
         <p class="text-muted small mb-3">
-            The other party raised this dispute. Add your side so the admin can weigh both
-            accounts before deciding — you can do this even before the delivery deadline.
-            <span th:if="${dispute.response != null}" class="text-success">You've already
-                responded; submitting again replaces your response.</span>
+            Add anything the admin should know — your side of the story, or an update on the
+            situation. Every message is kept on record, so the full conversation is preserved. You
+            can post even before the delivery deadline.
         </p>
-        <form th:action="@{/seller/transactions/{id}/dispute-respond(id=${tx.id})}" method="post" class="mb-0"
-              data-confirm="Submit your response to the admin?"
-              data-confirm-title="Submit response" data-confirm-label="Submit response">
+        <form th:action="@{/seller/transactions/{id}/dispute-message(id=${tx.id})}" method="post" class="mb-0"
+              data-confirm="Add this message to the dispute? The admin and the other party will see it."
+              data-confirm-title="Add message" data-confirm-label="Add message">
             <div class="mb-3">
-                <label for="disputeResponse"
-                       class="form-label small text-uppercase fw-semibold text-muted">Your response</label>
-                <textarea id="disputeResponse" name="response" class="form-control" rows="3"
-                          maxlength="2000" required th:text="${dispute.response}"
-                          placeholder="Explain your side clearly — what happened, and why."></textarea>
+                <label for="disputeMessage"
+                       class="form-label small text-uppercase fw-semibold text-muted">Your message</label>
+                <textarea id="disputeMessage" name="message" class="form-control" rows="3"
+                          maxlength="2000" required
+                          placeholder="Explain clearly — what happened, or what's changed."></textarea>
             </div>
             <button type="submit" class="btn btn-alarina-primary">
-                <i class="bi bi-send me-1"></i>
-                <span th:text="${dispute.response != null ? 'Update response' : 'Submit response'}">Submit response</span>
+                <i class="bi bi-send me-1"></i>Add message
             </button>
         </form>
     </div>
@@ -510,11 +508,26 @@
             <div th:text="${dispute.reason}">Reason text</div>
         </div>
 
-        <!-- The other party's response, if they've added one -->
+        <!-- The other party's response, if they've added one (legacy single-field) -->
         <div class="mt-3 mb-0" th:if="${dispute.response != null}">
             <div class="text-muted small text-uppercase fw-semibold"
                  th:text="${dispute.raisedBy.id == user.id ? 'The other party''s response' : 'Your response'}">Response</div>
             <div th:text="${dispute.response}">Response text</div>
+        </div>
+
+        <!-- Conversation thread — every message both parties have added, in order -->
+        <div class="mt-3 mb-0" th:if="${disputeMessages != null and !disputeMessages.isEmpty()}">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">Conversation</div>
+            <div class="d-flex flex-column gap-2">
+                <div th:each="msg : ${disputeMessages}" class="border rounded p-2 bg-light">
+                    <div class="small fw-semibold">
+                        <span th:text="${msg.sender.id == user.id ? 'You' : msg.sender.fullName}">Sender</span>
+                        <span class="text-muted fw-normal"
+                              th:text="' · ' + ${#temporals.format(msg.createdAt, 'd MMM yyyy, HH:mm')}"> · date</span>
+                    </div>
+                    <div th:text="${msg.body}">Message body</div>
+                </div>
+            </div>
         </div>
 
         <!-- Resolution — shown once an admin has decided -->
