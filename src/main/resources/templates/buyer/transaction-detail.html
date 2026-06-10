@@ -141,20 +141,13 @@
             </span>
         </div>
 
-        <!-- If a dispute is active, explain the effect of confirming. A held
-             (DEFERRED) dispute gets its own wording, since it may be one the
-             buyer raised. -->
+        <!-- Seller-raised dispute (OPEN/UNDER_REVIEW): confirming still works and
+             closes it in their favour. A held (DEFERRED) dispute is messaged in
+             the Dispute card below, so it's excluded here to avoid repetition. -->
         <div th:if="${disputeActive and dispute.status.name() != 'DEFERRED'}" class="alert alert-warning small">
             <i class="bi bi-exclamation-triangle me-1"></i>
             The seller has raised a dispute on this transaction. If you've received the item,
             confirming receipt will release the funds and close the dispute in their favour.
-        </div>
-        <div th:if="${disputeActive and dispute.status.name() == 'DEFERRED'}" class="alert alert-warning small">
-            <i class="bi bi-pause-circle me-1"></i>
-            This dispute is on hold until
-            <strong th:text="${dispute.deferredUntil != null ? #temporals.format(dispute.deferredUntil, 'd MMM yyyy, HH:mm') : '—'}">date</strong>.
-            If the item has arrived, confirming receipt will release the funds and close the dispute
-            in the seller's favour.
         </div>
 
         <!-- LOCAL_DISPATCH: enter the 8-character delivery code -->
