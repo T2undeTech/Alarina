@@ -224,6 +224,31 @@
                 </select>
             </div>
 
+            <div class="mb-3" id="refundModeBlock"
+                 th:if="${dispute.transaction.status.name() == 'DISPATCHED' or dispute.transaction.status.name() == 'DELIVERED'}">
+                <label class="form-label fw-semibold">Refund handling</label>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="requireReturn"
+                           id="refundNow" value="false" checked>
+                    <label class="form-check-label" for="refundNow">
+                        Refund now — nothing to return (e.g. the item never arrived). Escrow is
+                        refunded immediately.
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="requireReturn"
+                           id="refundAfterReturn" value="true">
+                    <label class="form-check-label" for="refundAfterReturn">
+                        Refund after return — the buyer must ship the item back and the seller
+                        confirm receipt before the refund is released.
+                    </label>
+                </div>
+                <div class="form-text">
+                    Choose “refund after return” for a physical item the buyer received but is sending
+                    back, so the refund only completes once the seller has the item again.
+                </div>
+            </div>
+
             <div class="mb-3" id="partialAmountBlock">
                 <label class="form-label fw-semibold" for="partialRefundAmount">Partial refund amount (NGN)</label>
                 <input type="number" class="form-control" id="partialRefundAmount"
@@ -261,10 +286,14 @@
                 if (!outcome) return;
                 var faultBlock = document.getElementById('faultTypeBlock');
                 var partialBlock = document.getElementById('partialAmountBlock');
+                var refundBlock = document.getElementById('refundModeBlock');
                 function sync() {
                     var v = outcome.value;
                     faultBlock.style.display = (v === 'FAVOUR_BUYER' || v === 'PARTIAL_REFUND') ? '' : 'none';
                     partialBlock.style.display = (v === 'PARTIAL_REFUND') ? '' : 'none';
+                    if (refundBlock) {
+                        refundBlock.style.display = (v === 'FAVOUR_BUYER') ? '' : 'none';
+                    }
                 }
                 outcome.addEventListener('change', sync);
                 sync();
