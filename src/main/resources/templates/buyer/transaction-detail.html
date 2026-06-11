@@ -326,6 +326,7 @@
          DELIVERED): once COMPLETED the escrow is released and once REFUNDED
          it is returned, so a dispute then has nothing to act on. -->
     <div th:if="${!disputeActive and tx.buyer.id == user.id and !cancelRequestPending
+                 and returnRequest == null
                  and (tx.status.name() == 'PAID' or tx.status.name() == 'DISPATCHED'
                       or tx.status.name() == 'DELIVERED')}"
          class="alarina-card p-4 mb-4">
@@ -469,6 +470,76 @@
                 <div class="text-muted small text-uppercase fw-semibold">A note from the admin</div>
                 <div th:text="${dispute.buyerNote}">Note</div>
             </div>
+        </div>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- RETURN (buyer) — Section 4.2. State-driven: wait for the seller to -->
+    <!-- arrange the carrier, mark the item shipped, then await the seller's -->
+    <!-- receipt confirmation, which releases the refund.                    -->
+    <!-- ================================================================ -->
+    <div th:if="${returnRequest != null}" class="alarina-card p-4 mb-4">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+            <h5 class="mb-0"><i class="bi bi-arrow-return-left me-2"></i>Return</h5>
+            <span class="badge"
+                  th:classappend="${returnRequest.status.name() == 'COMPLETED' ? 'bg-success'
+                                : (returnRequest.status.name() == 'REJECTED' ? 'bg-secondary'
+                                : (returnRequest.status.name() == 'IN_TRANSIT' ? 'bg-info text-dark'
+                                : 'bg-warning text-dark'))}"
+                  th:text="${returnRequest.status.name() == 'IN_TRANSIT' ? 'IN TRANSIT' : returnRequest.status.name()}">STATUS</span>
+        </div>
+
+        <div class="small text-muted mb-3" th:if="${returnFromDispute}">
+            <i class="bi bi-info-circle me-1"></i>This return follows a dispute resolved in your favour.
+            Your refund is released once the seller confirms the item is back.
+        </div>
+
+        <div th:switch="${returnRequest.status.name()}">
+            <div th:case="'REQUESTED'" class="alert alert-light border small mb-0">
+                <i class="bi bi-hourglass-split me-1"></i>
+                Waiting for the seller to arrange the return carrier. You'll be able to ship the item
+                back once they have.
+            </div>
+
+            <div th:case="'ACCEPTED'">
+                <div class="border rounded p-3 bg-light mb-3" th:if="${returnLogistics != null}">
+                    <div class="text-muted small text-uppercase fw-semibold mb-1">Return carrier</div>
+                    <div><span th:text="${returnLogistics.carrierName}">Carrier</span>
+                        · <span th:text="${returnLogistics.carrierPhone}">Phone</span></div>
+                    <div class="small text-muted"
+                         th:text="'Cost (for reference): NGN ' + ${#numbers.formatDecimal(returnLogistics.cost, 1, 'COMMA', 2, 'POINT')}">Cost</div>
+                </div>
+                <p class="text-muted small mb-3">
+                    Hand the item to the carrier above, then mark it shipped so the seller knows it's
+                    on the way.
+                </p>
+                <form th:action="@{/buyer/transactions/{id}/return-ship(id=${tx.id})}" method="post" class="mb-0"
+                      data-confirm="Mark the return as shipped? This lets the seller know the item is on its way back."
+                      data-confirm-title="Mark return shipped" data-confirm-label="Mark as shipped">
+                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                    <button type="submit" class="btn btn-alarina-primary">
+                        <i class="bi bi-truck me-1"></i>Mark return as shipped
+                    </button>
+                </form>
+            </div>
+
+            <div th:case="'IN_TRANSIT'" class="alert alert-light border small mb-0">
+                <i class="bi bi-truck me-1"></i>
+                The return is on its way. Once the seller confirms they've received it, your refund
+                will be processed.
+            </div>
+
+            <div th:case="'COMPLETED'" class="alert alert-success small mb-0">
+                <i class="bi bi-check2-circle me-1"></i>
+                The seller has confirmed receipt of the returned item. Your refund is being processed.
+            </div>
+
+            <div th:case="'REJECTED'" class="alert alert-secondary small mb-0">
+                <i class="bi bi-x-circle me-1"></i>The seller rejected this return request.
+            </div>
+
+            <div th:case="*" class="small text-muted mb-0"
+                 th:text="'Return status: ' + ${returnRequest.status.name()}">Status</div>
         </div>
     </div>
 
