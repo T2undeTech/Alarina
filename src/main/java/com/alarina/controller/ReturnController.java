@@ -5,6 +5,7 @@ import com.alarina.controller.dto.ReturnProposeCostRequest;
 import com.alarina.controller.dto.ReturnRejectRequest;
 import com.alarina.controller.dto.ReturnRequestCreate;
 import com.alarina.controller.dto.ReturnRequestView;
+import com.alarina.controller.dto.ReturnShipRequest;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.model.entity.ReturnRequest;
 import com.alarina.model.entity.Transaction;
@@ -62,13 +63,14 @@ public class ReturnController {
         return ResponseEntity.ok(toView(rr));
     }
 
-    /** Seller-only. Accepts the return with carrier details and the agreed cost. */
+    /** Seller-only. Accepts the return by providing the seller's return address. */
     @PostMapping("/{id}/accept")
     public ResponseEntity<ReturnRequestView> accept(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id,
             @Valid @RequestBody ReturnAcceptRequest request) {
-        ReturnRequest rr = returnService.acceptReturn(id, principal.getUser(), request);
+        ReturnRequest rr = returnService.acceptReturn(id, principal.getUser(),
+                request.returnAddress());
         return ResponseEntity.ok(toView(rr));
     }
 
@@ -83,12 +85,14 @@ public class ReturnController {
         return ResponseEntity.ok(toView(rr));
     }
 
-    /** Buyer-only. Marks the item as shipped back to the seller. */
+    /** Buyer-only. Marks the item as shipped back, recording the carrier the buyer engaged. */
     @PostMapping("/{id}/ship")
     public ResponseEntity<ReturnRequestView> ship(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable Long id) {
-        ReturnRequest rr = returnService.markShipped(id, principal.getUser());
+            @PathVariable Long id,
+            @Valid @RequestBody ReturnShipRequest request) {
+        ReturnRequest rr = returnService.markShipped(id, principal.getUser(),
+                request.carrierName(), request.carrierPhone(), request.cost());
         return ResponseEntity.ok(toView(rr));
     }
 
