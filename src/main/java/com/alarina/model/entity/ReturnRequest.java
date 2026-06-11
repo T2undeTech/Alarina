@@ -42,6 +42,19 @@ public class ReturnRequest {
     @JoinColumn(name = "transaction_id", nullable = false)
     private Transaction transaction;
 
+    /**
+     * The dispute that mandated this return, if any. NULL for ordinary
+     * buyer-raised returns; non-null marks a return created by an admin's
+     * FAVOUR_BUYER "refund after return" resolution. This is the single flag
+     * that distinguishes a mandated return from a voluntary one — it drives
+     * the reject/propose/escalate guards, the deadlock-monitor skip, and the
+     * tx → REFUNDED flip on confirmReceived. Nullable: it is a new column on
+     * an existing table, and existing rows predate it.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "dispute_id")
+    private Dispute dispute;
+
     /** Why the buyer wants to return the item. */
     @Column(nullable = false, length = 2000)
     private String reason;
@@ -86,6 +99,9 @@ public class ReturnRequest {
 
     public Transaction getTransaction() { return transaction; }
     public void setTransaction(Transaction transaction) { this.transaction = transaction; }
+
+    public Dispute getDispute() { return dispute; }
+    public void setDispute(Dispute dispute) { this.dispute = dispute; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
