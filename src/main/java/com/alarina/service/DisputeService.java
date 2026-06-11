@@ -13,12 +13,15 @@ import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.EscrowStatus;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.model.entity.FeeAgreement;
+import com.alarina.model.entity.ReturnRequest;
 import com.alarina.model.enums.FaultType;
+import com.alarina.model.enums.ReturnStatus;
 import com.alarina.repository.CancellationRequestRepository;
 import com.alarina.repository.FeeAgreementRepository;
 import com.alarina.repository.DisputeMessageRepository;
 import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
+import com.alarina.repository.ReturnRequestRepository;
 import com.alarina.repository.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -95,6 +98,7 @@ public class DisputeService {
     private final NotificationService notificationService;
     private final FeeAgreementRepository feeAgreementRepository;
     private final CancellationRequestRepository cancellationRequestRepository;
+    private final ReturnRequestRepository returnRequestRepository;
 
     /** Hours after the delivery deadline that a held dispute defaults to, when
      *  an admin defers without choosing a date. Overridable via configuration. */
@@ -107,7 +111,8 @@ public class DisputeService {
                           EscrowRecordRepository escrowRecordRepository,
                           NotificationService notificationService,
                           FeeAgreementRepository feeAgreementRepository,
-                          CancellationRequestRepository cancellationRequestRepository) {
+                          CancellationRequestRepository cancellationRequestRepository,
+                          ReturnRequestRepository returnRequestRepository) {
         this.disputeRepository = disputeRepository;
         this.disputeMessageRepository = disputeMessageRepository;
         this.transactionRepository = transactionRepository;
@@ -115,6 +120,7 @@ public class DisputeService {
         this.notificationService = notificationService;
         this.feeAgreementRepository = feeAgreementRepository;
         this.cancellationRequestRepository = cancellationRequestRepository;
+        this.returnRequestRepository = returnRequestRepository;
     }
 
     // ── Manual dispute creation (buyer or seller) ───────────────────────
@@ -141,6 +147,19 @@ public class DisputeService {
         if (hasActive) {
             throw new InvalidStateException(
                     "Transaction already has an active dispute");
+        }
+        // Block a fresh dispute while a mandated return (from a prior FAVOUR_BUYER
+        // "refund after return" resolution) is still in flight — otherwise a buyer
+        // who dislikes the verdict could re-open a matter that was already decided.
+        boolean hasOpenMandatedReturn = returnRequestRepository.findByTransaction(tx).stream()
+                .anyMatch(r -> r.getDispute() != null
+                        && (r.getStatus() == ReturnStatus.REQUESTED
+                        || r.getStatus() == ReturnStatus.ACCEPTED
+                        || r.getStatus() == ReturnStatus.IN_TRANSIT));
+        if (hasOpenMandatedReturn) {
+            throw new InvalidStateException(
+                    "This transaction has a return in progress from a resolved dispute. "
+                            + "It can't be disputed again until that return is completed.");
         }
         // Mutually exclusive with a mutual-cancellation request: if one is
         // pending it must be resolved (accepted/declined/withdrawn) before a
@@ -340,7 +359,8 @@ public class DisputeService {
     @Transactional(rollbackFor = Exception.class)
     public Dispute resolve(Long disputeId, User admin, DisputeOutcome outcome,
                            String buyerNote, String sellerNote,
-                           BigDecimal partialRefundAmount, FaultType faultType) {
+                           BigDecimal partialRefundAmount, FaultType faultType,
+                           boolean requireReturn) {
         requireAdmin(admin, "resolve a dispute");
 
         if (outcome == null || outcome == DisputeOutcome.PENDING) {
@@ -387,13 +407,12 @@ public class DisputeService {
                         .findByTransactionId(tx.getId())
                         .orElseThrow(() -> new IllegalStateException(
                                 "No escrow record for transaction " + tx.getId()));
-                escrow.setStatus(EscrowStatus.REFUNDED);
-                escrow.setRefundedAt(now);
-                escrowRecordRepository.save(escrow);
 
-                // Compute conditional refund amount based on fault type.
-                // Legacy txs (no FeeAgreement) or unspecified faultType
-                // default to full refund (the original Phase 4 behavior).
+                // Compute the conditional refund amount based on fault type.
+                // Legacy txs (no FeeAgreement) or unspecified faultType default
+                // to a full refund (the original Phase 4 behavior). Computed for
+                // both paths so it can be recorded even when the actual flip is
+                // deferred until the item is returned.
                 BigDecimal heldAmount = escrow.getHeldAmount();
                 Optional<FeeAgreement> agreementOpt =
                         feeAgreementRepository.findByTransactionId(tx.getId());
@@ -412,12 +431,45 @@ public class DisputeService {
                     log.info("FAVOUR_BUYER full refund (no FeeAgreement or faultType): {}",
                             computedRefundAmount);
                 }
-                log.info("Dispute outcome FAVOUR_BUYER — escrow flipped to REFUNDED: txId={}",
-                        tx.getId());
 
-                // The dispute reverses the deal — the transaction is now refunded.
-                tx.setStatus(TransactionStatus.REFUNDED);
-                transactionRepository.save(tx);
+                if (requireReturn) {
+                    // Refund-after-return: nothing moves yet. The buyer must ship the
+                    // item back and the seller confirm receipt before any money changes
+                    // hands — this closes the obs-6 hole (buyer keeping item + refund).
+                    // Escrow stays HELD and the transaction keeps its current state; a
+                    // mandated ReturnRequest is opened, linked to this dispute.
+                    // ReturnService.confirmReceived() performs the final escrow →
+                    // REFUNDED and tx → REFUNDED flip. Only valid once the buyer
+                    // actually has the item (DISPATCHED/DELIVERED).
+                    if (tx.getStatus() != TransactionStatus.DISPATCHED
+                            && tx.getStatus() != TransactionStatus.DELIVERED) {
+                        throw new InvalidStateException(
+                                "Refund-after-return is only possible once the item has been "
+                                        + "dispatched to the buyer. For an item that never shipped, "
+                                        + "use refund-now instead.");
+                    }
+                    ReturnRequest mandated = new ReturnRequest();
+                    mandated.setTransaction(tx);
+                    mandated.setDispute(d);
+                    mandated.setReason("Return mandated by dispute #" + d.getId()
+                            + ", resolved in the buyer's favour.");
+                    mandated.setStatus(ReturnStatus.REQUESTED);
+                    ReturnRequest savedReturn = returnRequestRepository.save(mandated);
+                    log.info("FAVOUR_BUYER refund-after-return — escrow stays HELD, mandated "
+                                    + "return created: returnId={}, txId={}, pendingRefund={}",
+                            savedReturn.getId(), tx.getId(), computedRefundAmount);
+                    // Escrow untouched (stays HELD); tx status unchanged. The refund
+                    // amount is recorded as pending in the resolution notes below.
+                } else {
+                    // Refund-now: flip escrow immediately and reverse the deal.
+                    escrow.setStatus(EscrowStatus.REFUNDED);
+                    escrow.setRefundedAt(now);
+                    escrowRecordRepository.save(escrow);
+                    log.info("Dispute outcome FAVOUR_BUYER — escrow flipped to REFUNDED: txId={}",
+                            tx.getId());
+                    tx.setStatus(TransactionStatus.REFUNDED);
+                    transactionRepository.save(tx);
+                }
             }
             case FAVOUR_SELLER -> {
                 EscrowRecord escrow = escrowRecordRepository
@@ -484,6 +536,9 @@ public class DisputeService {
         if (outcome == DisputeOutcome.FAVOUR_BUYER && computedRefundAmount != null) {
             if (record.length() > 0) record.append(" | ");
             record.append("Refund amount: NGN ").append(computedRefundAmount);
+            if (requireReturn) {
+                record.append(" (pending item return)");
+            }
             if (faultType != null) {
                 record.append(" (fault: ").append(faultType.name()).append(")");
             }
@@ -505,12 +560,22 @@ public class DisputeService {
                 + "\" has been resolved: " + outcomeLabel(outcome) + ".";
         String buyerBody = base;
         if (computedRefundAmount != null && outcome == DisputeOutcome.FAVOUR_BUYER) {
-            buyerBody += " Refund amount: NGN " + computedRefundAmount + ".";
+            if (requireReturn) {
+                buyerBody += " Your refund of NGN " + computedRefundAmount
+                        + " will be issued once you return the item and the seller confirms"
+                        + " receipt.";
+            } else {
+                buyerBody += " Refund amount: NGN " + computedRefundAmount + ".";
+            }
         }
         if (d.getBuyerNote() != null) {
             buyerBody += " Note from the admin: " + d.getBuyerNote();
         }
         String sellerBody = base;
+        if (outcome == DisputeOutcome.FAVOUR_BUYER && requireReturn) {
+            sellerBody += " The buyer will return the item — provide the return carrier"
+                    + " details, then confirm receipt to release the refund.";
+        }
         if (d.getSellerNote() != null) {
             sellerBody += " Note from the admin: " + d.getSellerNote();
         }
