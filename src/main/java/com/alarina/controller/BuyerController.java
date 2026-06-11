@@ -16,6 +16,7 @@ import com.alarina.security.UserPrincipal;
 import com.alarina.service.CancellationService;
 import com.alarina.service.DisputeService;
 import com.alarina.service.EscrowEngineService;
+import com.alarina.service.ReturnService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
 import jakarta.validation.Valid;
@@ -56,19 +57,22 @@ public class BuyerController {
     private final EscrowEngineService escrowEngineService;
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
+    private final ReturnService returnService;
 
     public BuyerController(TransactionService transactionService,
                            UserRepository userRepository,
                            TransactionFeeService feeService,
                            EscrowEngineService escrowEngineService,
                            DisputeService disputeService,
-                           CancellationService cancellationService) {
+                           CancellationService cancellationService,
+                           ReturnService returnService) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
         this.feeService = feeService;
         this.escrowEngineService = escrowEngineService;
         this.disputeService = disputeService;
         this.cancellationService = cancellationService;
+        this.returnService = returnService;
     }
 
     /** Bare /buyer → canonical dashboard URL. */
@@ -212,6 +216,19 @@ public class BuyerController {
                     cancellationService.canRequestCancellation(tx, buyer));
             model.addAttribute("declinedCancelRequest",
                     cancellationService.latestDeclinedRequestByRequester(tx, buyer).orElse(null));
+
+            // Return context for the inline return card (Section 4.2). The latest
+            // return on this tx (any status) drives a state-based card; the flag
+            // marks a dispute-mandated return, and the logistics carry carrier
+            // details for the shipped/received states.
+            Optional<ReturnService.ReturnSummary> returnSummary =
+                    returnService.latestReturnForTransaction(tx);
+            model.addAttribute("returnRequest",
+                    returnSummary.map(ReturnService.ReturnSummary::request).orElse(null));
+            model.addAttribute("returnFromDispute",
+                    returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
+            model.addAttribute("returnLogistics",
+                    returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             return "buyer/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
@@ -446,6 +463,28 @@ public class BuyerController {
             disputeService.addMessage(id, buyer, message);
             flash.addFlashAttribute("successMessage",
                     "Your message has been added to the dispute for transaction #" + id + ".");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer marks a return as shipped (ACCEPTED → IN_TRANSIT) once they've handed
+     * the item to the return carrier. The service verifies the buyer and the
+     * ACCEPTED state. Section 4.2.
+     */
+    @PostMapping("/transactions/{id}/return-ship")
+    public String shipReturn(@AuthenticationPrincipal UserPrincipal principal,
+                             @PathVariable Long id,
+                             @RequestParam("returnId") Long returnId,
+                             RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        try {
+            returnService.markShipped(returnId, buyer);
+            flash.addFlashAttribute("successMessage",
+                    "Return marked as shipped for transaction #" + id
+                            + ". The seller will confirm receipt and your refund will be released.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
