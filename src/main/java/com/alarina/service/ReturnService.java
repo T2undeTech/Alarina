@@ -136,6 +136,11 @@ public class ReturnService {
             throw new AccessDeniedException(
                     "Only the buyer or seller can propose return cost");
         }
+        if (rr.getDispute() != null) {
+            throw new InvalidStateException(
+                    "This return was mandated by a resolved dispute — there is no cost to "
+                            + "negotiate. The seller provides carrier details and confirms receipt.");
+        }
         if (rr.getStatus() != ReturnStatus.REQUESTED) {
             throw new InvalidStateException(
                     "Cost can only be proposed while the return is in REQUESTED state. Current: "
@@ -236,6 +241,12 @@ public class ReturnService {
 
         if (!tx.getSeller().getId().equals(seller.getId())) {
             throw new AccessDeniedException("Only the seller can reject a return");
+        }
+        if (rr.getDispute() != null) {
+            throw new InvalidStateException(
+                    "This return was mandated by a resolved dispute and cannot be rejected. "
+                            + "Provide the return carrier details and confirm receipt once the "
+                            + "item is back.");
         }
         if (rr.getStatus() != ReturnStatus.REQUESTED) {
             throw new InvalidStateException(
@@ -339,6 +350,17 @@ public class ReturnService {
         escrow.setRefundedAt(now);
         escrowRecordRepository.save(escrow);
 
+        // A dispute-mandated return (FAVOUR_BUYER "refund after return") reverses
+        // the deal: once the item is confirmed back, the transaction itself is
+        // refunded. Voluntary buyer-raised returns leave the transaction COMPLETED
+        // (its forward lifecycle already finished) — only the escrow flips.
+        if (rr.getDispute() != null) {
+            tx.setStatus(TransactionStatus.REFUNDED);
+            transactionRepository.save(tx);
+            log.info("Mandated return completed — tx flipped to REFUNDED: returnId={}, txId={}",
+                    returnId, tx.getId());
+        }
+
         log.info("Return completed: returnId={}, txId={}, escrowStatus=REFUNDED",
                 returnId, tx.getId());
 
@@ -369,6 +391,10 @@ public class ReturnService {
         if (!isBuyer && !isSeller) {
             throw new AccessDeniedException(
                     "Only the buyer or seller can escalate a return");
+        }
+        if (rr.getDispute() != null) {
+            throw new InvalidStateException(
+                    "This return came from a resolved dispute and cannot be escalated again.");
         }
         if (rr.getStatus() != ReturnStatus.REQUESTED) {
             throw new InvalidStateException(
@@ -409,6 +435,7 @@ public class ReturnService {
 
         List<Long> overdueIds = returnRequestRepository.findByStatus(ReturnStatus.REQUESTED)
                 .stream()
+                .filter(r -> r.getDispute() == null)   // skip dispute-mandated returns
                 .filter(r -> r.getCreatedAt().isBefore(deadline))
                 .map(ReturnRequest::getId)
                 .toList();
