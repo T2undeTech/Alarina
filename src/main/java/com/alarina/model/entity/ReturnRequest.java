@@ -59,6 +59,17 @@ public class ReturnRequest {
     @Column(nullable = false, length = 2000)
     private String reason;
 
+    /**
+     * Where the buyer should ship the item back to — set by the seller when
+     * accepting the return. The buyer is the shipper in the return direction,
+     * so the seller's contribution at accept is the destination. A single
+     * generous free-text field: address plus contact number and preferred
+     * shipping method. Nullable: new column on an existing table, and unset
+     * until the seller accepts. 4.3 may structure phone/method into fields.
+     */
+    @Column(length = 500)
+    private String returnAddress;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private ReturnStatus status;
@@ -105,6 +116,9 @@ public class ReturnRequest {
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
+
+    public String getReturnAddress() { return returnAddress; }
+    public void setReturnAddress(String returnAddress) { this.returnAddress = returnAddress; }
 
     public ReturnStatus getStatus() { return status; }
     public void setStatus(ReturnStatus status) { this.status = status; }
