@@ -201,10 +201,12 @@ public class AdminController {
                                  @RequestParam(required = false) BigDecimal partialRefundAmount,
                                  @RequestParam(required = false) String buyerNote,
                                  @RequestParam(required = false) String sellerNote,
+                                 @RequestParam(required = false, defaultValue = "false")
+                                     boolean requireReturn,
                                  RedirectAttributes redirectAttributes) {
         try {
             disputeService.resolve(id, principal.getUser(), outcome, buyerNote, sellerNote,
-                    partialRefundAmount, faultType);
+                    partialRefundAmount, faultType, requireReturn);
             redirectAttributes.addFlashAttribute("successMessage",
                     "Dispute #" + id + " resolved (" + outcome.name() + ").");
         } catch (EntityValidationException | InvalidStateException ex) {
