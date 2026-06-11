@@ -470,18 +470,22 @@ public class BuyerController {
     }
 
     /**
-     * Buyer marks a return as shipped (ACCEPTED → IN_TRANSIT) once they've handed
-     * the item to the return carrier. The service verifies the buyer and the
-     * ACCEPTED state. Section 4.2.
+     * Buyer marks a return as shipped (ACCEPTED → IN_TRANSIT), recording the
+     * carrier they engaged — the buyer is the shipper in the return direction
+     * (amended Stage 3b). Cost is optional, recorded for reference only. The
+     * service verifies the buyer and the ACCEPTED state. Section 4.2.
      */
     @PostMapping("/transactions/{id}/return-ship")
     public String shipReturn(@AuthenticationPrincipal UserPrincipal principal,
                              @PathVariable Long id,
                              @RequestParam("returnId") Long returnId,
+                             @RequestParam("carrierName") String carrierName,
+                             @RequestParam("carrierPhone") String carrierPhone,
+                             @RequestParam(value = "cost", required = false) BigDecimal cost,
                              RedirectAttributes flash) {
         User buyer = principal.getUser();
         try {
-            returnService.markShipped(returnId, buyer);
+            returnService.markShipped(returnId, buyer, carrierName, carrierPhone, cost);
             flash.addFlashAttribute("successMessage",
                     "Return marked as shipped for transaction #" + id
                             + ". The seller will confirm receipt and your refund will be released.");
