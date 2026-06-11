@@ -141,7 +141,7 @@ public class ReturnService {
         if (rr.getDispute() != null) {
             throw new InvalidStateException(
                     "This return was mandated by a resolved dispute — there is no cost to "
-                            + "negotiate. The seller provides carrier details and confirms receipt.");
+                            + "negotiate. The seller provides the return address and confirms receipt.");
         }
         if (rr.getStatus() != ReturnStatus.REQUESTED) {
             throw new InvalidStateException(
@@ -191,7 +191,7 @@ public class ReturnService {
 
     @Transactional(rollbackFor = Exception.class)
     public ReturnRequest acceptReturn(Long returnId, User seller,
-                                      ReturnAcceptRequest details) {
+                                      String returnAddress) {
         ReturnRequest rr = loadReturn(returnId);
         Transaction tx = rr.getTransaction();
 
@@ -203,33 +203,27 @@ public class ReturnService {
                     "Return can only be accepted from REQUESTED state. Current: "
                             + rr.getStatus());
         }
-        if (details == null) {
+        if (returnAddress == null || returnAddress.isBlank()) {
             throw new EntityValidationException(
-                    "Carrier details and cost are required to accept a return");
+                    "A return address is required to accept a return");
         }
 
-        // Create the reverse-logistics record
-        ReturnLogistics logistics = new ReturnLogistics();
-        logistics.setReturnRequest(rr);
-        logistics.setCarrierName(details.carrierName().trim());
-        logistics.setCarrierPhone(details.carrierPhone().trim());
-        logistics.setCost(details.cost());
-        logistics.setStatus(LogisticsStatus.PENDING);
-        returnLogisticsRepository.save(logistics);
-
+        // The buyer is the shipper in the return direction, so the seller's
+        // contribution at accept is the destination. The logistics record is
+        // created at ship-time, when the buyer engages the carrier.
+        rr.setReturnAddress(returnAddress.trim());
         rr.setStatus(ReturnStatus.ACCEPTED);
         rr.setRespondedAt(Instant.now());
         ReturnRequest saved = returnRequestRepository.save(rr);
 
-        log.info("Return accepted: returnId={}, txId={}, logisticsCost={}",
-                returnId, tx.getId(), details.cost());
+        log.info("Return accepted: returnId={}, txId={}", returnId, tx.getId());
 
         notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(),
                 "Return Accepted",
                 "The seller accepted your return for \"" + tx.getItemTitle()
-                        + "\" via " + details.carrierName() + " at NGN " + details.cost()
-                        + ". Hand the item to the rider and mark it shipped to continue.");
+                        + "\" and provided their return address. Ship the item back, then "
+                        + "mark it shipped to continue.");
 
         return saved;
     }
@@ -247,7 +241,7 @@ public class ReturnService {
         if (rr.getDispute() != null) {
             throw new InvalidStateException(
                     "This return was mandated by a resolved dispute and cannot be rejected. "
-                            + "Provide the return carrier details and confirm receipt once the "
+                            + "Provide your return address and confirm receipt once the "
                             + "item is back.");
         }
         if (rr.getStatus() != ReturnStatus.REQUESTED) {
@@ -275,7 +269,9 @@ public class ReturnService {
     // ── Buyer ships ─────────────────────────────────────────────────────
 
     @Transactional(rollbackFor = Exception.class)
-    public ReturnRequest markShipped(Long returnId, User buyer) {
+    public ReturnRequest markShipped(Long returnId, User buyer,
+                                     String carrierName, String carrierPhone,
+                                     BigDecimal cost) {
         ReturnRequest rr = loadReturn(returnId);
         Transaction tx = rr.getTransaction();
 
@@ -287,11 +283,24 @@ public class ReturnService {
                     "Return can only be marked shipped from ACCEPTED state. Current: "
                             + rr.getStatus());
         }
+        if (carrierName == null || carrierName.isBlank()
+                || carrierPhone == null || carrierPhone.isBlank()) {
+            throw new EntityValidationException(
+                    "Carrier name and phone are required to mark a return as shipped");
+        }
 
-        ReturnLogistics logistics = returnLogisticsRepository.findByReturnRequestId(returnId)
-                .orElseThrow(() -> new IllegalStateException(
-                        "No return logistics for return " + returnId));
+        // The buyer engages the carrier in the return direction, so the
+        // logistics record is born here. Cost is recorded for reference only —
+        // settlement is out-of-band (the 4.3 fee handshake). orElseGet keeps a
+        // stray pre-existing row (legacy accept-time creation) reusable rather
+        // than violating the unique return_request_id constraint.
         Instant now = Instant.now();
+        ReturnLogistics logistics = returnLogisticsRepository.findByReturnRequestId(returnId)
+                .orElseGet(ReturnLogistics::new);
+        logistics.setReturnRequest(rr);
+        logistics.setCarrierName(carrierName.trim());
+        logistics.setCarrierPhone(carrierPhone.trim());
+        logistics.setCost(cost != null ? cost : BigDecimal.ZERO);
         logistics.setStatus(LogisticsStatus.IN_TRANSIT);
         logistics.setAssignedAt(now);
         returnLogisticsRepository.save(logistics);
@@ -299,13 +308,14 @@ public class ReturnService {
         rr.setStatus(ReturnStatus.IN_TRANSIT);
         ReturnRequest saved = returnRequestRepository.save(rr);
 
-        log.info("Return shipped: returnId={}, txId={}", returnId, tx.getId());
+        log.info("Return shipped: returnId={}, txId={}, carrier={}",
+                returnId, tx.getId(), carrierName.trim());
 
         notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Return Shipped",
                 "The buyer has shipped the return for \"" + tx.getItemTitle()
-                        + "\". Confirm receipt once it arrives.");
+                        + "\" via " + carrierName.trim() + ". Confirm receipt once it arrives.");
 
         return saved;
     }
