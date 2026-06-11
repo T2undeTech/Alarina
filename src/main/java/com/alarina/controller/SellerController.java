@@ -1,5 +1,6 @@
 package com.alarina.controller;
 
+import com.alarina.controller.dto.ReturnAcceptRequest;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.CancellationRequest;
@@ -32,7 +33,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.alarina.controller.dto.DispatchRequest;
-import com.alarina.controller.dto.ReturnAcceptRequest;
 import com.alarina.service.EscrowEngineService;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
@@ -460,26 +460,25 @@ public class SellerController {
     }
 
     /**
-     * Seller accepts a return and records the return-carrier details
-     * (REQUESTED → ACCEPTED). For a dispute-mandated return the service blocks
-     * rejection, so accepting — arranging the carrier — is the seller's only
-     * move here. The cost is recorded, not charged (Phase 7). Section 4.2.
+     * Seller accepts a return by providing their return address
+     * (REQUESTED → ACCEPTED). The buyer is the shipper in the return direction,
+     * so the seller's contribution at accept is the destination; the buyer
+     * records the carrier at ship-time. For a dispute-mandated return the
+     * service blocks rejection, so accepting is the seller's only move here.
+     * Section 4.2 (amended).
      */
     @PostMapping("/transactions/{id}/return-accept")
     public String acceptReturn(@AuthenticationPrincipal UserPrincipal principal,
                                @PathVariable Long id,
                                @RequestParam("returnId") Long returnId,
-                               @RequestParam("carrierName") String carrierName,
-                               @RequestParam("carrierPhone") String carrierPhone,
-                               @RequestParam("cost") BigDecimal cost,
+                               @RequestParam("returnAddress") String returnAddress,
                                RedirectAttributes flash) {
         User seller = principal.getUser();
         try {
-            returnService.acceptReturn(returnId, seller,
-                    new ReturnAcceptRequest(carrierName, carrierPhone, cost));
+            returnService.acceptReturn(returnId, seller, returnAddress);
             flash.addFlashAttribute("successMessage",
                     "Return accepted for transaction #" + id
-                            + ". The buyer can now ship the item back to you.");
+                            + ". The buyer can now ship the item back to your address.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
