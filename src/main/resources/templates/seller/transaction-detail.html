@@ -581,48 +581,44 @@
         <div th:switch="${returnRequest.status.name()}">
             <div th:case="'REQUESTED'">
                 <p class="text-muted small mb-3">
-                    Arrange a return carrier and record their details to accept this return. The cost
-                    is for your records only — it isn't charged through escrow.
+                    Provide your return address to accept this return. The buyer arranges the carrier
+                    and ships the item back to you; you confirm receipt once it arrives.
                 </p>
                 <form th:action="@{/seller/transactions/{id}/return-accept(id=${tx.id})}" method="post" class="mb-0"
-                      data-confirm="Accept this return with the carrier details entered?"
+                      data-confirm="Accept this return with the address entered? The buyer will ship the item back to it."
                       data-confirm-title="Accept return" data-confirm-label="Accept return">
                     <input type="hidden" name="returnId" th:value="${returnRequest.id}">
-                    <div class="row g-3">
-                        <div class="col-sm-6">
-                            <label class="form-label small fw-semibold">Carrier / rider name</label>
-                            <input type="text" name="carrierName" class="form-control" maxlength="150" required>
-                        </div>
-                        <div class="col-sm-6">
-                            <label class="form-label small fw-semibold">Carrier / rider phone</label>
-                            <input type="text" name="carrierPhone" class="form-control" maxlength="20" required>
-                        </div>
-                        <div class="col-sm-6">
-                            <label class="form-label small fw-semibold">Return cost (NGN)
-                                <span class="text-muted fw-normal">— for reference</span></label>
-                            <input type="number" name="cost" class="form-control" min="0" step="0.01" value="0" required>
-                        </div>
+                    <div class="mb-3">
+                        <label for="returnAddress"
+                               class="form-label small fw-semibold">Return address</label>
+                        <textarea id="returnAddress" name="returnAddress" class="form-control" rows="3"
+                                  maxlength="500" required
+                                  placeholder="Your full address — include a contact phone number and your preferred shipping method (e.g. GIG, local dispatch rider)."></textarea>
                     </div>
-                    <button type="submit" class="btn btn-alarina-primary mt-3">
+                    <button type="submit" class="btn btn-alarina-primary">
                         <i class="bi bi-check2 me-1"></i>Accept return
                     </button>
                 </form>
             </div>
 
             <div th:case="'ACCEPTED'">
-                <div class="border rounded p-3 bg-light mb-3" th:if="${returnLogistics != null}">
-                    <div class="text-muted small text-uppercase fw-semibold mb-1">Return carrier</div>
-                    <div><span th:text="${returnLogistics.carrierName}">Carrier</span>
-                        · <span th:text="${returnLogistics.carrierPhone}">Phone</span></div>
+                <div class="border rounded p-3 bg-light mb-3" th:if="${returnRequest.returnAddress != null}">
+                    <div class="text-muted small text-uppercase fw-semibold mb-1">Your return address</div>
+                    <div th:text="${returnRequest.returnAddress}">Address</div>
                 </div>
                 <div class="alert alert-light border small mb-0">
                     <i class="bi bi-hourglass-split me-1"></i>
-                    Return accepted. Waiting for the buyer to hand the item to the carrier and mark it
+                    Return accepted. Waiting for the buyer to ship the item back to you and mark it
                     shipped.
                 </div>
             </div>
 
             <div th:case="'IN_TRANSIT'">
+                <div class="border rounded p-3 bg-light mb-3" th:if="${returnLogistics != null}">
+                    <div class="text-muted small text-uppercase fw-semibold mb-1">Return carrier</div>
+                    <div><span th:text="${returnLogistics.carrierName}">Carrier</span>
+                        · <span th:text="${returnLogistics.carrierPhone}">Phone</span></div>
+                </div>
                 <p class="text-muted small mb-3">
                     The buyer has shipped the item back. Once it arrives and you've checked it, confirm
                     receipt<span th:if="${returnFromDispute}"> — this releases the buyer's refund and
