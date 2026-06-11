@@ -11,6 +11,7 @@ import com.alarina.model.enums.TransactionStatus;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.CancellationService;
 import com.alarina.service.DisputeService;
+import com.alarina.service.ReturnService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
 import java.math.BigDecimal;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.alarina.controller.dto.DispatchRequest;
+import com.alarina.controller.dto.ReturnAcceptRequest;
 import com.alarina.service.EscrowEngineService;
 import org.springframework.web.bind.annotation.ModelAttribute;
 
@@ -55,17 +57,20 @@ public class SellerController {
     private final EscrowEngineService escrowEngineService;
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
+    private final ReturnService returnService;
 
     public SellerController(TransactionService transactionService,
                             TransactionFeeService feeService,
                             EscrowEngineService escrowEngineService,
                             DisputeService disputeService,
-                            CancellationService cancellationService) {
+                            CancellationService cancellationService,
+                            ReturnService returnService) {
         this.transactionService = transactionService;
         this.feeService = feeService;
         this.escrowEngineService = escrowEngineService;
         this.disputeService = disputeService;
         this.cancellationService = cancellationService;
+        this.returnService = returnService;
     }
 
     /** Bare /seller → canonical dashboard URL. */
@@ -144,6 +149,19 @@ public class SellerController {
                     cancellationService.canRequestCancellation(tx, seller));
             model.addAttribute("declinedCancelRequest",
                     cancellationService.latestDeclinedRequestByRequester(tx, seller).orElse(null));
+
+            // Return context for the inline return card (Section 4.2). Mirrors the
+            // buyer page: the latest return on this tx (any status) drives a
+            // state-based card, with a dispute-mandated flag and the logistics
+            // carrier details for the accepted/shipped/received states.
+            Optional<ReturnService.ReturnSummary> returnSummary =
+                    returnService.latestReturnForTransaction(tx);
+            model.addAttribute("returnRequest",
+                    returnSummary.map(ReturnService.ReturnSummary::request).orElse(null));
+            model.addAttribute("returnFromDispute",
+                    returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
+            model.addAttribute("returnLogistics",
+                    returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
@@ -435,6 +453,56 @@ public class SellerController {
             disputeService.addMessage(id, seller, message);
             flash.addFlashAttribute("successMessage",
                     "Your message has been added to the dispute for transaction #" + id + ".");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller accepts a return and records the return-carrier details
+     * (REQUESTED → ACCEPTED). For a dispute-mandated return the service blocks
+     * rejection, so accepting — arranging the carrier — is the seller's only
+     * move here. The cost is recorded, not charged (Phase 7). Section 4.2.
+     */
+    @PostMapping("/transactions/{id}/return-accept")
+    public String acceptReturn(@AuthenticationPrincipal UserPrincipal principal,
+                               @PathVariable Long id,
+                               @RequestParam("returnId") Long returnId,
+                               @RequestParam("carrierName") String carrierName,
+                               @RequestParam("carrierPhone") String carrierPhone,
+                               @RequestParam("cost") BigDecimal cost,
+                               RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            returnService.acceptReturn(returnId, seller,
+                    new ReturnAcceptRequest(carrierName, carrierPhone, cost));
+            flash.addFlashAttribute("successMessage",
+                    "Return accepted for transaction #" + id
+                            + ". The buyer can now ship the item back to you.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller confirms receipt of a returned item (IN_TRANSIT → COMPLETED). For a
+     * dispute-mandated return this is the step that finally flips the escrow and
+     * the transaction to REFUNDED; for a voluntary return only the escrow flips.
+     * Section 4.2.
+     */
+    @PostMapping("/transactions/{id}/return-confirm")
+    public String confirmReturn(@AuthenticationPrincipal UserPrincipal principal,
+                                @PathVariable Long id,
+                                @RequestParam("returnId") Long returnId,
+                                RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            returnService.confirmReceived(returnId, seller);
+            flash.addFlashAttribute("successMessage",
+                    "Return receipt confirmed for transaction #" + id
+                            + ". The buyer's refund is being processed.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
