@@ -20,7 +20,9 @@ import com.alarina.repository.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
@@ -517,4 +519,28 @@ public class ReturnService {
         }
         return rr;
     }
+
+    /**
+     * The latest return on a transaction (any status), with its dispute-origin
+     * flag and logistics, for the inline return card on the transaction-detail
+     * pages. Read-only; computed inside the transaction so the controller can
+     * read the flag and the logistics under open-in-view=false without lazy
+     * surprises. Empty when the transaction has never had a return.
+     */
+    @Transactional(readOnly = true)
+    public Optional<ReturnSummary> latestReturnForTransaction(Transaction tx) {
+        return returnRequestRepository.findByTransaction(tx).stream()
+                .max(Comparator.comparing(ReturnRequest::getCreatedAt))
+                .map(rr -> new ReturnSummary(
+                        rr,
+                        rr.getDispute() != null,
+                        returnLogisticsRepository.findByReturnRequestId(rr.getId()).orElse(null)));
+    }
+
+    /**
+     * Flat view backing the return card: the return itself, whether it was
+     * mandated by a resolved dispute, and its logistics (null until accepted).
+     */
+    public record ReturnSummary(ReturnRequest request, boolean fromDispute,
+                                ReturnLogistics logistics) {}
 }
