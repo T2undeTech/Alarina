@@ -61,7 +61,7 @@ public class DisputeController {
         Dispute d = disputeService.resolve(id, principal.getUser(),
                 request.outcome(), request.notes(), request.notes(),
                 request.partialRefundAmount(),
-                request.faultType());
+                request.faultType(), false);
         return ResponseEntity.ok(toView(d));
     }
 
