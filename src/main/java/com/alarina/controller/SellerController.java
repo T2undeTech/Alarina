@@ -460,22 +460,41 @@ public class SellerController {
     }
 
     /**
-     * Seller accepts a return by providing their return address
-     * (REQUESTED → ACCEPTED). The buyer is the shipper in the return direction,
-     * so the seller's contribution at accept is the destination; the buyer
-     * records the carrier at ship-time. For a dispute-mandated return the
-     * service blocks rejection, so accepting is the seller's only move here.
-     * Section 4.2 (amended).
+     * Seller accepts a return by providing their return details
+     * (REQUESTED → ACCEPTED): address, contact phone, and preferred shipping
+     * method. Composed into the single returnAddress field — 4.2 keeps one
+     * column; 4.3 promotes phone/method to structured fields when the fee
+     * handshake needs the method as data. The buyer is the shipper and records
+     * the carrier at ship-time. For a dispute-mandated return the service
+     * blocks rejection, so accepting is the seller's only move here.
      */
     @PostMapping("/transactions/{id}/return-accept")
     public String acceptReturn(@AuthenticationPrincipal UserPrincipal principal,
                                @PathVariable Long id,
                                @RequestParam("returnId") Long returnId,
                                @RequestParam("returnAddress") String returnAddress,
+                               @RequestParam("sellerPhone") String sellerPhone,
+                               @RequestParam("shippingMethod") String shippingMethod,
                                RedirectAttributes flash) {
         User seller = principal.getUser();
+        if (returnAddress == null || returnAddress.isBlank()
+                || sellerPhone == null || sellerPhone.isBlank()
+                || shippingMethod == null || shippingMethod.isBlank()) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please provide the return address, a contact phone number, and a "
+                            + "preferred shipping method.");
+            return "redirect:/seller/transactions/" + id;
+        }
+        String composed = returnAddress.trim()
+                + " · Phone: " + sellerPhone.trim()
+                + " · Preferred: " + shippingMethod.trim();
+        if (composed.length() > 500) {
+            flash.addFlashAttribute("errorMessage",
+                    "Those return details are too long — please shorten the address.");
+            return "redirect:/seller/transactions/" + id;
+        }
         try {
-            returnService.acceptReturn(returnId, seller, returnAddress);
+            returnService.acceptReturn(returnId, seller, composed);
             flash.addFlashAttribute("successMessage",
                     "Return accepted for transaction #" + id
                             + ". The buyer can now ship the item back to your address.");
