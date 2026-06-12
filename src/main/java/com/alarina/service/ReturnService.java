@@ -13,10 +13,12 @@ import com.alarina.model.enums.EscrowStatus;
 import com.alarina.model.enums.LogisticsStatus;
 import com.alarina.model.enums.ReturnStatus;
 import com.alarina.model.enums.TransactionStatus;
+import com.alarina.model.enums.UserRole;
 import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.ReturnLogisticsRepository;
 import com.alarina.repository.ReturnRequestRepository;
 import com.alarina.repository.TransactionRepository;
+import com.alarina.repository.UserRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -58,6 +60,7 @@ public class ReturnService {
     private final EscrowRecordRepository escrowRecordRepository;
     private final NotificationService notificationService;
     private final DisputeService disputeService;
+    private final UserRepository userRepository;
     private final ReturnService self;
 
     public ReturnService(ReturnRequestRepository returnRequestRepository,
@@ -66,6 +69,7 @@ public class ReturnService {
                          EscrowRecordRepository escrowRecordRepository,
                          NotificationService notificationService,
                          DisputeService disputeService,
+                         UserRepository userRepository,
                          @Lazy ReturnService self) {
         this.returnRequestRepository = returnRequestRepository;
         this.returnLogisticsRepository = returnLogisticsRepository;
@@ -73,6 +77,7 @@ public class ReturnService {
         this.escrowRecordRepository = escrowRecordRepository;
         this.notificationService = notificationService;
         this.disputeService = disputeService;
+        this.userRepository = userRepository;
         this.self = self;
     }
 
@@ -495,6 +500,99 @@ public class ReturnService {
     }
 
 
+    // ── Scheduled stale-mandated-return monitor (Section 4.2 Stage 1b) ──
+
+    /**
+     * Watches dispute-mandated returns for stalls. Unlike the deadlock monitor
+     * above, this NEVER auto-escalates — the originating dispute is already
+     * resolved, so a stalled mandated return is an admin-attention problem,
+     * not a new dispute. Each live state has its own clock: REQUESTED →
+     * createdAt (seller owes the return address), ACCEPTED → respondedAt
+     * (buyer owes the shipment), IN_TRANSIT → logistics assignedAt (seller
+     * owes the receipt confirmation that releases the refund). The sweep
+     * touches only basic fields and IDs; per-item work goes through the
+     * @Lazy self proxy so findById's entity graph loads the transaction.
+     * Section 4.3 extends the same switch with the fee-handshake timestamps.
+     */
+    @Scheduled(fixedRateString = "#{T(com.alarina.config.EscrowConstants).MONITOR_INTERVAL_MS}",
+            initialDelay = 120000)
+    public void runMandatedReturnStaleMonitor() {
+        Instant now = Instant.now();
+        List<ReturnRequest> live = returnRequestRepository
+                .findByDisputeIsNotNullAndStatusIn(List.of(
+                        ReturnStatus.REQUESTED, ReturnStatus.ACCEPTED, ReturnStatus.IN_TRANSIT));
+
+        List<Long> staleIds = live.stream()
+                .filter(r -> {
+                    Instant clock = stateClock(r);
+                    return clock != null && now.isAfter(
+                            clock.plus(EscrowConstants.SELLER_DEADLINE_HOURS, ChronoUnit.HOURS));
+                })
+                .map(ReturnRequest::getId)
+                .toList();
+
+        log.info("Mandated-return stale monitor: {} live mandated return(s), {} stale",
+                live.size(), staleIds.size());
+
+        for (Long returnId : staleIds) {
+            try {
+                self.flagStaleMandatedReturn(returnId, now);
+            } catch (Exception e) {
+                log.error("Failed to flag stale mandated return {}: {}",
+                        returnId, e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
+     * Public so it can be invoked via the @Lazy self proxy — each flag gets
+     * its own transaction, and findById's entity graph eagerly loads the
+     * transaction for the notification copy. WARN fires on every run while
+     * stale; the admin notification fires only inside the crossing window
+     * (staleness under 2× the monitor interval — the widened window means a
+     * restart straddling one cycle can't swallow it, at the cost of typically
+     * two pings per stalled state). Never auto-escalates, never mutates state.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void flagStaleMandatedReturn(Long returnId, Instant now) {
+        ReturnRequest rr = returnRequestRepository.findById(returnId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Return not found: " + returnId));
+        Instant clock = stateClock(rr);
+        if (clock == null) {
+            return;
+        }
+        Instant threshold = clock.plus(EscrowConstants.SELLER_DEADLINE_HOURS, ChronoUnit.HOURS);
+        if (now.isBefore(threshold)) {
+            return;  // raced a state change since the sweep — no longer stale
+        }
+        String waitingOn = switch (rr.getStatus()) {
+            case REQUESTED  -> "the seller's return address";
+            case ACCEPTED   -> "the buyer to ship the item back";
+            case IN_TRANSIT -> "the seller to confirm receipt";
+            default         -> null;  // state moved on since the sweep
+        };
+        if (waitingOn == null) {
+            return;
+        }
+        Transaction tx = rr.getTransaction();
+        log.warn("Stale mandated return: returnId={}, txId={}, state={}, waiting on {}",
+                rr.getId(), tx.getId(), rr.getStatus(), waitingOn);
+
+        long staleMs = now.toEpochMilli() - threshold.toEpochMilli();
+        if (staleMs < 2L * EscrowConstants.MONITOR_INTERVAL_MS) {
+            String body = "Mandated return #" + rr.getId() + " on transaction #" + tx.getId()
+                    + " (\"" + tx.getItemTitle() + "\") has waited more than "
+                    + EscrowConstants.SELLER_DEADLINE_HOURS + " hours for " + waitingOn
+                    + ". The buyer's refund is blocked until it moves.";
+            for (User admin : userRepository.findByRole(UserRole.ADMIN)) {
+                notificationService.createInAppAndEmailNotification(
+                        admin, "Stalled Mandated Return", body);
+            }
+        }
+    }
+
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
     private ReturnRequest loadReturn(Long returnId) {
@@ -509,6 +607,23 @@ public class ReturnService {
                 + ". An admin will review and decide.";
         notificationService.createInAppAndEmailNotification(tx.getBuyer(), "Return Escalated", body);
         notificationService.createInAppAndEmailNotification(tx.getSeller(), "Return Escalated", body);
+    }
+
+    /**
+     * The per-state clock for a mandated return: when the current state began,
+     * which is what staleness is measured from. Touches only basic fields and
+     * the logistics repo (own implicit transaction) — safe to call from the
+     * un-transactional monitor sweep.
+     */
+    private Instant stateClock(ReturnRequest rr) {
+        return switch (rr.getStatus()) {
+            case REQUESTED  -> rr.getCreatedAt();
+            case ACCEPTED   -> rr.getRespondedAt() != null ? rr.getRespondedAt() : rr.getCreatedAt();
+            case IN_TRANSIT -> returnLogisticsRepository.findByReturnRequestId(rr.getId())
+                    .map(ReturnLogistics::getAssignedAt)
+                    .orElse(rr.getRespondedAt() != null ? rr.getRespondedAt() : rr.getCreatedAt());
+            default         -> null;
+        };
     }
 
 
