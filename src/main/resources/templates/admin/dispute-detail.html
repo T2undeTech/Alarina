@@ -129,6 +129,56 @@
         </div>
     </div>
 
+    <!-- Return (Section 4.2) — read-only view of the return on this dispute's
+         transaction. For a FAVOUR_BUYER refund-after-return resolution this is
+         where the admin tracks whether the item has gone back and the refund
+         has fired; resolution notes above are the snapshot, this is the live state. -->
+    <div class="alarina-card p-4 mb-4" th:if="${returnRequest != null}">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+            <h5 class="mb-0"><i class="bi bi-arrow-return-left me-2"></i>Return</h5>
+            <span class="badge"
+                  th:classappend="${returnRequest.status.name() == 'COMPLETED' ? 'bg-success'
+                                : (returnRequest.status.name() == 'REJECTED' ? 'bg-secondary'
+                                : (returnRequest.status.name() == 'ESCALATED' ? 'bg-danger'
+                                : (returnRequest.status.name() == 'IN_TRANSIT' ? 'bg-info text-dark'
+                                : 'bg-warning text-dark')))}"
+                  th:text="${returnRequest.status.name() == 'IN_TRANSIT' ? 'IN TRANSIT' : returnRequest.status.name()}">STATUS</span>
+        </div>
+        <div class="row g-3">
+            <div class="col-12" th:if="${returnFromDispute}">
+                <div class="small text-muted">
+                    <i class="bi bi-info-circle me-1"></i>Mandated by a dispute resolved in the buyer's
+                    favour — escrow is refunded only when the seller confirms the item is back.
+                </div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Opened</div>
+                <div th:text="${fmt.format(returnRequest.createdAt)}">date</div>
+            </div>
+            <div class="col-sm-6" th:if="${returnRequest.completedAt != null}">
+                <div class="text-muted small text-uppercase fw-semibold">Completed</div>
+                <div th:text="${fmt.format(returnRequest.completedAt)}">date</div>
+            </div>
+            <div class="col-12">
+                <div class="text-muted small text-uppercase fw-semibold">Reason</div>
+                <div class="border rounded p-3 bg-light" th:text="${returnRequest.reason}">Reason</div>
+            </div>
+            <div class="col-12" th:if="${returnRequest.returnAddress != null}">
+                <div class="text-muted small text-uppercase fw-semibold">Seller's return details</div>
+                <div class="border rounded p-3 bg-light" th:text="${returnRequest.returnAddress}">Address</div>
+            </div>
+            <div class="col-12" th:if="${returnLogistics != null}">
+                <div class="text-muted small text-uppercase fw-semibold">Return carrier</div>
+                <div>
+                    <span th:text="${returnLogistics.carrierName}">Carrier</span>
+                    · <span th:text="${returnLogistics.carrierPhone}">Phone</span>
+                    <span class="text-muted small"
+                          th:text="' · NGN ' + ${#numbers.formatDecimal(returnLogistics.cost, 1, 'COMMA', 2, 'POINT')} + ' (reference)'"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- DEFERRED → on hold, with countdown + resume -->
     <div class="alarina-card p-4 mb-4" th:if="${dispute.status.name() == 'DEFERRED'}">
         <h5 class="mb-3"><i class="bi bi-pause-circle me-2 text-dark"></i>On hold</h5>
