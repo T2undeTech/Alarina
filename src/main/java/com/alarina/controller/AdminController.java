@@ -11,6 +11,7 @@ import com.alarina.model.enums.KycStatus;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.DisputeService;
 import com.alarina.service.KycService;
+import com.alarina.service.ReturnService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -20,6 +21,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -55,14 +57,17 @@ public class AdminController {
 
     private final KycService kycService;
     private final DisputeService disputeService;
+    private final ReturnService returnService;
 
     private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter LOCAL_DT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
 
-    public AdminController(KycService kycService, DisputeService disputeService) {
+    public AdminController(KycService kycService, DisputeService disputeService,
+                           ReturnService returnService) {
         this.kycService = kycService;
         this.disputeService = disputeService;
+        this.returnService = returnService;
     }
 
     /** Bare /admin → canonical dashboard URL. */
@@ -171,6 +176,19 @@ public class AdminController {
                     LocalDate.now(WAT), dispute.getTransaction().getDeliveryDeadline()));
             model.addAttribute("disputeMessages",
                     disputeService.messagesForDispute(dispute));
+
+            // Return context (Section 4.2 Stage 3c): the latest return on this
+            // dispute's transaction, read-only. One active dispute and one open
+            // mandated return per transaction are both enforced, so the latest
+            // return is the relevant one here.
+            Optional<ReturnService.ReturnSummary> returnSummary =
+                    returnService.latestReturnForTransaction(dispute.getTransaction());
+            model.addAttribute("returnRequest",
+                    returnSummary.map(ReturnService.ReturnSummary::request).orElse(null));
+            model.addAttribute("returnFromDispute",
+                    returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
+            model.addAttribute("returnLogistics",
+                    returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             return "admin/dispute-detail";
         } catch (EntityValidationException ex) {
             redirectAttributes.addFlashAttribute("errorMessage",
