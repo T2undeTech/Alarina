@@ -32,4 +32,11 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Lo
 
     /** All return requests in a given status. */
     List<ReturnRequest> findByStatus(ReturnStatus status);
+
+    /**
+     * Dispute-mandated returns (dispute FK set) currently in any of the given
+     * states — feeds the stale-mandated-return monitor (Section 4.2 Stage 1b),
+     * which watches the live states for stalls that block a buyer's refund.
+     */
+    List<ReturnRequest> findByDisputeIsNotNullAndStatusIn(List<ReturnStatus> statuses);
 }
