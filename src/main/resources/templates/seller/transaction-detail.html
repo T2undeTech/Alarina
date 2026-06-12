@@ -652,26 +652,46 @@
 
                 <script>
                     (function () {
-                        var form = document.getElementById('returnAcceptForm');
-                        var btn = document.getElementById('returnAcceptBtn');
-                        var confirmBtn = document.getElementById('returnAcceptConfirm');
-                        var modalEl = document.getElementById('returnAcceptModal');
-                        if (!form || !btn || !confirmBtn || !modalEl || !window.bootstrap) return;
-                        var modal = new window.bootstrap.Modal(modalEl);
-                        btn.addEventListener('click', function () {
-                            if (!form.checkValidity()) { form.reportValidity(); return; }
-                            document.getElementById('reviewReturnAddress').textContent =
-                                document.getElementById('returnAddress').value;
-                            document.getElementById('reviewSellerPhone').textContent =
-                                document.getElementById('sellerPhone').value;
-                            document.getElementById('reviewShippingMethod').textContent =
-                                document.getElementById('shippingMethod').value;
-                            modal.show();
-                        });
-                        confirmBtn.addEventListener('click', function () {
-                            modal.hide();
-                            form.requestSubmit();
-                        });
+                        // Wired on DOMContentLoaded: this inline script is parsed
+                        // mid-page, BEFORE the layout's scripts fragment loads the
+                        // Bootstrap bundle at the end of <body>. Checking
+                        // window.bootstrap at parse time always fails and silently
+                        // disables the button — so the Modal is created lazily, at
+                        // click time, when the bundle is guaranteed loaded.
+                        function wire() {
+                            var form = document.getElementById('returnAcceptForm');
+                            var btn = document.getElementById('returnAcceptBtn');
+                            var confirmBtn = document.getElementById('returnAcceptConfirm');
+                            var modalEl = document.getElementById('returnAcceptModal');
+                            if (!form || !btn || !confirmBtn || !modalEl) return;
+                            btn.addEventListener('click', function () {
+                                if (!form.checkValidity()) { form.reportValidity(); return; }
+                                document.getElementById('reviewReturnAddress').textContent =
+                                    document.getElementById('returnAddress').value;
+                                document.getElementById('reviewSellerPhone').textContent =
+                                    document.getElementById('sellerPhone').value;
+                                document.getElementById('reviewShippingMethod').textContent =
+                                    document.getElementById('shippingMethod').value;
+                                if (window.bootstrap) {
+                                    window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                                } else {
+                                    // Bundle missing — degrade to a direct submit
+                                    // rather than a dead button.
+                                    form.requestSubmit();
+                                }
+                            });
+                            confirmBtn.addEventListener('click', function () {
+                                if (window.bootstrap) {
+                                    window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                                }
+                                form.requestSubmit();
+                            });
+                        }
+                        if (document.readyState === 'loading') {
+                            document.addEventListener('DOMContentLoaded', wire);
+                        } else {
+                            wire();
+                        }
                     })();
                 </script>
             </div>
