@@ -581,24 +581,99 @@
         <div th:switch="${returnRequest.status.name()}">
             <div th:case="'REQUESTED'">
                 <p class="text-muted small mb-3">
-                    Provide your return address to accept this return. The buyer arranges the carrier
+                    Provide your return details to accept this return. The buyer arranges the carrier
                     and ships the item back to you; you confirm receipt once it arrives.
                 </p>
-                <form th:action="@{/seller/transactions/{id}/return-accept(id=${tx.id})}" method="post" class="mb-0"
-                      data-confirm="Accept this return with the address entered? The buyer will ship the item back to it."
-                      data-confirm-title="Accept return" data-confirm-label="Accept return">
+                <form id="returnAcceptForm"
+                      th:action="@{/seller/transactions/{id}/return-accept(id=${tx.id})}"
+                      method="post" class="mb-0">
                     <input type="hidden" name="returnId" th:value="${returnRequest.id}">
                     <div class="mb-3">
-                        <label for="returnAddress"
-                               class="form-label small fw-semibold">Return address</label>
-                        <textarea id="returnAddress" name="returnAddress" class="form-control" rows="3"
-                                  maxlength="500" required
-                                  placeholder="Your full address — include a contact phone number and your preferred shipping method (e.g. GIG, local dispatch rider)."></textarea>
+                        <label for="returnAddress" class="form-label small fw-semibold">Return address</label>
+                        <textarea id="returnAddress" name="returnAddress" class="form-control" rows="2"
+                                  maxlength="380" required
+                                  placeholder="Your full address — street, area, city, state."></textarea>
                     </div>
-                    <button type="submit" class="btn btn-alarina-primary">
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label for="sellerPhone" class="form-label small fw-semibold">Contact phone</label>
+                            <input type="text" id="sellerPhone" name="sellerPhone" class="form-control"
+                                   maxlength="20" required placeholder="e.g. 0803 123 4567">
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="shippingMethod" class="form-label small fw-semibold">Preferred shipping method</label>
+                            <select id="shippingMethod" name="shippingMethod" class="form-select" required>
+                                <option value="" selected disabled>Select a method…</option>
+                                <option value="Standard Courier">Standard Courier</option>
+                                <option value="Local Dispatch">Local Dispatch</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="button" id="returnAcceptBtn" class="btn btn-alarina-primary mt-3">
                         <i class="bi bi-check2 me-1"></i>Accept return
                     </button>
                 </form>
+
+                <!-- Review modal — free text rendered via textContent only (injection-safe);
+                     no data-confirm on the form, so the shared interceptor stays out of the way. -->
+                <div class="modal fade" id="returnAcceptModal" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h5 class="modal-title">Accept return?</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                            <div class="modal-body">
+                                <p class="small text-muted mb-3">
+                                    The buyer will ship the item back using these details — double-check them.
+                                </p>
+                                <div class="mb-2">
+                                    <div class="text-muted small text-uppercase fw-semibold">Return address</div>
+                                    <div id="reviewReturnAddress">—</div>
+                                </div>
+                                <div class="mb-2">
+                                    <div class="text-muted small text-uppercase fw-semibold">Contact phone</div>
+                                    <div id="reviewSellerPhone">—</div>
+                                </div>
+                                <div class="mb-0">
+                                    <div class="text-muted small text-uppercase fw-semibold">Preferred shipping method</div>
+                                    <div id="reviewShippingMethod">—</div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Go back</button>
+                                <button type="button" id="returnAcceptConfirm" class="btn btn-alarina-primary">
+                                    <i class="bi bi-check2 me-1"></i>Accept return
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <script>
+                    (function () {
+                        var form = document.getElementById('returnAcceptForm');
+                        var btn = document.getElementById('returnAcceptBtn');
+                        var confirmBtn = document.getElementById('returnAcceptConfirm');
+                        var modalEl = document.getElementById('returnAcceptModal');
+                        if (!form || !btn || !confirmBtn || !modalEl || !window.bootstrap) return;
+                        var modal = new window.bootstrap.Modal(modalEl);
+                        btn.addEventListener('click', function () {
+                            if (!form.checkValidity()) { form.reportValidity(); return; }
+                            document.getElementById('reviewReturnAddress').textContent =
+                                document.getElementById('returnAddress').value;
+                            document.getElementById('reviewSellerPhone').textContent =
+                                document.getElementById('sellerPhone').value;
+                            document.getElementById('reviewShippingMethod').textContent =
+                                document.getElementById('shippingMethod').value;
+                            modal.show();
+                        });
+                        confirmBtn.addEventListener('click', function () {
+                            modal.hide();
+                            form.requestSubmit();
+                        });
+                    })();
+                </script>
             </div>
 
             <div th:case="'ACCEPTED'">
