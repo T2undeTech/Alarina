@@ -497,27 +497,39 @@
         <div th:switch="${returnRequest.status.name()}">
             <div th:case="'REQUESTED'" class="alert alert-light border small mb-0">
                 <i class="bi bi-hourglass-split me-1"></i>
-                Waiting for the seller to arrange the return carrier. You'll be able to ship the item
-                back once they have.
+                Waiting for the seller to provide their return address. You'll ship the item back
+                once they have.
             </div>
 
             <div th:case="'ACCEPTED'">
-                <div class="border rounded p-3 bg-light mb-3" th:if="${returnLogistics != null}">
-                    <div class="text-muted small text-uppercase fw-semibold mb-1">Return carrier</div>
-                    <div><span th:text="${returnLogistics.carrierName}">Carrier</span>
-                        · <span th:text="${returnLogistics.carrierPhone}">Phone</span></div>
-                    <div class="small text-muted"
-                         th:text="'Cost (for reference): NGN ' + ${#numbers.formatDecimal(returnLogistics.cost, 1, 'COMMA', 2, 'POINT')}">Cost</div>
+                <div class="border rounded p-3 bg-light mb-3" th:if="${returnRequest.returnAddress != null}">
+                    <div class="text-muted small text-uppercase fw-semibold mb-1">Ship the item back to</div>
+                    <div th:text="${returnRequest.returnAddress}">Address</div>
                 </div>
                 <p class="text-muted small mb-3">
-                    Hand the item to the carrier above, then mark it shipped so the seller knows it's
-                    on the way.
+                    Arrange a carrier, ship the item to the address above, then record the carrier's
+                    details here. The cost is for reference only — it isn't charged through escrow.
                 </p>
                 <form th:action="@{/buyer/transactions/{id}/return-ship(id=${tx.id})}" method="post" class="mb-0"
-                      data-confirm="Mark the return as shipped? This lets the seller know the item is on its way back."
+                      data-confirm="Mark the return as shipped with the carrier details entered? This lets the seller know the item is on its way back."
                       data-confirm-title="Mark return shipped" data-confirm-label="Mark as shipped">
                     <input type="hidden" name="returnId" th:value="${returnRequest.id}">
-                    <button type="submit" class="btn btn-alarina-primary">
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-semibold">Carrier / rider name</label>
+                            <input type="text" name="carrierName" class="form-control" maxlength="150" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-semibold">Carrier / rider phone</label>
+                            <input type="text" name="carrierPhone" class="form-control" maxlength="20" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-semibold">Return cost (NGN)
+                                <span class="text-muted fw-normal">— optional, for reference</span></label>
+                            <input type="number" name="cost" class="form-control" min="0" step="0.01">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-alarina-primary mt-3">
                         <i class="bi bi-truck me-1"></i>Mark return as shipped
                     </button>
                 </form>
