@@ -16,6 +16,7 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 /**
@@ -68,6 +69,34 @@ public class ReturnRequest {
     @Enumerated(EnumType.STRING)
     @Column(name = "fault_type", length = 20)
     private FaultType faultType;
+
+    // ── Return-fee handshake (Section 4.3) ──────────────────────────────
+    // The return shipping fee settles out-of-band (consistent with the Path X
+    // forward-fee model): the parties agree a figure, the seller transfers it
+    // directly to the buyer, and the buyer confirms receipt — which is the gate
+    // that unlocks markShipped. Only meaningful for mandated returns where the
+    // seller owes a contribution (SELLER_FAULT full, SHARED half); BUYER_FAULT,
+    // null-fault voluntary returns, and PICKUP returns skip the handshake. All
+    // nullable: unset until the parties move through the steps, and never set
+    // for returns that skip it. Money movement is recorded, never intermediated
+    // (Phase 7 leaves the refund payout item-price-only).
+
+    /** The return-shipping fee the parties agreed on, recorded on-platform. */
+    @Column(name = "agreed_fee", precision = 15, scale = 2)
+    private BigDecimal agreedFee;
+
+    /** When the seller marked the fee as transferred to the buyer. */
+    private Instant feeSentAt;
+
+    /** The seller's transfer reference for the fee (bank ref / free text). */
+    @Column(name = "fee_reference", length = 200)
+    private String feeReference;
+
+    /**
+     * When the buyer confirmed receipt of the fee. Non-null is the gate that
+     * unlocks markShipped for a return that requires a seller contribution.
+     */
+    private Instant feeConfirmedAt;
 
     /** Why the buyer wants to return the item. */
     @Column(nullable = false, length = 2000)
@@ -130,6 +159,18 @@ public class ReturnRequest {
 
     public FaultType getFaultType() { return faultType; }
     public void setFaultType(FaultType faultType) { this.faultType = faultType; }
+
+    public BigDecimal getAgreedFee() { return agreedFee; }
+    public void setAgreedFee(BigDecimal agreedFee) { this.agreedFee = agreedFee; }
+
+    public Instant getFeeSentAt() { return feeSentAt; }
+    public void setFeeSentAt(Instant feeSentAt) { this.feeSentAt = feeSentAt; }
+
+    public String getFeeReference() { return feeReference; }
+    public void setFeeReference(String feeReference) { this.feeReference = feeReference; }
+
+    public Instant getFeeConfirmedAt() { return feeConfirmedAt; }
+    public void setFeeConfirmedAt(Instant feeConfirmedAt) { this.feeConfirmedAt = feeConfirmedAt; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
