@@ -451,6 +451,12 @@ public class DisputeService {
                     ReturnRequest mandated = new ReturnRequest();
                     mandated.setTransaction(tx);
                     mandated.setDispute(d);
+                    // Carry the admin's fault attribution onto the return so the
+                    // markShipped fee-handshake gate (Section 4.3) is self-contained —
+                    // it reads faultType off the return row rather than re-deriving from
+                    // the dispute. May be null if the admin resolved without setting a
+                    // fault; the handshake treats null as "no seller fee owed".
+                    mandated.setFaultType(faultType);
                     mandated.setReason("Return mandated by dispute #" + d.getId()
                             + ", resolved in the buyer's favour.");
                     mandated.setStatus(ReturnStatus.REQUESTED);
