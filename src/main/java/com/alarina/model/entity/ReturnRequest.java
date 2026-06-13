@@ -1,5 +1,6 @@
 package com.alarina.model.entity;
 
+import com.alarina.model.enums.FaultType;
 import com.alarina.model.enums.ReturnStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -54,6 +55,19 @@ public class ReturnRequest {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "dispute_id")
     private Dispute dispute;
+
+    /**
+     * Fault attribution carried over from the resolving dispute, for a
+     * dispute-mandated return. Determines who bears the return shipping fee in
+     * the out-of-band handshake (Section 4.3): SELLER_FAULT — seller owes the
+     * full fee; SHARED — half; BUYER_FAULT — buyer pays their own, handshake
+     * skipped. NULL for ordinary buyer-raised (voluntary) returns, which carry
+     * no fault and skip the handshake naturally. Nullable: a new column on an
+     * existing table, and voluntary returns legitimately have no value.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fault_type", length = 20)
+    private FaultType faultType;
 
     /** Why the buyer wants to return the item. */
     @Column(nullable = false, length = 2000)
@@ -113,6 +127,9 @@ public class ReturnRequest {
 
     public Dispute getDispute() { return dispute; }
     public void setDispute(Dispute dispute) { this.dispute = dispute; }
+
+    public FaultType getFaultType() { return faultType; }
+    public void setFaultType(FaultType faultType) { this.faultType = faultType; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
