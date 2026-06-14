@@ -501,38 +501,169 @@
                 once they have.
             </div>
 
-            <div th:case="'ACCEPTED'">
+            <div th:case="'ACCEPTED'"
+                 th:with="feeGateClosed=${returnFeeOwed and returnRequest.feeConfirmedAt == null}">
                 <div class="border rounded p-3 bg-light mb-3" th:if="${returnRequest.returnAddress != null}">
                     <div class="text-muted small text-uppercase fw-semibold mb-1">Ship the item back to</div>
                     <div th:text="${returnRequest.returnAddress}">Address</div>
                 </div>
+
+                <!-- Fee handshake (Section 4.3): the seller covers return shipping
+                     for a buyer's-favour dispute. Confirm you've received the fee
+                     before shipping. Shown only while the fee is owed and not yet
+                     confirmed; the reference is your evidence to check your bank. -->
+                <div th:if="${feeGateClosed}" class="border rounded p-3 mb-3" style="background:#fff8ec;">
+                    <div class="fw-semibold mb-1">
+                        <i class="bi bi-cash-coin me-1"></i>Return shipping fee
+                    </div>
+
+                    <!-- Awaiting the seller to agree + send -->
+                    <p th:if="${returnRequest.feeSentAt == null}" class="small text-muted mb-0">
+                        <i class="bi bi-hourglass-split me-1"></i>
+                        The seller covers return shipping for this return. Waiting for them to agree a
+                        fee and transfer it to you<span th:if="${returnRequest.agreedFee != null}">
+                            — they've agreed
+                            <span class="fw-semibold"
+                                  th:text="'NGN ' + ${#numbers.formatDecimal(returnRequest.agreedFee, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span></span>.
+                        Once they mark it sent, confirm you've received it to unlock shipping.
+                    </p>
+
+                    <!-- Sent: show amount + reference, offer confirm -->
+                    <div th:if="${returnRequest.feeSentAt != null}">
+                        <p class="small text-muted mb-2">
+                            The seller has transferred the return fee to you. Check it against your bank
+                            using the reference below, then confirm — this unlocks shipping.
+                        </p>
+                        <div class="mb-2">
+                            <span class="text-muted small text-uppercase fw-semibold">Amount</span>
+                            <span class="fw-semibold font-monospace ms-1"
+                                  th:text="'NGN ' + ${#numbers.formatDecimal(returnRequest.agreedFee, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span>
+                        </div>
+                        <div class="mb-3">
+                            <span class="text-muted small text-uppercase fw-semibold">Transfer reference</span>
+                            <div class="font-monospace" th:text="${returnRequest.feeReference}">REF</div>
+                        </div>
+                        <form th:action="@{/buyer/transactions/{id}/return-confirm-fee(id=${tx.id})}"
+                              method="post" class="mb-0"
+                              data-confirm="Confirm you've received the return fee from the seller? You'll then be able to ship the item back."
+                              data-confirm-title="Confirm fee received" data-confirm-label="Confirm received">
+                            <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                            <button type="submit" class="btn btn-alarina-primary">
+                                <i class="bi bi-check2-circle me-1"></i>Confirm fee received
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
                 <p class="text-muted small mb-3">
                     Arrange a carrier, ship the item to the address above, then record the carrier's
                     details here. The cost is for reference only — it isn't charged through escrow.
                 </p>
-                <form th:action="@{/buyer/transactions/{id}/return-ship(id=${tx.id})}" method="post" class="mb-0"
-                      data-confirm="Mark the return as shipped with the carrier details entered? This lets the seller know the item is on its way back."
-                      data-confirm-title="Mark return shipped" data-confirm-label="Mark as shipped">
+
+                <!-- Ship form. Disabled until the fee is confirmed (the server also
+                     hard-blocks); the disabled copy names the pending buyer action,
+                     matching the server gate message. Carrier name/phone are free
+                     text — the review modal populates via textContent (injection-safe,
+                     same rule as the seller's accept modal). -->
+                <form id="returnShipForm"
+                      th:action="@{/buyer/transactions/{id}/return-ship(id=${tx.id})}" method="post" class="mb-0">
                     <input type="hidden" name="returnId" th:value="${returnRequest.id}">
                     <div class="row g-3">
                         <div class="col-sm-6">
-                            <label class="form-label small fw-semibold">Carrier / rider name</label>
-                            <input type="text" name="carrierName" class="form-control" maxlength="150" required>
+                            <label for="shipCarrierName" class="form-label small fw-semibold">Carrier / rider name</label>
+                            <input type="text" id="shipCarrierName" name="carrierName" class="form-control"
+                                   maxlength="150" th:disabled="${feeGateClosed}" required>
                         </div>
                         <div class="col-sm-6">
-                            <label class="form-label small fw-semibold">Carrier / rider phone</label>
-                            <input type="text" name="carrierPhone" class="form-control" maxlength="20" required>
+                            <label for="shipCarrierPhone" class="form-label small fw-semibold">Carrier / rider phone</label>
+                            <input type="text" id="shipCarrierPhone" name="carrierPhone" class="form-control"
+                                   maxlength="20" th:disabled="${feeGateClosed}" required>
                         </div>
                         <div class="col-sm-6">
-                            <label class="form-label small fw-semibold">Return cost (NGN)
+                            <label for="shipCost" class="form-label small fw-semibold">Return cost (NGN)
                                 <span class="text-muted fw-normal">— optional, for reference</span></label>
-                            <input type="number" name="cost" class="form-control" min="0" step="0.01">
+                            <input type="number" id="shipCost" name="cost" class="form-control"
+                                   min="0" step="0.01" th:disabled="${feeGateClosed}">
                         </div>
                     </div>
-                    <button type="submit" class="btn btn-alarina-primary mt-3">
+                    <button type="button" id="returnShipBtn" class="btn btn-alarina-primary mt-3"
+                            th:disabled="${feeGateClosed}">
                         <i class="bi bi-truck me-1"></i>Mark return as shipped
                     </button>
+                    <p th:if="${feeGateClosed}" class="small text-muted mt-2 mb-0">
+                        <i class="bi bi-lock me-1"></i>Confirm you've received the return fee first.
+                    </p>
                 </form>
+
+                <!-- Review modal — carrier name/phone via textContent only (injection-safe) -->
+                <div class="modal fade" id="returnShipModal" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h5 class="modal-title">Mark return as shipped?</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                            <div class="modal-body">
+                                <p class="small text-muted mb-3">
+                                    Double-check the carrier details before notifying the seller the item is on its way.
+                                </p>
+                                <div class="mb-2">
+                                    <div class="text-muted small text-uppercase fw-semibold">Carrier / rider name</div>
+                                    <div id="reviewShipCarrierName">—</div>
+                                </div>
+                                <div class="mb-0">
+                                    <div class="text-muted small text-uppercase fw-semibold">Carrier / rider phone</div>
+                                    <div id="reviewShipCarrierPhone">—</div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Go back</button>
+                                <button type="button" id="returnShipConfirm" class="btn btn-alarina-primary">
+                                    <i class="bi bi-truck me-1"></i>Mark as shipped
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <script>
+                    (function () {
+                        // Lazy modal wiring — same pattern as the seller accept modal:
+                        // the Bootstrap bundle loads at end of <body>, after this inline
+                        // script parses, so create the Modal at click time.
+                        function wire() {
+                            var form = document.getElementById('returnShipForm');
+                            var btn = document.getElementById('returnShipBtn');
+                            var confirmBtn = document.getElementById('returnShipConfirm');
+                            var modalEl = document.getElementById('returnShipModal');
+                            if (!form || !btn || !confirmBtn || !modalEl) return;
+                            btn.addEventListener('click', function () {
+                                if (btn.disabled) return;
+                                if (!form.checkValidity()) { form.reportValidity(); return; }
+                                document.getElementById('reviewShipCarrierName').textContent =
+                                    document.getElementById('shipCarrierName').value;
+                                document.getElementById('reviewShipCarrierPhone').textContent =
+                                    document.getElementById('shipCarrierPhone').value;
+                                if (window.bootstrap) {
+                                    window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                                } else {
+                                    form.requestSubmit();
+                                }
+                            });
+                            confirmBtn.addEventListener('click', function () {
+                                if (window.bootstrap) {
+                                    window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+                                }
+                                form.requestSubmit();
+                            });
+                        }
+                        if (document.readyState === 'loading') {
+                            document.addEventListener('DOMContentLoaded', wire);
+                        } else {
+                            wire();
+                        }
+                    })();
+                </script>
             </div>
 
             <div th:case="'IN_TRANSIT'" class="alert alert-light border small mb-0">
