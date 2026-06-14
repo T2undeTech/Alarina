@@ -506,6 +506,17 @@
                 <div class="border rounded p-3 bg-light mb-3" th:if="${returnRequest.returnAddress != null}">
                     <div class="text-muted small text-uppercase fw-semibold mb-1">Ship the item back to</div>
                     <div th:text="${returnRequest.returnAddress}">Address</div>
+                    <div class="mt-2" th:if="${returnRequest.returnContactPhone != null}">
+                        <span class="text-muted small text-uppercase fw-semibold">Seller contact</span>
+                        <span class="ms-1" th:text="${returnRequest.returnContactPhone}">phone</span>
+                    </div>
+                    <div class="mt-1" th:if="${returnRequest.shippingMethod != null}">
+                        <span class="text-muted small text-uppercase fw-semibold">Preferred method</span>
+                        <span class="ms-1" th:switch="${returnRequest.shippingMethod.name()}">
+                            <span th:case="'STANDARD_COURIER'">Standard Courier</span>
+                            <span th:case="'LOCAL_DISPATCH'">Local Dispatch</span>
+                        </span>
+                    </div>
                 </div>
 
                 <!-- Fee handshake (Section 4.3): the seller covers return shipping
@@ -560,24 +571,30 @@
                     details here. The cost is for reference only — it isn't charged through escrow.
                 </p>
 
-                <!-- Ship form. Disabled until the fee is confirmed (the server also
-                     hard-blocks); the disabled copy names the pending buyer action,
-                     matching the server gate message. Carrier name/phone are free
-                     text — the review modal populates via textContent (injection-safe,
-                     same rule as the seller's accept modal). -->
+                <!-- Ship form, branched by the seller's preferred method (4.3). Standard
+                     Courier captures courier + tracking; Local Dispatch captures rider
+                     name/phone + optional cost/vehicle reg. Legacy/null method falls back
+                     to the generic carrier fields. Disabled until the fee is confirmed
+                     (server also hard-blocks); disabled copy names the buyer's action.
+                     Free-text fields populate the review modal via textContent. -->
                 <form id="returnShipForm"
-                      th:action="@{/buyer/transactions/{id}/return-ship(id=${tx.id})}" method="post" class="mb-0">
+                      th:action="@{/buyer/transactions/{id}/return-ship(id=${tx.id})}" method="post" class="mb-0"
+                      th:with="method=${returnRequest.shippingMethod != null ? returnRequest.shippingMethod.name() : 'NONE'}">
                     <input type="hidden" name="returnId" th:value="${returnRequest.id}">
-                    <div class="row g-3">
+
+                    <!-- STANDARD_COURIER: courier + tracking number -->
+                    <div th:if="${method == 'STANDARD_COURIER'}" class="row g-3">
                         <div class="col-sm-6">
-                            <label for="shipCarrierName" class="form-label small fw-semibold">Carrier / rider name</label>
+                            <label for="shipCarrierName" class="form-label small fw-semibold">Courier</label>
                             <input type="text" id="shipCarrierName" name="carrierName" class="form-control"
-                                   maxlength="150" th:disabled="${feeGateClosed}" required>
+                                   maxlength="150" placeholder="e.g. GIG, DHL, Red Star"
+                                   th:disabled="${feeGateClosed}" required>
                         </div>
                         <div class="col-sm-6">
-                            <label for="shipCarrierPhone" class="form-label small fw-semibold">Carrier / rider phone</label>
+                            <label for="shipCarrierPhone" class="form-label small fw-semibold">Tracking number</label>
                             <input type="text" id="shipCarrierPhone" name="carrierPhone" class="form-control"
-                                   maxlength="20" th:disabled="${feeGateClosed}" required>
+                                   maxlength="100" placeholder="Tracking / waybill number"
+                                   th:disabled="${feeGateClosed}" required>
                         </div>
                         <div class="col-sm-6">
                             <label for="shipCost" class="form-label small fw-semibold">Return cost (NGN)
@@ -586,6 +603,56 @@
                                    min="0" step="0.01" th:disabled="${feeGateClosed}">
                         </div>
                     </div>
+
+                    <!-- LOCAL_DISPATCH: rider name/phone + optional cost + optional vehicle reg -->
+                    <div th:if="${method == 'LOCAL_DISPATCH'}" class="row g-3">
+                        <div class="col-sm-6">
+                            <label for="shipCarrierNameLD" class="form-label small fw-semibold">Rider name</label>
+                            <input type="text" id="shipCarrierNameLD" name="carrierName" class="form-control"
+                                   maxlength="150" placeholder="Dispatch rider's name"
+                                   th:disabled="${feeGateClosed}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="shipCarrierPhoneLD" class="form-label small fw-semibold">Rider phone</label>
+                            <input type="text" id="shipCarrierPhoneLD" name="carrierPhone" class="form-control"
+                                   maxlength="20" placeholder="Rider's phone number"
+                                   th:disabled="${feeGateClosed}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="shipCostLD" class="form-label small fw-semibold">Return cost (NGN)
+                                <span class="text-muted fw-normal">— optional, for reference</span></label>
+                            <input type="number" id="shipCostLD" name="cost" class="form-control"
+                                   min="0" step="0.01" th:disabled="${feeGateClosed}">
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="shipVehicleReg" class="form-label small fw-semibold">Vehicle reg
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <input type="text" id="shipVehicleReg" name="vehicleReg" class="form-control"
+                                   maxlength="20" placeholder="e.g. ABC-123-XY"
+                                   th:disabled="${feeGateClosed}">
+                        </div>
+                    </div>
+
+                    <!-- Fallback (legacy/null method): generic carrier fields -->
+                    <div th:if="${method == 'NONE'}" class="row g-3">
+                        <div class="col-sm-6">
+                            <label for="shipCarrierNameG" class="form-label small fw-semibold">Carrier / rider name</label>
+                            <input type="text" id="shipCarrierNameG" name="carrierName" class="form-control"
+                                   maxlength="150" th:disabled="${feeGateClosed}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="shipCarrierPhoneG" class="form-label small fw-semibold">Carrier / rider phone</label>
+                            <input type="text" id="shipCarrierPhoneG" name="carrierPhone" class="form-control"
+                                   maxlength="20" th:disabled="${feeGateClosed}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="shipCostG" class="form-label small fw-semibold">Return cost (NGN)
+                                <span class="text-muted fw-normal">— optional, for reference</span></label>
+                            <input type="number" id="shipCostG" name="cost" class="form-control"
+                                   min="0" step="0.01" th:disabled="${feeGateClosed}">
+                        </div>
+                    </div>
+
                     <button type="button" id="returnShipBtn" class="btn btn-alarina-primary mt-3"
                             th:disabled="${feeGateClosed}">
                         <i class="bi bi-truck me-1"></i>Mark return as shipped
@@ -640,10 +707,13 @@
                             btn.addEventListener('click', function () {
                                 if (btn.disabled) return;
                                 if (!form.checkValidity()) { form.reportValidity(); return; }
+                                // Field ids vary by method branch — read whichever rendered.
+                                var nameInput = form.querySelector('input[name="carrierName"]');
+                                var phoneInput = form.querySelector('input[name="carrierPhone"]');
                                 document.getElementById('reviewShipCarrierName').textContent =
-                                    document.getElementById('shipCarrierName').value;
+                                    nameInput ? nameInput.value : '';
                                 document.getElementById('reviewShipCarrierPhone').textContent =
-                                    document.getElementById('shipCarrierPhone').value;
+                                    phoneInput ? phoneInput.value : '';
                                 if (window.bootstrap) {
                                     window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
                                 } else {
