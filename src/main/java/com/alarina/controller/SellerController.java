@@ -162,6 +162,8 @@ public class SellerController {
                     returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
             model.addAttribute("returnLogistics",
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
+            model.addAttribute("returnFeeOwed",
+                    returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
@@ -521,6 +523,54 @@ public class SellerController {
             flash.addFlashAttribute("successMessage",
                     "Return receipt confirmed for transaction #" + id
                             + ". The buyer's refund is being processed.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller records the agreed return-shipping fee (first handshake step,
+     * Section 4.3). Only for a return where the seller owes a contribution
+     * (SELLER_FAULT/SHARED); the service re-checks party, ACCEPTED state, and
+     * fee-owed. The fee settles out-of-band — this records the figure.
+     */
+    @PostMapping("/transactions/{id}/return-agree-fee")
+    public String agreeReturnFee(@AuthenticationPrincipal UserPrincipal principal,
+                                 @PathVariable Long id,
+                                 @RequestParam("returnId") Long returnId,
+                                 @RequestParam("fee") BigDecimal fee,
+                                 RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            returnService.agreeFee(returnId, seller, fee);
+            flash.addFlashAttribute("successMessage",
+                    "Return fee recorded for transaction #" + id
+                            + ". Transfer it to the buyer, then mark it sent.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller marks the agreed fee transferred to the buyer (second handshake
+     * step, Section 4.3), recording the transfer reference. The buyer confirms
+     * receipt before they can ship. The service re-checks party, ACCEPTED state,
+     * fee-owed, and that a fee was agreed first.
+     */
+    @PostMapping("/transactions/{id}/return-fee-sent")
+    public String markReturnFeeSent(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    @RequestParam("returnId") Long returnId,
+                                    @RequestParam("reference") String reference,
+                                    RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            returnService.markFeeSent(returnId, seller, reference);
+            flash.addFlashAttribute("successMessage",
+                    "Return fee marked as sent for transaction #" + id
+                            + ". Waiting for the buyer to confirm they've received it.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
