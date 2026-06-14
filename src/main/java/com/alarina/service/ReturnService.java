@@ -192,7 +192,8 @@ public class ReturnService {
 
     @Transactional(rollbackFor = Exception.class)
     public ReturnRequest acceptReturn(Long returnId, User seller,
-                                      String returnAddress) {
+                                      String returnAddress, String contactPhone,
+                                      ReturnShippingMethod shippingMethod) {
         ReturnRequest rr = loadReturn(returnId);
         Transaction tx = rr.getTransaction();
 
@@ -208,11 +209,23 @@ public class ReturnService {
             throw new EntityValidationException(
                     "A return address is required to accept a return");
         }
+        if (contactPhone == null || contactPhone.isBlank()) {
+            throw new EntityValidationException(
+                    "A contact phone is required to accept a return");
+        }
+        if (shippingMethod == null) {
+            throw new EntityValidationException(
+                    "A preferred shipping method is required to accept a return");
+        }
 
         // The buyer is the shipper in the return direction, so the seller's
-        // contribution at accept is the destination. The logistics record is
-        // created at ship-time, when the buyer engages the carrier.
+        // contribution at accept is the destination + how to send it. Address,
+        // contact phone, and method are stored as separate typed fields (4.3
+        // promoted them out of the old composite string). The logistics record
+        // is created at ship-time, when the buyer engages the carrier.
         rr.setReturnAddress(returnAddress.trim());
+        rr.setReturnContactPhone(contactPhone.trim());
+        rr.setShippingMethod(shippingMethod);
         rr.setStatus(ReturnStatus.ACCEPTED);
         rr.setRespondedAt(Instant.now());
         ReturnRequest saved = returnRequestRepository.save(rr);
