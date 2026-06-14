@@ -229,6 +229,8 @@ public class BuyerController {
                     returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
             model.addAttribute("returnLogistics",
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
+            model.addAttribute("returnFeeOwed",
+                    returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
             return "buyer/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
@@ -489,6 +491,30 @@ public class BuyerController {
             flash.addFlashAttribute("successMessage",
                     "Return marked as shipped for transaction #" + id
                             + ". The seller will confirm receipt and your refund will be released.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer confirms receipt of the return fee the seller transferred (third
+     * handshake step, Section 4.3). This is the gate that unlocks markShipped
+     * for a seller-fault return — the buyer checks the transfer against their
+     * bank using the reference, then confirms. The service re-checks party,
+     * ACCEPTED state, fee-owed, and that the seller marked it sent first.
+     */
+    @PostMapping("/transactions/{id}/return-confirm-fee")
+    public String confirmReturnFee(@AuthenticationPrincipal UserPrincipal principal,
+                                   @PathVariable Long id,
+                                   @RequestParam("returnId") Long returnId,
+                                   RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        try {
+            returnService.confirmFeeReceived(returnId, buyer);
+            flash.addFlashAttribute("successMessage",
+                    "Return fee confirmed for transaction #" + id
+                            + ". You can now ship the item back.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
