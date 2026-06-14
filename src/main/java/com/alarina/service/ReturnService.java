@@ -803,13 +803,16 @@ public class ReturnService {
                 .map(rr -> new ReturnSummary(
                         rr,
                         rr.getDispute() != null,
+                        sellerOwesReturnFee(rr),
                         returnLogisticsRepository.findByReturnRequestId(rr.getId()).orElse(null)));
     }
 
     /**
      * Flat view backing the return card: the return itself, whether it was
-     * mandated by a resolved dispute, and its logistics (null until accepted).
+     * mandated by a resolved dispute, whether the seller owes a return-fee
+     * contribution (drives the fee-handshake UI — single source of truth via
+     * sellerOwesReturnFee), and its logistics (null until accepted).
      */
     public record ReturnSummary(ReturnRequest request, boolean fromDispute,
-                                ReturnLogistics logistics) {}
+                                boolean feeOwed, ReturnLogistics logistics) {}
 }
