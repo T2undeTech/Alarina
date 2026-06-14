@@ -701,7 +701,83 @@
                     <div class="text-muted small text-uppercase fw-semibold mb-1">Your return address</div>
                     <div th:text="${returnRequest.returnAddress}">Address</div>
                 </div>
-                <div class="alert alert-light border small mb-0">
+
+                <!-- Fee handshake (Section 4.3): only when the seller owes a
+                     contribution (SELLER_FAULT/SHARED). A 3-state mini-flow driven
+                     by which timestamps are set; once the buyer confirms receipt
+                     the plain waiting-for-ship alert takes over. -->
+                <th:block th:if="${returnFeeOwed and returnRequest.feeConfirmedAt == null}">
+                    <div class="border rounded p-3 mb-3" style="background:#fff8ec;">
+                        <div class="fw-semibold mb-1">
+                            <i class="bi bi-cash-coin me-1"></i>Return shipping fee
+                        </div>
+                        <p class="small text-muted mb-3">
+                            This return follows a dispute resolved in the buyer's favour, so you cover
+                            the return shipping. Agree a fee with the buyer, transfer it to them
+                            directly, then record it here. The buyer confirms receipt before they ship
+                            the item back. (The fee settles outside escrow — this just records it.)
+                        </p>
+
+                        <!-- Step 1: agree the fee (no agreedFee yet) -->
+                        <form th:if="${returnRequest.agreedFee == null}"
+                              th:action="@{/seller/transactions/{id}/return-agree-fee(id=${tx.id})}"
+                              method="post" class="mb-0"
+                              data-confirm="Record this return fee? You'll then transfer it to the buyer and mark it sent."
+                              data-confirm-title="Record return fee" data-confirm-label="Record fee">
+                            <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                            <label class="form-label small fw-semibold">Agreed return fee (NGN)</label>
+                            <div class="input-group" style="max-width: 320px;">
+                                <span class="input-group-text">NGN</span>
+                                <input type="number" name="fee" class="form-control" min="0.01"
+                                       step="0.01" required placeholder="e.g. 2500.00">
+                                <button type="submit" class="btn btn-alarina-primary">
+                                    <i class="bi bi-check2 me-1"></i>Record fee
+                                </button>
+                            </div>
+                        </form>
+
+                        <!-- Step 2: mark sent (agreedFee set, not yet sent) -->
+                        <div th:if="${returnRequest.agreedFee != null and returnRequest.feeSentAt == null}">
+                            <div class="mb-3">
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                    <i class="bi bi-check2 me-1"></i>Fee agreed</span>
+                                <span class="ms-2">Transfer
+                                    <span class="fw-semibold font-monospace"
+                                          th:text="'NGN ' + ${#numbers.formatDecimal(returnRequest.agreedFee, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span>
+                                    to the buyer, then record the transfer reference below.</span>
+                            </div>
+                            <form th:action="@{/seller/transactions/{id}/return-fee-sent(id=${tx.id})}"
+                                  method="post" class="mb-0"
+                                  data-confirm="Mark the fee as sent? The buyer will be asked to confirm they've received it."
+                                  data-confirm-title="Mark fee sent" data-confirm-label="Mark as sent">
+                                <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                                <label class="form-label small fw-semibold">Transfer reference</label>
+                                <input type="text" name="reference" class="form-control mb-2"
+                                       maxlength="200" required
+                                       placeholder="Bank transfer reference / narration the buyer will see">
+                                <button type="submit" class="btn btn-alarina-primary">
+                                    <i class="bi bi-send me-1"></i>Mark fee as sent
+                                </button>
+                            </form>
+                        </div>
+
+                        <!-- Step 3: sent, awaiting buyer confirmation -->
+                        <div th:if="${returnRequest.feeSentAt != null}" class="small mb-0">
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                <i class="bi bi-check2-all me-1"></i>Fee sent</span>
+                            <span class="ms-2 text-muted">Waiting for the buyer to confirm they've
+                                received the
+                                <span class="fw-semibold"
+                                      th:text="'NGN ' + ${#numbers.formatDecimal(returnRequest.agreedFee, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span>
+                                fee before they ship the item back.</span>
+                        </div>
+                    </div>
+                </th:block>
+
+                <!-- Waiting for the buyer to ship — shown when no fee is owed, or
+                     once the buyer has confirmed the fee. -->
+                <div th:if="${!returnFeeOwed or returnRequest.feeConfirmedAt != null}"
+                     class="alert alert-light border small mb-0">
                     <i class="bi bi-hourglass-split me-1"></i>
                     Return accepted. Waiting for the buyer to ship the item back to you and mark it
                     shipped.
