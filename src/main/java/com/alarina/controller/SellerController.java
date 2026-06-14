@@ -8,6 +8,7 @@ import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.DisputeStatus;
+import com.alarina.model.enums.ReturnShippingMethod;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.CancellationService;
@@ -487,16 +488,21 @@ public class SellerController {
                             + "preferred shipping method.");
             return "redirect:/seller/transactions/" + id;
         }
-        String composed = returnAddress.trim()
-                + " · Phone: " + sellerPhone.trim()
-                + " · Preferred: " + shippingMethod.trim();
-        if (composed.length() > 500) {
+        if (returnAddress.trim().length() > 500) {
             flash.addFlashAttribute("errorMessage",
-                    "Those return details are too long — please shorten the address.");
+                    "That return address is too long — please shorten it.");
+            return "redirect:/seller/transactions/" + id;
+        }
+        ReturnShippingMethod method;
+        try {
+            method = ReturnShippingMethod.valueOf(shippingMethod.trim());
+        } catch (IllegalArgumentException e) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please choose a valid shipping method.");
             return "redirect:/seller/transactions/" + id;
         }
         try {
-            returnService.acceptReturn(returnId, seller, composed);
+            returnService.acceptReturn(returnId, seller, returnAddress, sellerPhone, method);
             flash.addFlashAttribute("successMessage",
                     "Return accepted for transaction #" + id
                             + ". The buyer can now ship the item back to your address.");
