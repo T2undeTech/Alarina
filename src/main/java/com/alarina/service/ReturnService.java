@@ -9,11 +9,7 @@ import com.alarina.model.entity.ReturnLogistics;
 import com.alarina.model.entity.ReturnRequest;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
-import com.alarina.model.enums.EscrowStatus;
-import com.alarina.model.enums.LogisticsStatus;
-import com.alarina.model.enums.ReturnStatus;
-import com.alarina.model.enums.TransactionStatus;
-import com.alarina.model.enums.UserRole;
+import com.alarina.model.enums.*;
 import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.ReturnLogisticsRepository;
 import com.alarina.repository.ReturnRequestRepository;
@@ -233,6 +229,127 @@ public class ReturnService {
         return saved;
     }
 
+    // ── Return-fee handshake (Section 4.3) ──────────────────────────────
+    // Out-of-band settlement of the return shipping fee: the parties agree a
+    // figure, the seller transfers it to the buyer directly, the seller records
+    // it sent, and the buyer confirms receipt — which is the gate that unlocks
+    // markShipped. All three steps require the return to be ACCEPTED (address
+    // given, not yet shipped) and require the seller to actually owe a fee.
+
+    /** Seller records the agreed return-shipping fee (first handshake step). */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest agreeFee(Long returnId, User seller, BigDecimal fee) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException("Only the seller can set the return fee");
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee to agree — the buyer ships directly.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "The return fee can only be set while the return is ACCEPTED. Current: "
+                            + rr.getStatus());
+        }
+        if (fee == null || fee.signum() <= 0) {
+            throw new EntityValidationException("The return fee must be a positive amount.");
+        }
+
+        rr.setAgreedFee(fee);
+        ReturnRequest saved = returnRequestRepository.save(rr);
+        log.info("Return fee agreed: returnId={}, txId={}, fee={}", returnId, tx.getId(), fee);
+
+        notificationService.createInAppNotification(
+                tx.getBuyer(),
+                "Return Fee Agreed",
+                "The seller set the return shipping fee for \"" + tx.getItemTitle()
+                        + "\" at NGN " + fee + ". They'll transfer it to you and mark it sent.");
+
+        return saved;
+    }
+
+    /** Seller marks the agreed fee as transferred to the buyer (second step). */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest markFeeSent(Long returnId, User seller, String reference) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException("Only the seller can mark the return fee sent");
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee to send.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "The return fee can only be marked sent while the return is ACCEPTED. Current: "
+                            + rr.getStatus());
+        }
+        if (rr.getAgreedFee() == null) {
+            throw new InvalidStateException(
+                    "Agree the return fee before marking it sent.");
+        }
+        if (reference == null || reference.isBlank()) {
+            throw new EntityValidationException(
+                    "A transfer reference is required when marking the fee sent.");
+        }
+
+        rr.setFeeSentAt(Instant.now());
+        rr.setFeeReference(reference.trim());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+        log.info("Return fee marked sent: returnId={}, txId={}, ref={}",
+                returnId, tx.getId(), reference.trim());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Return Fee Sent",
+                "The seller sent the NGN " + rr.getAgreedFee() + " return fee for \""
+                        + tx.getItemTitle() + "\" (ref: " + reference.trim()
+                        + "). Confirm you've received it, then ship the item back.");
+
+        return saved;
+    }
+
+    /** Buyer confirms receipt of the fee — the gate that unlocks shipping (third step). */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest confirmFeeReceived(Long returnId, User buyer) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException("Only the buyer can confirm the return fee");
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee to confirm.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "The return fee can only be confirmed while the return is ACCEPTED. Current: "
+                            + rr.getStatus());
+        }
+        if (rr.getFeeSentAt() == null) {
+            throw new InvalidStateException(
+                    "The seller hasn't marked the fee sent yet.");
+        }
+
+        rr.setFeeConfirmedAt(Instant.now());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+        log.info("Return fee confirmed received: returnId={}, txId={}", returnId, tx.getId());
+
+        notificationService.createInAppNotification(
+                tx.getSeller(),
+                "Return Fee Confirmed",
+                "The buyer confirmed receipt of the return fee for \"" + tx.getItemTitle()
+                        + "\". They can now ship the item back.");
+
+        return saved;
+    }
+
     // ── Seller rejects ──────────────────────────────────────────────────
 
     @Transactional(rollbackFor = Exception.class)
@@ -292,6 +409,19 @@ public class ReturnService {
                 || carrierPhone == null || carrierPhone.isBlank()) {
             throw new EntityValidationException(
                     "Carrier name and phone are required to mark a return as shipped");
+        }
+
+        // Fee-handshake gate (Section 4.3): when the seller owes a return-fee
+        // contribution, the buyer can't ship until they've confirmed the fee
+        // landed. Read off the return's own faultType (self-contained — no
+        // dispute re-derivation); voluntary returns (null fault) and BUYER_FAULT
+        // skip naturally. PICKUP returns have no carrier leg and settle no fee,
+        // so they're exempt regardless of fault.
+        if (tx.getDeliveryMode() != DeliveryMode.PICKUP
+                && sellerOwesReturnFee(rr)
+                && rr.getFeeConfirmedAt() == null) {
+            throw new InvalidStateException(
+                    "Confirm you've received the return fee from the seller before shipping.");
         }
 
         // The buyer engages the carrier in the return direction, so the
@@ -594,6 +724,20 @@ public class ReturnService {
 
 
     // ── Helpers ─────────────────────────────────────────────────────────
+
+    /**
+     * Whether the seller owes a return-shipping-fee contribution for this
+     * return, read off the fault attribution carried from the dispute. Drives
+     * both the handshake methods (no handshake when nothing is owed) and the
+     * markShipped gate (no fee gate when nothing is owed). SELLER_FAULT — full;
+     * SHARED — half; BUYER_FAULT or null (voluntary return) — nothing, so the
+     * buyer ships directly. PICKUP is handled separately in the gate (no
+     * logistics, no fee regardless of fault).
+     */
+    private boolean sellerOwesReturnFee(ReturnRequest rr) {
+        FaultType fault = rr.getFaultType();
+        return fault == FaultType.SELLER_FAULT || fault == FaultType.SHARED;
+    }
 
     private ReturnRequest loadReturn(Long returnId) {
         return returnRequestRepository.findById(returnId)
