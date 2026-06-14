@@ -1,6 +1,7 @@
 package com.alarina.model.entity;
 
 import com.alarina.model.enums.FaultType;
+import com.alarina.model.enums.ReturnShippingMethod;
 import com.alarina.model.enums.ReturnStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -113,6 +114,28 @@ public class ReturnRequest {
     @Column(length = 500)
     private String returnAddress;
 
+    /**
+     * The seller's contact phone for the return, set at accept. Promoted out of
+     * the old composite returnAddress string (Section 4.3) so it's queryable and
+     * can surface as the destination contact on the buyer's Local Dispatch ship
+     * form. Nullable: new column on an existing table; legacy returns keep their
+     * phone inside the old returnAddress blob and read null here.
+     */
+    @Column(name = "return_contact_phone", length = 20)
+    private String returnContactPhone;
+
+    /**
+     * The seller's preferred return shipping method, set at accept. Drives the
+     * buyer's ship-form branch (and, in 4.3's next step, the Local Dispatch
+     * collection code). Promoted out of the old composite returnAddress string
+     * into a typed field so the branch is typo-proof. Nullable: new column on an
+     * existing table; legacy returns read null (their method is historical text
+     * in the old blob, and they're all COMPLETED).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "return_shipping_method", length = 20)
+    private ReturnShippingMethod shippingMethod;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private ReturnStatus status;
@@ -177,6 +200,12 @@ public class ReturnRequest {
 
     public String getReturnAddress() { return returnAddress; }
     public void setReturnAddress(String returnAddress) { this.returnAddress = returnAddress; }
+
+    public String getReturnContactPhone() { return returnContactPhone; }
+    public void setReturnContactPhone(String returnContactPhone) { this.returnContactPhone = returnContactPhone; }
+
+    public ReturnShippingMethod getShippingMethod() { return shippingMethod; }
+    public void setShippingMethod(ReturnShippingMethod shippingMethod) { this.shippingMethod = shippingMethod; }
 
     public ReturnStatus getStatus() { return status; }
     public void setStatus(ReturnStatus status) { this.status = status; }
