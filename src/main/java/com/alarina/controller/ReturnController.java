@@ -7,9 +7,11 @@ import com.alarina.controller.dto.ReturnRequestCreate;
 import com.alarina.controller.dto.ReturnRequestView;
 import com.alarina.controller.dto.ReturnShipRequest;
 import com.alarina.exception.EntityValidationException;
+import com.alarina.model.enums.ReturnShippingMethod;
 import com.alarina.model.entity.ReturnRequest;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.ReturnShippingMethod;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.ReturnService;
 import com.alarina.service.UserPrivacyService;
@@ -63,14 +65,22 @@ public class ReturnController {
         return ResponseEntity.ok(toView(rr));
     }
 
-    /** Seller-only. Accepts the return by providing the seller's return address. */
+    /** Seller-only. Accepts the return: return address, contact phone, and
+     *  preferred shipping method (the enum name, mapped via valueOf). */
     @PostMapping("/{id}/accept")
     public ResponseEntity<ReturnRequestView> accept(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id,
             @Valid @RequestBody ReturnAcceptRequest request) {
+        ReturnShippingMethod method;
+        try {
+            method = ReturnShippingMethod.valueOf(request.shippingMethod().trim());
+        } catch (IllegalArgumentException e) {
+            throw new EntityValidationException(
+                    "Invalid shipping method: " + request.shippingMethod());
+        }
         ReturnRequest rr = returnService.acceptReturn(id, principal.getUser(),
-                request.returnAddress());
+                request.returnAddress(), request.contactPhone(), method);
         return ResponseEntity.ok(toView(rr));
     }
 
