@@ -251,7 +251,7 @@
                     <option value="" selected disabled>Select an outcome…</option>
                     <option value="CANCEL_REFUND">Cancel &amp; refund the buyer — call off the deal, full refund</option>
                     <option value="RESUME">Resume the transaction — deny the cancellation, the deal continues</option>
-                    <option value="FAVOUR_BUYER">Refund the buyer — find for the buyer on an item dispute</option>
+                    <option value="FAVOUR_BUYER">Refund the buyer — uphold an item complaint</option>
                     <option th:if="${dispute.transaction.status.name() == 'DISPATCHED' or dispute.transaction.status.name() == 'DELIVERED'}"
                             value="FAVOUR_SELLER">Release to the seller — buyer wrongly withholding after delivery</option>
                     <option value="PARTIAL_REFUND">Partial refund</option>
@@ -294,7 +294,7 @@
                            id="refundAfterReturn" value="true">
                     <label class="form-check-label" for="refundAfterReturn">
                         <strong>Not as described</strong> — return required. The buyer received the
-                        item but it's damaged/wrong, so they ship it back and the seller confirms
+                        item, but it's damaged/wrong, so they ship it back and the seller confirms
                         receipt before the refund is released.
                     </label>
                 </div>
