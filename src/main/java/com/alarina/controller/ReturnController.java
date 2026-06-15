@@ -102,16 +102,19 @@ public class ReturnController {
             @PathVariable Long id,
             @Valid @RequestBody ReturnShipRequest request) {
         ReturnRequest rr = returnService.markShipped(id, principal.getUser(),
-                request.carrierName(), request.carrierPhone(), request.cost());
+                request.carrierName(), request.carrierPhone(), request.cost(), null);
         return ResponseEntity.ok(toView(rr));
     }
 
-    /** Seller-only. Confirms receipt; triggers the refund-intent flip. */
+    /** Seller-only. Confirms receipt; triggers the refund-intent flip. For a
+     *  LOCAL_DISPATCH return the service requires the collection code, which this
+     *  legacy REST endpoint doesn't supply — such returns must be confirmed via
+     *  the seller console. Standard Courier returns confirm fine here. */
     @PostMapping("/{id}/confirm-receipt")
     public ResponseEntity<ReturnRequestView> confirmReceipt(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id) {
-        ReturnRequest rr = returnService.confirmReceived(id, principal.getUser());
+        ReturnRequest rr = returnService.confirmReceived(id, principal.getUser(), null);
         return ResponseEntity.ok(toView(rr));
     }
 
