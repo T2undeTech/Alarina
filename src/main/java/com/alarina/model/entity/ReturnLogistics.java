@@ -51,6 +51,15 @@ public class ReturnLogistics {
     @Column(nullable = false, length = 20)
     private String carrierPhone;
 
+    /**
+     * Vehicle registration of the dispatch rider / bus, for a Local Dispatch
+     * return. Optional — some riders have no registered plate (mirrors the
+     * schema's vehicle_info note). Nullable: only captured for Local Dispatch
+     * returns, and a new column on an existing table.
+     */
+    @Column(name = "vehicle_reg", length = 20)
+    private String vehicleReg;
+
     /** Agreed cost of the return trip, in Nigerian Naira. */
     @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal cost;
@@ -96,6 +105,9 @@ public class ReturnLogistics {
 
     public String getCarrierPhone() { return carrierPhone; }
     public void setCarrierPhone(String carrierPhone) { this.carrierPhone = carrierPhone; }
+
+    public String getVehicleReg() { return vehicleReg; }
+    public void setVehicleReg(String vehicleReg) { this.vehicleReg = vehicleReg; }
 
     public BigDecimal getCost() { return cost; }
     public void setCost(BigDecimal cost) { this.cost = cost; }
