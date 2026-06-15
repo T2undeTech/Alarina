@@ -396,6 +396,20 @@ public class DisputeService {
                             + "dispatched. For an unshipped item, use Cancel & refund or Resume.");
         }
 
+        // A mandated return needs a fault attribution to drive the return-fee
+        // handshake (Section 4.3): the fault decides whether the seller owes a
+        // shipping-fee contribution (SELLER_FAULT/SHARED) or not (BUYER_FAULT).
+        // Without it, a refund-after-return resolution would create a return with
+        // null fault and the handshake would silently never fire. So when the
+        // admin chooses FAVOUR_BUYER + refund-after-return, fault is mandatory.
+        // (Refund-now and non-FAVOUR_BUYER outcomes don't open a return, so fault
+        // stays optional there — null means a plain full refund.)
+        if (outcome == DisputeOutcome.FAVOUR_BUYER && requireReturn && faultType == null) {
+            throw new EntityValidationException(
+                    "Select who was at fault — a mandated return needs a fault attribution to "
+                            + "determine the return-shipping fee. Choose Seller, Buyer, or Shared.");
+        }
+
         // Tracks the computed refund amount (only set for FAVOUR_BUYER).
         // Used to enrich resolution notes and notifications.
         BigDecimal computedRefundAmount = null;
