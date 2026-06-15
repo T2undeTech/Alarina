@@ -522,10 +522,11 @@ public class SellerController {
     public String confirmReturn(@AuthenticationPrincipal UserPrincipal principal,
                                 @PathVariable Long id,
                                 @RequestParam("returnId") Long returnId,
+                                @RequestParam(value = "collectionCode", required = false) String collectionCode,
                                 RedirectAttributes flash) {
         User seller = principal.getUser();
         try {
-            returnService.confirmReceived(returnId, seller);
+            returnService.confirmReceived(returnId, seller, collectionCode);
             flash.addFlashAttribute("successMessage",
                     "Return receipt confirmed for transaction #" + id
                             + ". The buyer's refund is being processed.");
