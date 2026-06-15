@@ -16,6 +16,7 @@ import com.alarina.repository.ReturnRequestRepository;
 import com.alarina.repository.TransactionRepository;
 import com.alarina.repository.UserRepository;
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
@@ -406,7 +407,7 @@ public class ReturnService {
     @Transactional(rollbackFor = Exception.class)
     public ReturnRequest markShipped(Long returnId, User buyer,
                                      String carrierName, String carrierPhone,
-                                     BigDecimal cost) {
+                                     BigDecimal cost, String vehicleReg) {
         ReturnRequest rr = loadReturn(returnId);
         Transaction tx = rr.getTransaction();
 
@@ -448,22 +449,55 @@ public class ReturnService {
         logistics.setReturnRequest(rr);
         logistics.setCarrierName(carrierName.trim());
         logistics.setCarrierPhone(carrierPhone.trim());
+        // Vehicle reg is optional and only meaningful for Local Dispatch returns;
+        // store it when provided, leave null otherwise.
+        logistics.setVehicleReg(
+                (vehicleReg != null && !vehicleReg.isBlank()) ? vehicleReg.trim() : null);
         logistics.setCost(cost != null ? cost : BigDecimal.ZERO);
         logistics.setStatus(LogisticsStatus.IN_TRANSIT);
         logistics.setAssignedAt(now);
         returnLogisticsRepository.save(logistics);
 
+        // Local Dispatch returns get a collection code (the return-leg analogue
+        // of forward PICKUP): generated here, conveyed by the buyer, entered by
+        // the seller at confirm-receipt. Standard Courier returns rely on the
+        // tracking number instead — no code. Read the RETURN's own method, not
+        // the transaction's forward deliveryMode (independent legs).
+        String issuedCode = null;
+        if (rr.getShippingMethod() == ReturnShippingMethod.LOCAL_DISPATCH) {
+            issuedCode = generateReturnCollectionCode();
+            rr.setReturnCollectionCode(issuedCode);
+        }
+
         rr.setStatus(ReturnStatus.IN_TRANSIT);
         ReturnRequest saved = returnRequestRepository.save(rr);
 
-        log.info("Return shipped: returnId={}, txId={}, carrier={}",
-                returnId, tx.getId(), carrierName.trim());
+        log.info("Return shipped: returnId={}, txId={}, carrier={}, localDispatchCode={}",
+                returnId, tx.getId(), carrierName.trim(), issuedCode != null);
 
+        // Seller notification — fold the collection code in for Local Dispatch so
+        // the seller knows to expect it (the buyer conveys the actual code; this
+        // primes them that a code will be required to confirm).
+        String sellerBody = "The buyer has shipped the return for \"" + tx.getItemTitle()
+                + "\" via " + carrierName.trim() + ". ";
+        sellerBody += (issuedCode != null)
+                ? "When it arrives, ask the buyer for the 8-character return collection "
+                + "code and enter it to confirm receipt."
+                : "Confirm receipt once it arrives.";
         notificationService.createInAppAndEmailNotification(
-                tx.getSeller(),
-                "Return Shipped",
-                "The buyer has shipped the return for \"" + tx.getItemTitle()
-                        + "\" via " + carrierName.trim() + ". Confirm receipt once it arrives.");
+                tx.getSeller(), "Return Shipped", sellerBody);
+
+        // Buyer notification — for Local Dispatch, give the buyer their code to
+        // convey to the seller, mirroring how forward PICKUP shows the buyer the
+        // collection code.
+        if (issuedCode != null) {
+            notificationService.createInAppAndEmailNotification(
+                    tx.getBuyer(),
+                    "Return Collection Code",
+                    "Your return collection code for \"" + tx.getItemTitle() + "\" is: "
+                            + issuedCode + ". Give this to the seller when they receive the "
+                            + "item — they enter it to confirm receipt and release your refund.");
+        }
 
         return saved;
     }
@@ -471,7 +505,7 @@ public class ReturnService {
     // ── Seller confirms receipt (triggers refund flip) ──────────────────
 
     @Transactional(rollbackFor = Exception.class)
-    public ReturnRequest confirmReceived(Long returnId, User seller) {
+    public ReturnRequest confirmReceived(Long returnId, User seller, String collectionCode) {
         ReturnRequest rr = loadReturn(returnId);
         Transaction tx = rr.getTransaction();
 
@@ -483,6 +517,24 @@ public class ReturnService {
             throw new InvalidStateException(
                     "Return can only be confirmed received from IN_TRANSIT state. Current: "
                             + rr.getStatus());
+        }
+
+        // Local Dispatch returns require the buyer's collection code (the return-
+        // leg analogue of forward PICKUP). Case-insensitive compare against the
+        // stored code; wrong/blank code → plain rejection, the return stays
+        // IN_TRANSIT for a retry. Standard Courier returns have no code (tracking
+        // is their trail), so they skip this and confirm directly.
+        if (rr.getShippingMethod() == ReturnShippingMethod.LOCAL_DISPATCH) {
+            if (collectionCode == null || collectionCode.isBlank()) {
+                throw new EntityValidationException(
+                        "Enter the buyer's 8-character return collection code to confirm receipt.");
+            }
+            if (rr.getReturnCollectionCode() == null
+                    || !rr.getReturnCollectionCode().equalsIgnoreCase(collectionCode.trim())) {
+                throw new EntityValidationException(
+                        "That return collection code doesn't match. Check the code with the "
+                                + "buyer and try again.");
+            }
         }
 
         Instant now = Instant.now();
@@ -756,6 +808,27 @@ public class ReturnService {
         return returnRequestRepository.findById(returnId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Return not found: " + returnId));
+    }
+
+    // 8-char alphabet, ambiguous characters (0/O/1/I) removed so the code is
+    // unambiguous when read off a screen and typed by the seller. Mirrors the
+    // forward generator's design — random + globally-uniqueness-checked + case-
+    // insensitive (stored uppercase) — without the DeliveryConfirmation coupling.
+    private static final char[] CODE_ALPHABET =
+            "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray();
+    private static final SecureRandom CODE_RANDOM = new SecureRandom();
+
+    private String generateReturnCollectionCode() {
+        // do-while on global uniqueness, mirroring the forward existsBy loop.
+        String code;
+        do {
+            StringBuilder sb = new StringBuilder(8);
+            for (int i = 0; i < 8; i++) {
+                sb.append(CODE_ALPHABET[CODE_RANDOM.nextInt(CODE_ALPHABET.length)]);
+            }
+            code = sb.toString();
+        } while (returnRequestRepository.existsByReturnCollectionCode(code));
+        return code;
     }
 
     private void notifyEscalation(Transaction tx, String detail) {
