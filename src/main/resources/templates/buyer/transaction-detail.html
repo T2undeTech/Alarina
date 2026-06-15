@@ -736,10 +736,25 @@
                 </script>
             </div>
 
-            <div th:case="'IN_TRANSIT'" class="alert alert-light border small mb-0">
-                <i class="bi bi-truck me-1"></i>
-                The return is on its way. Once the seller confirms they've received it, your refund
-                will be processed.
+            <div th:case="'IN_TRANSIT'">
+                <div th:if="${returnRequest.returnCollectionCode != null}"
+                     class="border rounded p-3 mb-3" style="background:#fff8ec;">
+                    <div class="fw-semibold mb-1">
+                        <i class="bi bi-key me-1"></i>Return collection code
+                    </div>
+                    <p class="small text-muted mb-2">
+                        Give this code to the seller when they receive the item. They enter it to
+                        confirm receipt and release your refund — so share it once the item is on its
+                        way to them.
+                    </p>
+                    <div class="font-monospace fs-4 fw-bold text-uppercase"
+                         th:text="${returnRequest.returnCollectionCode}">K7M2PQR9</div>
+                </div>
+                <div class="alert alert-light border small mb-0">
+                    <i class="bi bi-truck me-1"></i>
+                    The return is on its way. Once the seller confirms they've received it, your refund
+                    will be processed.
+                </div>
             </div>
 
             <div th:case="'COMPLETED'" class="alert alert-success small mb-0">

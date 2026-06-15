@@ -802,20 +802,54 @@
                     <div class="text-muted small text-uppercase fw-semibold mb-1">Return carrier</div>
                     <div><span th:text="${returnLogistics.carrierName}">Carrier</span>
                         · <span th:text="${returnLogistics.carrierPhone}">Phone</span></div>
+                    <div class="mt-1" th:if="${returnLogistics.vehicleReg != null}">
+                        <span class="text-muted small text-uppercase fw-semibold">Vehicle reg</span>
+                        <span class="ms-1 font-monospace" th:text="${returnLogistics.vehicleReg}">ABC-123-XY</span>
+                    </div>
                 </div>
-                <p class="text-muted small mb-3">
-                    The buyer has shipped the item back. Once it arrives and you've checked it, confirm
-                    receipt<span th:if="${returnFromDispute}"> — this releases the buyer's refund and
-                    completes the transaction</span>.
-                </p>
-                <form th:action="@{/seller/transactions/{id}/return-confirm(id=${tx.id})}" method="post" class="mb-0"
-                      data-confirm="Confirm you've received the returned item? This releases the buyer's refund and cannot be undone."
-                      data-confirm-title="Confirm return receipt" data-confirm-label="Confirm receipt">
-                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
-                    <button type="submit" class="btn btn-alarina-primary">
-                        <i class="bi bi-check2-circle me-1"></i>Confirm receipt
-                    </button>
-                </form>
+
+                <!-- LOCAL_DISPATCH return: code-entry confirm (the return-leg analogue
+                     of forward PICKUP confirm-collection). Standard Courier confirms
+                     with a plain button (tracking is its trail). -->
+                <div th:if="${returnRequest.shippingMethod != null
+                             and returnRequest.shippingMethod.name() == 'LOCAL_DISPATCH'}">
+                    <p class="text-muted small mb-3">
+                        The buyer has shipped the item back via local dispatch. When it arrives and
+                        you've checked it, ask the buyer for their 8-character return collection code
+                        and enter it here to confirm receipt<span th:if="${returnFromDispute}"> — this
+                        releases the buyer's refund and completes the transaction</span>.
+                    </p>
+                    <form th:action="@{/seller/transactions/{id}/return-confirm(id=${tx.id})}" method="post" class="mb-0"
+                          data-confirm="Confirm you've received the returned item with this code? This releases the buyer's refund and cannot be undone."
+                          data-confirm-title="Confirm return receipt" data-confirm-label="Confirm receipt">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="input-group" style="max-width: 360px;">
+                            <input type="text" name="collectionCode" class="form-control text-uppercase"
+                                   maxlength="8" placeholder="e.g. K7M2PQR9" autocomplete="off" required>
+                            <button type="submit" class="btn btn-alarina-primary">
+                                <i class="bi bi-check2-circle me-1"></i>Confirm receipt
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- STANDARD_COURIER (or legacy/null method) return: plain confirm. -->
+                <div th:unless="${returnRequest.shippingMethod != null
+                                 and returnRequest.shippingMethod.name() == 'LOCAL_DISPATCH'}">
+                    <p class="text-muted small mb-3">
+                        The buyer has shipped the item back. Once it arrives and you've checked it, confirm
+                        receipt<span th:if="${returnFromDispute}"> — this releases the buyer's refund and
+                        completes the transaction</span>.
+                    </p>
+                    <form th:action="@{/seller/transactions/{id}/return-confirm(id=${tx.id})}" method="post" class="mb-0"
+                          data-confirm="Confirm you've received the returned item? This releases the buyer's refund and cannot be undone."
+                          data-confirm-title="Confirm return receipt" data-confirm-label="Confirm receipt">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <button type="submit" class="btn btn-alarina-primary">
+                            <i class="bi bi-check2-circle me-1"></i>Confirm receipt
+                        </button>
+                    </form>
+                </div>
             </div>
 
             <div th:case="'COMPLETED'" class="alert alert-success small mb-0">
