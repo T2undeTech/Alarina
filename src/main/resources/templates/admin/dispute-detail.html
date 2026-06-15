@@ -251,7 +251,7 @@
                     <option value="" selected disabled>Select an outcome…</option>
                     <option value="CANCEL_REFUND">Cancel &amp; refund the buyer — call off the deal, full refund</option>
                     <option value="RESUME">Resume the transaction — deny the cancellation, the deal continues</option>
-                    <option value="FAVOUR_BUYER">Refund the buyer — item dispute (not as described / not delivered)</option>
+                    <option value="FAVOUR_BUYER">Refund the buyer — find for the buyer on an item dispute</option>
                     <option th:if="${dispute.transaction.status.name() == 'DISPATCHED' or dispute.transaction.status.name() == 'DELIVERED'}"
                             value="FAVOUR_SELLER">Release to the seller — buyer wrongly withholding after delivery</option>
                     <option value="PARTIAL_REFUND">Partial refund</option>
@@ -272,6 +272,10 @@
                     <option value="BUYER_FAULT">Buyer at fault — refund less buyer fee</option>
                     <option value="SHARED">Shared fault — refund less seller fee</option>
                 </select>
+                <div class="form-text text-danger" id="faultRequiredHint" style="display:none">
+                    A mandated return needs a fault attribution — it sets whether the seller owes
+                    a share of the return-shipping fee. Pick Seller, Buyer, or Shared.
+                </div>
             </div>
 
             <div class="mb-3" id="refundModeBlock"
@@ -281,16 +285,17 @@
                     <input class="form-check-input" type="radio" name="requireReturn"
                            id="refundNow" value="false" checked>
                     <label class="form-check-label" for="refundNow">
-                        Refund now — nothing to return (e.g. the item never arrived). Escrow is
-                        refunded immediately.
+                        <strong>Not delivered</strong> — immediate refund. Nothing to return (e.g.
+                        the item never arrived), so escrow is refunded right away.
                     </label>
                 </div>
                 <div class="form-check">
                     <input class="form-check-input" type="radio" name="requireReturn"
                            id="refundAfterReturn" value="true">
                     <label class="form-check-label" for="refundAfterReturn">
-                        Refund after return — the buyer must ship the item back and the seller
-                        confirm receipt before the refund is released.
+                        <strong>Not as described</strong> — return required. The buyer received the
+                        item but it's damaged/wrong, so they ship it back and the seller confirms
+                        receipt before the refund is released.
                     </label>
                 </div>
                 <div class="form-text">
@@ -337,6 +342,9 @@
                 var faultBlock = document.getElementById('faultTypeBlock');
                 var partialBlock = document.getElementById('partialAmountBlock');
                 var refundBlock = document.getElementById('refundModeBlock');
+                var faultSelect = document.getElementById('faultType');
+                var afterReturn = document.getElementById('refundAfterReturn');
+                var faultHint = document.getElementById('faultRequiredHint');
                 function sync() {
                     var v = outcome.value;
                     faultBlock.style.display = (v === 'FAVOUR_BUYER' || v === 'PARTIAL_REFUND') ? '' : 'none';
@@ -344,8 +352,22 @@
                     if (refundBlock) {
                         refundBlock.style.display = (v === 'FAVOUR_BUYER') ? '' : 'none';
                     }
+                    // A mandated return (FAVOUR_BUYER + refund-after-return) requires a
+                    // fault attribution — mirror the server guard so the admin sees it
+                    // before submitting. Other cases leave fault optional.
+                    var mustHaveFault = (v === 'FAVOUR_BUYER' && afterReturn && afterReturn.checked);
+                    if (faultSelect) {
+                        faultSelect.required = mustHaveFault;
+                    }
+                    if (faultHint) {
+                        faultHint.style.display = mustHaveFault ? '' : 'none';
+                    }
                 }
                 outcome.addEventListener('change', sync);
+                // The requireReturn radios flip whether fault is mandatory.
+                document.querySelectorAll('input[name="requireReturn"]').forEach(function (r) {
+                    r.addEventListener('change', sync);
+                });
                 sync();
             })();
         </script>
