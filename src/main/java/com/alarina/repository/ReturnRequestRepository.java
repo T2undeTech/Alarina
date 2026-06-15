@@ -34,6 +34,13 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Lo
     List<ReturnRequest> findByStatus(ReturnStatus status);
 
     /**
+     * Whether any return already holds this collection code — the global
+     * uniqueness check for the Local Dispatch return collection code (Section
+     * 4.3), mirroring the forward generator's existsBy uniqueness loop.
+     */
+    boolean existsByReturnCollectionCode(String returnCollectionCode);
+
+    /**
      * Dispute-mandated returns (dispute FK set) currently in any of the given
      * states — feeds the stale-mandated-return monitor (Section 4.2 Stage 1b),
      * which watches the live states for stalls that block a buyer's refund.
