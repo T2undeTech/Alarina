@@ -99,6 +99,20 @@ public class ReturnRequest {
      */
     private Instant feeConfirmedAt;
 
+    /**
+     * The return collection code for a LOCAL_DISPATCH return — the return-leg
+     * analogue of the forward PICKUP collection code. Generated when the buyer
+     * marks the return shipped; the buyer conveys it to the seller, who enters
+     * it on confirm-receipt to verify the right parcel arrived before the refund
+     * flips. Bare 8-char, uppercase, ambiguous chars excluded. Null for Standard
+     * Courier returns (the tracking number is their trail) and any non-Local-
+     * Dispatch return. A parallel small generator mirrors the forward design
+     * without the DeliveryConfirmation entity coupling (deliberate asymmetry —
+     * one string, no failed-attempt counter, so no dedicated entity warranted).
+     */
+    @Column(name = "return_collection_code", length = 8)
+    private String returnCollectionCode;
+
     /** Why the buyer wants to return the item. */
     @Column(nullable = false, length = 2000)
     private String reason;
@@ -194,6 +208,9 @@ public class ReturnRequest {
 
     public Instant getFeeConfirmedAt() { return feeConfirmedAt; }
     public void setFeeConfirmedAt(Instant feeConfirmedAt) { this.feeConfirmedAt = feeConfirmedAt; }
+
+    public String getReturnCollectionCode() { return returnCollectionCode; }
+    public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
