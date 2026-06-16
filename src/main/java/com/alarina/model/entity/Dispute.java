@@ -89,6 +89,31 @@ public class Dispute {
      *  resumes the case to judge it. Non-null only while status is DEFERRED. */
     private Instant deferredUntil;
 
+    /**
+     * When the counterparty (the non-raiser) first had their say — by posting a
+     * thread message, adding the legacy single response, or explicitly
+     * acknowledging they have no further response (obs 19). Non-null means the
+     * resolution gate is cleared on the response axis: the admin may resolve
+     * without waiting out the response window. Distinct from respondedAt, which
+     * is tied only to the legacy single-field response and predates the message
+     * thread — this captures a response by ANY channel. Null until they respond.
+     */
+    private Instant counterpartyRespondedAt;
+
+    /**
+     * The deadline by which the counterparty must respond before the admin may
+     * resolve on silence (obs 19). Set at creation to createdAt + the response
+     * window (config, default 48h). The admin may resolve once the counterparty
+     * has responded (counterpartyRespondedAt set) OR this instant has passed,
+     * whichever comes first — so silence is a floor on the counterparty's
+     * opportunity, not on resolution time. Pushed forward on resume from a
+     * delivery-hold so a deferral can't consume the window (the counterparty
+     * always gets un-deferred time to respond). Nullable: a new column on an
+     * existing table; legacy disputes predate it and read null (treated as no
+     * window — immediately resolvable, the pre-obs-19 behaviour).
+     */
+    private Instant responseDeadline;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -156,6 +181,16 @@ public class Dispute {
 
     public Instant getRespondedAt() { return respondedAt; }
     public void setRespondedAt(Instant respondedAt) { this.respondedAt = respondedAt; }
+
+    public Instant getCounterpartyRespondedAt() { return counterpartyRespondedAt; }
+    public void setCounterpartyRespondedAt(Instant counterpartyRespondedAt) {
+        this.counterpartyRespondedAt = counterpartyRespondedAt;
+    }
+
+    public Instant getResponseDeadline() { return responseDeadline; }
+    public void setResponseDeadline(Instant responseDeadline) {
+        this.responseDeadline = responseDeadline;
+    }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
