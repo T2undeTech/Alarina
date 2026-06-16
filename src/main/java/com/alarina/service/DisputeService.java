@@ -7,15 +7,9 @@ import com.alarina.model.entity.DisputeMessage;
 import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
-import com.alarina.model.enums.CancellationDecision;
-import com.alarina.model.enums.DisputeOutcome;
-import com.alarina.model.enums.DisputeStatus;
-import com.alarina.model.enums.EscrowStatus;
-import com.alarina.model.enums.TransactionStatus;
+import com.alarina.model.enums.*;
 import com.alarina.model.entity.FeeAgreement;
 import com.alarina.model.entity.ReturnRequest;
-import com.alarina.model.enums.FaultType;
-import com.alarina.model.enums.ReturnStatus;
 import com.alarina.repository.CancellationRequestRepository;
 import com.alarina.repository.FeeAgreementRepository;
 import com.alarina.repository.DisputeMessageRepository;
@@ -23,6 +17,7 @@ import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.ReturnRequestRepository;
 import com.alarina.repository.TransactionRepository;
+import com.alarina.repository.UserRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -99,6 +94,7 @@ public class DisputeService {
     private final FeeAgreementRepository feeAgreementRepository;
     private final CancellationRequestRepository cancellationRequestRepository;
     private final ReturnRequestRepository returnRequestRepository;
+    private final UserRepository userRepository;
 
     /** Hours after the delivery deadline that a held dispute defaults to, when
      *  an admin defers without choosing a date. Overridable via configuration. */
@@ -112,7 +108,8 @@ public class DisputeService {
                           NotificationService notificationService,
                           FeeAgreementRepository feeAgreementRepository,
                           CancellationRequestRepository cancellationRequestRepository,
-                          ReturnRequestRepository returnRequestRepository) {
+                          ReturnRequestRepository returnRequestRepository,
+                          UserRepository userRepository) {
         this.disputeRepository = disputeRepository;
         this.disputeMessageRepository = disputeMessageRepository;
         this.transactionRepository = transactionRepository;
@@ -121,6 +118,7 @@ public class DisputeService {
         this.feeAgreementRepository = feeAgreementRepository;
         this.cancellationRequestRepository = cancellationRequestRepository;
         this.returnRequestRepository = returnRequestRepository;
+        this.userRepository = userRepository;
     }
 
     // ── Manual dispute creation (buyer or seller) ───────────────────────
@@ -190,6 +188,8 @@ public class DisputeService {
                         + tx.getItemTitle() + "\" (#" + tx.getId() + "). Reason: "
                         + reason + ". An admin will review.");
 
+        notifyAdminsOfDispute(tx, "Raised by " + raisedBy.getFullName() + ".");
+
         return saved;
     }
 
@@ -216,6 +216,9 @@ public class DisputeService {
 
         log.info("Dispute auto-created from escalated return: disputeId={}, txId={}",
                 saved.getId(), txId);
+
+        notifyAdminsOfDispute(tx, "Auto-escalated from a return.");
+
         return saved;
     }
 
@@ -821,6 +824,23 @@ public class DisputeService {
         return disputeRepository.findById(disputeId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Dispute not found: " + disputeId));
+    }
+
+    /**
+     * Notify every admin that a dispute needs attention. Disputes were
+     * previously invisible to admins — created paths notified only the
+     * counterparty (manual) or no one (escalated return) — so the admin had to
+     * find them by visiting the queue. Mirrors the findByRole(ADMIN) fan-out the
+     * stale-mandated-return monitor already uses.
+     */
+    private void notifyAdminsOfDispute(Transaction tx, String detail) {
+        String body = "A dispute needs review on transaction \"" + tx.getItemTitle()
+                + "\" (#" + tx.getId() + "). " + detail
+                + " Open the dispute queue to review it.";
+        for (User admin : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppAndEmailNotification(
+                    admin, "Dispute Needs Review", body);
+        }
     }
 
     private void requireAdmin(User user, String action) {
