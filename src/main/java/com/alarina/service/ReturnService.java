@@ -588,6 +588,22 @@ public class ReturnService {
                 "The return of \"" + tx.getItemTitle() + "\" has been confirmed. "
                         + "The buyer's payment is being refunded.");
 
+        // Admin audit-trail visibility (obs 17a): close the loop the stale-
+        // mandated-return monitor opened — admins are told when a return stalls,
+        // so they should also see when one completes. No admin action is needed;
+        // this is for the record. Mirrors the findByRole(ADMIN) fan-out used by
+        // the dispute-notify and stale-return paths.
+        String adminBody = (rr.getDispute() != null)
+                ? "Mandated return #" + rr.getId() + " on transaction \"" + tx.getItemTitle()
+                + "\" (#" + tx.getId() + ") is complete — the item is back and the buyer's "
+                + "refund has been triggered."
+                : "Return #" + rr.getId() + " on transaction \"" + tx.getItemTitle()
+                + "\" (#" + tx.getId() + ") is complete — the item is back with the seller.";
+        for (User admin : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppAndEmailNotification(
+                    admin, "Return Completed", adminBody);
+        }
+
         return saved;
     }
 
