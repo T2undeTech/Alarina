@@ -464,6 +464,28 @@ public class SellerController {
     }
 
     /**
+     * Seller acknowledges a dispute the buyer raised — "I have no further
+     * response, proceed to resolution" (obs 19). Clears the response gate so an
+     * admin can resolve without waiting out the window. The service guards it to
+     * the counterparty and handles an already-responded click idempotently.
+     */
+    @PostMapping("/transactions/{id}/dispute-acknowledge")
+    public String acknowledgeDispute(@AuthenticationPrincipal UserPrincipal principal,
+                                     @PathVariable Long id,
+                                     RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            disputeService.acknowledgeDispute(id, seller);
+            flash.addFlashAttribute("successMessage",
+                    "Your acknowledgement has been recorded for the dispute on transaction #"
+                            + id + ". An admin can now resolve it.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
      * Seller accepts a return by providing their return details
      * (REQUESTED → ACCEPTED): address, contact phone, and preferred shipping
      * method. Composed into the single returnAddress field — 4.2 keeps one
