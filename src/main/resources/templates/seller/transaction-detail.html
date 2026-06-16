@@ -730,6 +730,13 @@
                             directly, then record it here. The buyer confirms receipt before they ship
                             the item back. (The fee settles outside escrow — this just records it.)
                         </p>
+                        <div class="d-flex align-items-center gap-2 mb-3 pb-3 border-bottom">
+                            <i class="bi bi-telephone text-muted"></i>
+                            <div>
+                                <span class="text-muted small text-uppercase fw-semibold">Buyer's phone (to send the return fee)</span>
+                                <div class="font-monospace" th:text="${tx.buyer.phoneNumber}">+234…</div>
+                            </div>
+                        </div>
 
                         <!-- Step 1: agree the fee (no agreedFee yet) -->
                         <form th:if="${returnRequest.agreedFee == null}"
