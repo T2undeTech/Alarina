@@ -472,6 +472,28 @@ public class BuyerController {
     }
 
     /**
+     * Buyer acknowledges a dispute the seller raised — "I have no further
+     * response, proceed to resolution" (obs 19). Clears the response gate so an
+     * admin can resolve without waiting out the window. The service guards it to
+     * the counterparty and handles an already-responded click idempotently.
+     */
+    @PostMapping("/transactions/{id}/dispute-acknowledge")
+    public String acknowledgeDispute(@AuthenticationPrincipal UserPrincipal principal,
+                                     @PathVariable Long id,
+                                     RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        try {
+            disputeService.acknowledgeDispute(id, buyer);
+            flash.addFlashAttribute("successMessage",
+                    "Your acknowledgement has been recorded for the dispute on transaction #"
+                            + id + ". An admin can now resolve it.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
      * Buyer marks a return as shipped (ACCEPTED → IN_TRANSIT), recording the
      * carrier they engaged — the buyer is the shipper in the return direction
      * (amended Stage 3b). Cost is optional, recorded for reference only. The
