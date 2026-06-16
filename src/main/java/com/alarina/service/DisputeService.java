@@ -21,6 +21,7 @@ import com.alarina.repository.UserRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -101,6 +102,13 @@ public class DisputeService {
     @Value("${alarina.dispute.deferral-buffer-hours:48}")
     private long deferralBufferHours;
 
+    /** Hours the counterparty has to respond to a dispute before an admin may
+     *  resolve it on their silence (obs 19). The resolution gate clears when the
+     *  counterparty responds or this window elapses, whichever first. Pushed
+     *  forward on resume so a delivery-hold can't consume it. */
+    @Value("${alarina.dispute.response-window-hours:48}")
+    private long responseWindowHours;
+
     public DisputeService(DisputeRepository disputeRepository,
                           DisputeMessageRepository disputeMessageRepository,
                           TransactionRepository transactionRepository,
@@ -173,6 +181,9 @@ public class DisputeService {
         d.setTransaction(tx);
         d.setRaisedBy(raisedBy);
         d.setReason(reason);
+        // obs 19: start the counterparty's response window now. The admin can't
+        // resolve on silence until it elapses (or the counterparty responds).
+        d.setResponseDeadline(Instant.now().plus(responseWindowHours, ChronoUnit.HOURS));
         Dispute saved = disputeRepository.save(d);
 
         log.info("Dispute raised: disputeId={}, txId={}, raisedById={}",
@@ -212,6 +223,7 @@ public class DisputeService {
         d.setTransaction(tx);
         d.setRaisedBy(raisedBy);
         d.setReason(syntheticReason);
+        d.setResponseDeadline(Instant.now().plus(responseWindowHours, ChronoUnit.HOURS));
         Dispute saved = disputeRepository.save(d);
 
         log.info("Dispute auto-created from escalated return: disputeId={}, txId={}",
@@ -257,6 +269,12 @@ public class DisputeService {
 
         d.setResponse(responseText.trim());
         d.setRespondedAt(Instant.now());
+        // obs 19: the counterparty responding clears the resolution gate. This
+        // path is already counterparty-only (the raiser is rejected above), so
+        // the responder here is by definition the counterparty.
+        if (d.getCounterpartyRespondedAt() == null) {
+            d.setCounterpartyRespondedAt(Instant.now());
+        }
         Dispute saved = disputeRepository.save(d);
 
         log.info("Dispute response recorded: disputeId={}, txId={}, responderId={}",
@@ -303,6 +321,17 @@ public class DisputeService {
         m.setSender(sender);
         m.setBody(body.trim());
         DisputeMessage saved = disputeMessageRepository.save(m);
+
+        // obs 19: a message from the COUNTERPARTY (non-raiser) clears the
+        // resolution gate — they've had their say. A message from the raiser does
+        // NOT (they already had their say by raising it); without this guard, a
+        // raiser posting to the thread would clear their own gate before the
+        // counterparty ever responded.
+        if (!sender.getId().equals(d.getRaisedBy().getId())
+                && d.getCounterpartyRespondedAt() == null) {
+            d.setCounterpartyRespondedAt(Instant.now());
+            disputeRepository.save(d);
+        }
 
         log.info("Dispute message added: messageId={}, disputeId={}, txId={}, senderId={}",
                 saved.getId(), d.getId(), tx.getId(), sender.getId());
@@ -381,6 +410,25 @@ public class DisputeService {
             throw new InvalidStateException(
                     "Dispute can only be resolved from UNDER_REVIEW state. Current: "
                             + d.getStatus());
+        }
+
+        // obs 19: the counterparty must have had their say, or the response
+        // window must have elapsed, before an admin can resolve. This is a
+        // non-discretionary gate — it doesn't ask the admin to judge whether the
+        // evidence is "clear enough" to skip the wait, which is exactly the
+        // railroading risk the window exists to prevent. Silence past the window
+        // is itself informative and lets resolution proceed. Legacy disputes with
+        // a null responseDeadline are treated as having no window (immediately
+        // resolvable — the pre-obs-19 behaviour, so old in-flight cases aren't
+        // stranded).
+        if (d.getCounterpartyRespondedAt() == null
+                && d.getResponseDeadline() != null
+                && Instant.now().isBefore(d.getResponseDeadline())) {
+            throw new InvalidStateException(
+                    "The other party still has until "
+                            + HOLD_FMT.format(d.getResponseDeadline())
+                            + " (WAT) to respond to this dispute. You can resolve it once they "
+                            + "respond or acknowledge, or after that time passes.");
         }
 
         Transaction tx = d.getTransaction();
@@ -692,11 +740,27 @@ public class DisputeService {
                     "Only a deferred dispute can be resumed. Current: " + d.getStatus());
         }
 
+        // obs 19 + obs 13 composition: a delivery-hold must not consume the
+        // counterparty's response window. If the window hadn't already elapsed
+        // before/by now, give them the full window again from this moment — so a
+        // long delivery-deferral can't leave the dispute instantly resolvable on
+        // silence the instant the hold lifts (the counterparty had no un-deferred
+        // time to respond during the wait). If they already responded, or the
+        // window genuinely elapsed before the hold, leave it — resolution is
+        // legitimately unblocked.
+        if (d.getCounterpartyRespondedAt() == null && d.getResponseDeadline() != null) {
+            Instant freshDeadline = Instant.now().plus(responseWindowHours, ChronoUnit.HOURS);
+            if (d.getResponseDeadline().isBefore(freshDeadline)) {
+                d.setResponseDeadline(freshDeadline);
+            }
+        }
+
         d.setStatus(DisputeStatus.UNDER_REVIEW);
         d.setDeferredUntil(null);
         Dispute saved = disputeRepository.save(d);
 
-        log.info("Dispute resumed: disputeId={}, adminId={}", disputeId, admin.getId());
+        log.info("Dispute resumed: disputeId={}, adminId={}, responseDeadline={}",
+                disputeId, admin.getId(), d.getResponseDeadline());
 
         Transaction tx = d.getTransaction();
         String body = "The hold on the dispute for \"" + tx.getItemTitle() + "\" (#"
