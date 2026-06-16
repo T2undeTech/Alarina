@@ -387,6 +387,60 @@
             close the dispute in the seller's favour.
         </div>
 
+        <!-- obs 19: response window. Shown to the COUNTERPARTY (non-raiser) while
+             the gate is open — they haven't responded and the dispute is active
+             but not on a delivery-hold (DEFERRED shows the on-hold card above; the
+             response clock is paused then and the countdown would mislead). Offers
+             a live countdown plus an explicit acknowledge button; posting a thread
+             message below also clears the gate. Either path sets
+             counterpartyRespondedAt, after which this whole block disappears. -->
+        <div th:if="${dispute.raisedBy.id != user.id
+                     and dispute.counterpartyRespondedAt == null
+                     and (dispute.status.name() == 'OPEN' or dispute.status.name() == 'UNDER_REVIEW')
+                     and dispute.responseDeadline != null}"
+             class="alert alert-warning small mb-3">
+            <div class="fw-semibold mb-1">
+                <i class="bi bi-clock-history me-1"></i>Your response is needed
+            </div>
+            <p class="mb-2">
+                You have until
+                <strong th:text="${#temporals.format(dispute.responseDeadline, 'd MMM yyyy, HH:mm')}">date</strong>
+                (WAT) to respond to this dispute — add your side below, or acknowledge you have
+                nothing further. If you don't, an admin may resolve it in the other party's favour
+                after that time.
+            </p>
+            <div class="mb-2">
+                <span class="text-muted">Time remaining: </span>
+                <span class="font-monospace fw-semibold disputeResponseCountdown"
+                      th:attr="data-until=${dispute.responseDeadline.toString()}">—</span>
+            </div>
+            <form th:action="@{/buyer/transactions/{id}/dispute-acknowledge(id=${tx.id})}"
+                  method="post" class="mb-0" id="disputeAckForm"
+                  data-confirm="Acknowledge that you have no further response? An admin will then be able to resolve the dispute. You can still see the outcome, but you won't be prompted to respond again."
+                  data-confirm-title="Acknowledge dispute" data-confirm-label="Yes, proceed to resolution">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-check2 me-1"></i>I have no further response — proceed to resolution
+                </button>
+            </form>
+        </div>
+
+        <!-- obs 19: the raiser's passive counterpart — explains why resolution is
+             pending (the other party has a response window) so they're not left
+             wondering. No countdown (a clock they can't act on is just anxiety);
+             the date suffices. Same DEFERRED guard — during a delivery-hold the
+             on-hold card above owns the "why it's pending" explanation. -->
+        <div th:if="${dispute.raisedBy.id == user.id
+                     and dispute.counterpartyRespondedAt == null
+                     and (dispute.status.name() == 'OPEN' or dispute.status.name() == 'UNDER_REVIEW')
+                     and dispute.responseDeadline != null}"
+             class="alert alert-light border small mb-3">
+            <i class="bi bi-hourglass-split me-1"></i>
+            The other party has until
+            <strong th:text="${#temporals.format(dispute.responseDeadline, 'd MMM yyyy, HH:mm')}">date</strong>
+            (WAT) to respond before an admin resolves this. This wait is to make sure both sides are
+            heard — you don't need to do anything.
+        </div>
+
         <div class="mb-3">
             <div class="text-muted small text-uppercase fw-semibold">Raised by</div>
             <div>
@@ -471,6 +525,38 @@
                 <div th:text="${dispute.buyerNote}">Note</div>
             </div>
         </div>
+
+        <!-- obs 19: live countdown for the response-window prompt(s) above. Ticks
+             every element with .disputeResponseCountdown (the counterparty's
+             "time remaining" — the raiser has no countdown). Self-contained;
+             wired on DOMContentLoaded since this parses before the layout's
+             scripts fragment. On expiry shows "Time is up" — the gate then clears
+             on the admin's next resolve attempt (the server compares the deadline). -->
+        <script>
+            (function () {
+                function tick() {
+                    var els = document.querySelectorAll('.disputeResponseCountdown');
+                    if (!els.length) return;
+                    var now = Date.now();
+                    els.forEach(function (el) {
+                        var until = new Date(el.getAttribute('data-until')).getTime();
+                        var diff = until - now;
+                        if (isNaN(until)) { el.textContent = '—'; return; }
+                        if (diff <= 0) { el.textContent = 'Time is up'; return; }
+                        var h = Math.floor(diff / 3600000);
+                        var m = Math.floor((diff % 3600000) / 60000);
+                        var s = Math.floor((diff % 60000) / 1000);
+                        el.textContent = h + 'h ' + m + 'm ' + s + 's';
+                    });
+                }
+                function start() { tick(); setInterval(tick, 1000); }
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', start);
+                } else {
+                    start();
+                }
+            })();
+        </script>
     </div>
 
     <!-- ================================================================ -->
