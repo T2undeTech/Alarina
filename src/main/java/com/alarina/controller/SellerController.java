@@ -180,7 +180,8 @@ public class SellerController {
         try {
             transactionService.acceptTransaction(id, seller);
             flash.addFlashAttribute("successMessage",
-                    "Transaction #" + id + " accepted. The buyer can now fund the escrow.");
+                    "Transaction #" + id + " accepted. The buyer has been notified to fund the "
+                            + "escrow — you'll get a prompt to dispatch once they do.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
