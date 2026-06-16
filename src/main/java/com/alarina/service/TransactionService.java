@@ -237,7 +237,8 @@ public class TransactionService {
                 tx.getBuyer(),
                 "Transaction Accepted",
                 "The seller accepted transaction \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + "). You can now fund the escrow.");
+                        + "\" (#" + tx.getId() + "). Fund the escrow to proceed — once you do, "
+                        + "the seller is notified to dispatch the item.");
         return saved;
     }
 
