@@ -348,6 +348,71 @@ public class DisputeService {
         return saved;
     }
 
+    /**
+     * The counterparty explicitly acknowledges they have no further response,
+     * clearing the resolution gate so an admin can resolve without waiting out
+     * the response window (obs 19). This is a procedural waiver, NOT a
+     * concession: the admin still decides the outcome — the counterparty is
+     * just saying "I've been heard, proceed." It exists alongside the message
+     * thread for the counterparty who has nothing to add but wants to unblock,
+     * for whom the only alternative would be posting a hollow message.
+     *
+     * <p>Guarded to the counterparty (non-raiser) on an active dispute. The
+     * already-responded case is handled idempotently — returns the dispute
+     * unchanged rather than throwing — because the acknowledge button can still
+     * be on screen after the counterparty posts a message that clears the gate;
+     * clicking it then is a harmless no-op, not an error.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute acknowledgeDispute(Long txId, User actor) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        Dispute d = disputeRepository
+                .findFirstByTransactionAndStatusInOrderByCreatedAtDesc(
+                        tx, ACTIVE_DISPUTE_STATUSES)
+                .orElseThrow(() -> new InvalidStateException(
+                        "There is no active dispute on this transaction to acknowledge."));
+
+        boolean isParty = tx.getBuyer().getId().equals(actor.getId())
+                || tx.getSeller().getId().equals(actor.getId());
+        if (!isParty) {
+            throw new AccessDeniedException("Only the buyer or seller can acknowledge a dispute");
+        }
+        if (d.getRaisedBy().getId().equals(actor.getId())) {
+            throw new InvalidStateException(
+                    "You raised this dispute — only the other party can acknowledge it.");
+        }
+
+        // Idempotent: if they've already responded (by message, response, or a
+        // prior acknowledge), this is a no-op. Lets the endpoint flash a benign
+        // "already responded" rather than surfacing an error on a stale-UI click.
+        if (d.getCounterpartyRespondedAt() != null) {
+            return d;
+        }
+
+        d.setCounterpartyRespondedAt(Instant.now());
+        Dispute saved = disputeRepository.save(d);
+
+        log.info("Dispute acknowledged by counterparty: disputeId={}, txId={}, actorId={}",
+                saved.getId(), tx.getId(), actor.getId());
+
+        // Tell the raiser the gate is clear and the admin can now resolve.
+        notificationService.createInAppAndEmailNotification(
+                d.getRaisedBy(),
+                "Dispute Acknowledged",
+                "The other party has acknowledged your dispute on \"" + tx.getItemTitle()
+                        + "\" (#" + tx.getId() + ") with no further response. An admin can now "
+                        + "resolve it.");
+
+        // And tell the admins the response gate has cleared — second caller of
+        // the dispute-notify primitive (obs 19), distinct from raise-time.
+        notifyAdminsOfDispute(tx, "The other party acknowledged — ready to resolve.");
+
+        return saved;
+    }
+
     /** Every message on a dispute, oldest first, for the conversation thread. */
     @Transactional(readOnly = true)
     public List<DisputeMessage> messagesForDispute(Dispute dispute) {
