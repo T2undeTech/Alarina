@@ -360,7 +360,11 @@
                         faultSelect.required = mustHaveFault;
                     }
                     if (faultHint) {
-                        faultHint.style.display = mustHaveFault ? '' : 'none';
+                        // Show the prompt only while a fault is required AND none is
+                        // chosen yet — it's a "you still need to pick one" cue, not a
+                        // static notice. Clears the moment a fault is selected.
+                        faultHint.style.display =
+                            (mustHaveFault && (!faultSelect || faultSelect.value === '')) ? '' : 'none';
                     }
                 }
                 outcome.addEventListener('change', sync);
@@ -368,6 +372,10 @@
                 document.querySelectorAll('input[name="requireReturn"]').forEach(function (r) {
                     r.addEventListener('change', sync);
                 });
+                // Re-check when a fault is picked, so the prompt clears immediately.
+                if (faultSelect) {
+                    faultSelect.addEventListener('change', sync);
+                }
                 sync();
             })();
         </script>
