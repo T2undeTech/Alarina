@@ -725,15 +725,21 @@
                             <i class="bi bi-cash-coin me-1"></i>Return shipping fee
                         </div>
                         <p class="small text-muted mb-3">
-                            This return follows a dispute resolved in the buyer's favour, so you cover
-                            the return shipping. Agree a fee with the buyer, transfer it to them
-                            directly, then record it here. The buyer confirms receipt before they ship
-                            the item back. (The fee settles outside escrow — this just records it.)
+                            This return follows a dispute that was resolved in the buyer's favour. As a
+                            result, you are responsible for the return shipping cost.
+                            <br><br>
+                            Please call the buyer to agree on a return shipping fee, then transfer the
+                            agreed amount directly to the buyer and record the payment here. The buyer
+                            must confirm receipt of the payment before shipping the item back.
+                            <br><br>
+                            <span class="fst-italic">Note: The return shipping fee is paid and settled
+                            outside the escrow system. Escrow is not responsible for this payment; this
+                            section is provided for record-keeping purposes only.</span>
                         </p>
                         <div class="d-flex align-items-center gap-2 mb-3 pb-3 border-bottom">
                             <i class="bi bi-telephone text-muted"></i>
                             <div>
-                                <span class="text-muted small text-uppercase fw-semibold">Buyer's phone (to send the return fee)</span>
+                                <span class="text-muted small text-uppercase fw-semibold">Buyer's phone (call to agree on and send the return shipping fee)</span>
                                 <div class="font-monospace" th:text="${tx.buyer.phoneNumber}">+234…</div>
                             </div>
                         </div>
