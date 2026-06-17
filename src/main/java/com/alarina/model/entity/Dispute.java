@@ -114,6 +114,20 @@ public class Dispute {
      */
     private Instant responseDeadline;
 
+    /**
+     * When the one-shot "please respond" nudge was sent to the counterparty at
+     * the response-window midpoint (obs 19, sub-stage 3). Set once, by the
+     * scheduled monitor, then never again — this is a hard exactly-once guard,
+     * NOT a time-window dedup like the stale-return monitor's. The flag is used
+     * (rather than that window) deliberately: the nudge's goal is anti-fatigue
+     * (one reminder, never a stream), and its clock — responseDeadline — shifts
+     * forward when a delivery-hold resumes, so a window-dedup off it could
+     * re-fire after the jump. Once this is set it stays set regardless of how
+     * the deadline moves. Null until the nudge fires (or forever, if the
+     * counterparty responds before the midpoint).
+     */
+    private Instant nudgeSentAt;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -191,6 +205,9 @@ public class Dispute {
     public void setResponseDeadline(Instant responseDeadline) {
         this.responseDeadline = responseDeadline;
     }
+
+    public Instant getNudgeSentAt() { return nudgeSentAt; }
+    public void setNudgeSentAt(Instant nudgeSentAt) { this.nudgeSentAt = nudgeSentAt; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
