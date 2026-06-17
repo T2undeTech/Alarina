@@ -88,4 +88,23 @@ public interface DisputeRepository extends JpaRepository<Dispute, Long> {
     })
     Optional<Dispute> findFirstByTransactionAndStatusInOrderByCreatedAtDesc(
             Transaction transaction, java.util.Collection<DisputeStatus> statuses);
+
+    /**
+     * Candidates for the obs-19 response-window nudge: active disputes whose
+     * counterparty hasn't responded and which haven't been nudged yet. The
+     * scheduled monitor applies the midpoint-time test in Java (it's computed
+     * off responseDeadline with a half-window offset). The entity graph eagerly
+     * loads the transaction (and its buyer/seller) plus raisedBy so the monitor
+     * can derive the counterparty and build the notification under
+     * open-in-view=false, mirroring the other finders here.
+     */
+    @EntityGraph(attributePaths = {
+            "transaction",
+            "transaction.buyer",
+            "transaction.seller",
+            "raisedBy",
+            "resolvedBy"
+    })
+    List<Dispute> findByStatusInAndCounterpartyRespondedAtIsNullAndNudgeSentAtIsNull(
+            java.util.Collection<DisputeStatus> statuses);
 }
