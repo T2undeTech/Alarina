@@ -241,6 +241,51 @@
         </form>
     </div>
 
+    <!-- obs 19 + #23: response-window status. Shown while the dispute is active
+         and the counterparty hasn't yet responded — tells the admin the
+         resolution gate is closed until the deadline (or until the other party
+         responds/acknowledges), so a resolve attempt before then will bounce.
+         Reuses the same epoch-millis countdown mechanism as the on-hold card.
+         Hidden during DEFERRED (the on-hold card owns the timeline then) and
+         once the counterparty has responded (gate clear — nothing to wait for). -->
+    <div class="alarina-card p-4 mb-4"
+         th:if="${(dispute.status.name() == 'OPEN' or dispute.status.name() == 'UNDER_REVIEW')
+                 and dispute.counterpartyRespondedAt == null
+                 and dispute.responseDeadline != null}">
+        <h5 class="mb-3"><i class="bi bi-clock-history me-2 text-warning"></i>Awaiting counterparty response</h5>
+        <p class="mb-2">
+            The party who did not raise this dispute has until
+            <strong th:text="${fmt.format(dispute.responseDeadline)}">date</strong> (WAT) to respond.
+            You can resolve it now only if they respond or acknowledge first; otherwise resolution
+            unlocks automatically once this window passes.
+        </p>
+        <div class="alert alert-light border d-flex align-items-center gap-2 mb-0">
+            <i class="bi bi-hourglass-split"></i>
+            <span id="responseCountdown" th:attr="data-until=${dispute.responseDeadline.toEpochMilli()}">…</span>
+        </div>
+        <script>
+            (function () {
+                var el = document.getElementById('responseCountdown');
+                if (!el) return;
+                var until = parseInt(el.getAttribute('data-until'), 10);
+                function tick() {
+                    var diff = until - Date.now();
+                    if (diff <= 0) {
+                        el.textContent = 'Response window has elapsed — you can now resolve on the available evidence.';
+                        el.classList.add('fw-semibold');
+                        return;
+                    }
+                    var h = Math.floor(diff / 3600000);
+                    var m = Math.floor((diff % 3600000) / 60000);
+                    var s = Math.floor((diff % 60000) / 1000);
+                    el.textContent = 'Time remaining: ' + h + 'h ' + m + 'm ' + s + 's';
+                    setTimeout(tick, 1000);
+                }
+                tick();
+            })();
+        </script>
+    </div>
+
     <!-- UNDER_REVIEW → resolve -->
     <div class="alarina-card p-4" th:if="${dispute.status.name() == 'UNDER_REVIEW'}">
         <h5 class="mb-3"><i class="bi bi-clipboard-check me-2"></i>Resolve dispute</h5>
