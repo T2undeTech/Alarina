@@ -28,9 +28,12 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.alarina.config.EscrowConstants;
 
 
 
@@ -96,6 +99,7 @@ public class DisputeService {
     private final CancellationRequestRepository cancellationRequestRepository;
     private final ReturnRequestRepository returnRequestRepository;
     private final UserRepository userRepository;
+    private final DisputeService self;
 
     /** Hours after the delivery deadline that a held dispute defaults to, when
      *  an admin defers without choosing a date. Overridable via configuration. */
@@ -117,7 +121,8 @@ public class DisputeService {
                           FeeAgreementRepository feeAgreementRepository,
                           CancellationRequestRepository cancellationRequestRepository,
                           ReturnRequestRepository returnRequestRepository,
-                          UserRepository userRepository) {
+                          UserRepository userRepository,
+                          @Lazy DisputeService self) {
         this.disputeRepository = disputeRepository;
         this.disputeMessageRepository = disputeMessageRepository;
         this.transactionRepository = transactionRepository;
@@ -127,6 +132,7 @@ public class DisputeService {
         this.cancellationRequestRepository = cancellationRequestRepository;
         this.returnRequestRepository = returnRequestRepository;
         this.userRepository = userRepository;
+        this.self = self;
     }
 
     // ── Manual dispute creation (buyer or seller) ───────────────────────
@@ -851,6 +857,123 @@ public class DisputeService {
                 .plusHours(deferralBufferHours).toInstant();
         Instant nowBased = Instant.now().plusSeconds(deferralBufferHours * 3600);
         return deadlineBased.isAfter(nowBased) ? deadlineBased : nowBased;
+    }
+
+    // ── Scheduled response-window nudge monitor (obs 19, sub-stage 3) ───
+
+    /**
+     * Sends a ONE-SHOT reminder to the counterparty at the midpoint of their
+     * response window, when they haven't responded and the window is still
+     * running. Structurally mirrors ReturnService's stale-return monitor
+     * (periodic @Scheduled sweep, then per-item work via the @Lazy self proxy
+     * so each gets its own transaction), but differs in two deliberate ways:
+     *
+     * <ol>
+     *   <li>Target is the COUNTERPARTY (the non-raiser), NOT a findByRole(ADMIN)
+     *       fan-out. This is a courtesy nudge to the party who must respond, not
+     *       an admin alert. (The admin already sees the live countdown on the
+     *       dispute page, #23.)</li>
+     *   <li>Dedup is a hard flag (nudgeSentAt), NOT the stale-monitor's time
+     *       window. The nudge's goal is anti-fatigue — exactly one reminder —
+     *       and its clock (responseDeadline) shifts forward on resume, so a
+     *       window-dedup off it could re-fire after the jump. The flag is
+     *       immune.</li>
+     * </ol>
+     *
+     * <p>DEFERRED disputes are excluded: the response clock is paused during a
+     * delivery-hold (the deadline is about to shift on resume), so a midpoint
+     * nudge then would be premature.
+     */
+    @Scheduled(fixedRateString = "#{T(com.alarina.config.EscrowConstants).MONITOR_INTERVAL_MS}",
+            initialDelay = 150000)
+    public void runDisputeResponseNudgeMonitor() {
+        Instant now = Instant.now();
+
+        // Cheap, indexable predicates at the DB: active-but-not-deferred,
+        // counterparty hasn't responded, not yet nudged. The midpoint-time test
+        // is applied in-Java below (it's computed off responseDeadline with the
+        // half-window offset — trivial here, awkward as a derived query).
+        List<Dispute> candidates = disputeRepository
+                .findByStatusInAndCounterpartyRespondedAtIsNullAndNudgeSentAtIsNull(
+                        Set.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW));
+
+        long halfWindowHours = responseWindowHours / 2;
+        List<Long> dueIds = candidates.stream()
+                .filter(d -> d.getResponseDeadline() != null)
+                // Past the midpoint = now is at/after (deadline − half the window).
+                // Computed off the CURRENT responseDeadline, so a deadline that
+                // shifted forward on resume moves its own midpoint with it.
+                .filter(d -> !now.isBefore(
+                        d.getResponseDeadline().minus(halfWindowHours, ChronoUnit.HOURS)))
+                .map(Dispute::getId)
+                .toList();
+
+        log.info("Dispute response-nudge monitor: {} candidate(s), {} due for a nudge",
+                candidates.size(), dueIds.size());
+
+        for (Long disputeId : dueIds) {
+            try {
+                self.sendResponseNudge(disputeId, now);
+            } catch (Exception e) {
+                log.error("Failed to send dispute response nudge {}: {}",
+                        disputeId, e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
+     * Public so it can be invoked via the @Lazy self proxy — each nudge gets its
+     * own transaction. Re-checks the gate inside the transaction (the sweep is
+     * un-transactional and a state change could have raced it), sets the
+     * one-shot flag, and notifies the counterparty. The counterparty is the
+     * party who did NOT raise the dispute — derived from raisedBy. This is
+     * deliberately NOT the findByRole(ADMIN) fan-out used by the other monitors
+     * in this codebase; do not "simplify" it into one.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void sendResponseNudge(Long disputeId, Instant now) {
+        Dispute d = loadDispute(disputeId);
+
+        // Re-validate everything the sweep filtered on, inside the transaction.
+        if (d.getNudgeSentAt() != null) {
+            return;  // already nudged (raced another run) — one-shot holds
+        }
+        if (d.getCounterpartyRespondedAt() != null) {
+            return;  // responded since the sweep — no nudge needed
+        }
+        if (d.getStatus() != DisputeStatus.OPEN
+                && d.getStatus() != DisputeStatus.UNDER_REVIEW) {
+            return;  // deferred or terminal since the sweep
+        }
+        if (d.getResponseDeadline() == null) {
+            return;  // no window (legacy) — nothing to nudge about
+        }
+        // Confirm we're genuinely past the midpoint (re-check off current deadline).
+        long halfWindowHours = responseWindowHours / 2;
+        if (now.isBefore(d.getResponseDeadline().minus(halfWindowHours, ChronoUnit.HOURS))) {
+            return;  // deadline shifted out since the sweep — not due yet
+        }
+
+        Transaction tx = d.getTransaction();
+        // The counterparty is the non-raiser. raisedBy is one party; the other
+        // is the buyer or the seller, whichever raisedBy is not.
+        User counterparty = tx.getBuyer().getId().equals(d.getRaisedBy().getId())
+                ? tx.getSeller() : tx.getBuyer();
+
+        d.setNudgeSentAt(now);
+        disputeRepository.save(d);
+
+        log.info("Dispute response nudge sent: disputeId={}, txId={}, counterpartyId={}",
+                d.getId(), tx.getId(), counterparty.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                counterparty,
+                "Please respond to the dispute",
+                "Time is running out to respond to the dispute on \"" + tx.getItemTitle()
+                        + "\" (#" + tx.getId() + "). It will be open until "
+                        + HOLD_FMT.format(d.getResponseDeadline()) + " (WAT); after that an admin "
+                        + "may resolve it in the other party's favour. Add your side, or "
+                        + "acknowledge you have no further response, on the transaction page.");
     }
 
     // ── Auto-resolution on buyer confirmation ───────────────────────────
