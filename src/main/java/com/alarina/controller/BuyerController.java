@@ -228,6 +228,26 @@ public class BuyerController {
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             model.addAttribute("returnFeeOwed",
                     returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
+
+            // obs 4: hide Confirm Receipt in two cases the buyerConfirmBlocked
+            // flag misses, both leaving the tx DISPATCHED while confirm-receipt is
+            // meaningless. (part 1) a return is pending — a FAVOUR_BUYER + return
+            // resolution → dispute RESOLVED (not blocking) but escrow flips only on
+            // return-confirm, so the card would otherwise show; a return existing
+            // means the item is going back, nothing to receive (independent of the
+            // dispute reason). (part 2) a buyer-raised dispute on a DELIVERY HOLD
+            // whose reason implies the item arrived (obs 9): the hold exists for an
+            // item to arrive (obs-13), so NOT_DELIVERED keeps confirm available, but
+            // a delivered-* reason means it's already in hand — hide it even on hold.
+            boolean returnPending = returnSummary.isPresent();
+            boolean deliveredDisputeOnHold = latestDispute
+                    .map(d -> d.getStatus() == DisputeStatus.DEFERRED
+                            && d.getRaisedBy().getId().equals(buyer.getId())
+                            && d.getReasonType() != null
+                            && d.getReasonType().impliesDelivered())
+                    .orElse(false);
+            model.addAttribute("confirmReceiptHidden", returnPending || deliveredDisputeOnHold);
+
             return "buyer/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
