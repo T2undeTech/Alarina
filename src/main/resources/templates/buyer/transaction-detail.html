@@ -340,12 +340,28 @@
               data-confirm="Raise a dispute on this transaction? An admin will review it."
               data-confirm-title="Raise dispute" data-confirm-label="Raise dispute"
               data-confirm-variant="danger">
+            <!-- obs 9: structured reason category — the machine-readable signal
+                 (whether the item arrived) that drives Confirm-Receipt visibility.
+                 Required; sits above the free-text detail, which is also required
+                 and carries the specifics the admin adjudicates on. -->
+            <div class="mb-3">
+                <label for="disputeReasonType"
+                       class="form-label small text-uppercase fw-semibold text-muted">What's the problem?</label>
+                <select id="disputeReasonType" name="reasonType" class="form-select" required>
+                    <option value="" selected disabled>Select what went wrong…</option>
+                    <option value="NOT_DELIVERED">The item hasn't arrived</option>
+                    <option value="DELIVERED_DAMAGED">It arrived, but it's damaged</option>
+                    <option value="DELIVERED_NOT_AS_DESCRIBED">It arrived, but it's not what was described</option>
+                    <option value="DELIVERED_INCOMPLETE">It arrived, but it's incomplete / missing parts</option>
+                </select>
+            </div>
             <div class="mb-3">
                 <label for="disputeReason"
-                       class="form-label small text-uppercase fw-semibold text-muted">What's the problem?</label>
+                       class="form-label small text-uppercase fw-semibold text-muted">Tell us more</label>
                 <textarea id="disputeReason" name="reason" class="form-control" rows="3"
                           maxlength="2000" required
-                          placeholder="Describe the issue clearly — e.g. the item differs from the listing, or hasn't arrived by the deadline."></textarea>
+                          placeholder="Describe the issue clearly — e.g. screen cracked top-left and the box was crushed, or the listing said 128GB but it's 64GB."></textarea>
+                <div class="form-text">The more specific you are, the faster an admin can decide.</div>
             </div>
             <button type="submit" class="btn btn-outline-danger">
                 <i class="bi bi-flag me-1"></i>Raise dispute
