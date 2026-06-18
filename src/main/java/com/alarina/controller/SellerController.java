@@ -401,7 +401,10 @@ public class SellerController {
             return "redirect:/seller/transactions/" + id;
         }
         try {
-            disputeService.createDispute(id, seller, reason.trim());
+            // null reasonType: seller disputes carry no delivered-signal (their
+            // grounds are "buyer won't confirm", not an item-condition claim).
+            // Downstream treats null as the pre-obs-9 fall-through.
+            disputeService.createDispute(id, seller, reason.trim(), null);
             flash.addFlashAttribute("successMessage",
                     "Dispute raised for transaction #" + id
                             + ". The other party has been notified and an admin will review it.");
