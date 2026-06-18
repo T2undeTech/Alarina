@@ -38,8 +38,12 @@ public class DisputeController {
     public ResponseEntity<DisputeView> create(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody DisputeCreate request) {
+        // null reasonType: this generic REST path carries no structured reason
+        // category (obs 9) — that signal comes from the buyer's browser form.
+        // null is the pre-obs-9 fall-through (no delivered-signal), consistent
+        // with the seller-raise path.
         Dispute d = disputeService.createDispute(
-                request.transactionId(), principal.getUser(), request.reason());
+                request.transactionId(), principal.getUser(), request.reason(), null);
         return ResponseEntity.status(HttpStatus.CREATED).body(toView(d));
     }
 
