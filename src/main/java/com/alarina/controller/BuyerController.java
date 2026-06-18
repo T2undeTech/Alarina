@@ -7,10 +7,7 @@ import com.alarina.model.entity.CancellationRequest;
 import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
-import com.alarina.model.enums.DisputeStatus;
-import com.alarina.model.enums.KycStatus;
-import com.alarina.model.enums.TransactionStatus;
-import com.alarina.model.enums.UserRole;
+import com.alarina.model.enums.*;
 import com.alarina.repository.UserRepository;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.CancellationService;
@@ -402,6 +399,7 @@ public class BuyerController {
     public String raiseDispute(@AuthenticationPrincipal UserPrincipal principal,
                                @PathVariable Long id,
                                @RequestParam("reason") String reason,
+                               @RequestParam("reasonType") String reasonType,
                                RedirectAttributes flash) {
         User buyer = principal.getUser();
         if (reason == null || reason.isBlank()) {
@@ -409,8 +407,24 @@ public class BuyerController {
                     "Please describe the problem before raising a dispute.");
             return "redirect:/buyer/transactions/" + id;
         }
+        // obs 9: the buyer must pick a structured category — it drives Confirm-
+        // Receipt visibility (obs 4). Parse it defensively; a missing/garbage
+        // value is a malformed submission (the form's select is required).
+        DisputeReasonType parsedReasonType;
+        if (reasonType == null || reasonType.isBlank()) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please choose what went wrong before raising a dispute.");
+            return "redirect:/buyer/transactions/" + id;
+        }
         try {
-            disputeService.createDispute(id, buyer, reason.trim());
+            parsedReasonType = DisputeReasonType.valueOf(reasonType.trim());
+        } catch (IllegalArgumentException e) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please choose a valid problem type.");
+            return "redirect:/buyer/transactions/" + id;
+        }
+        try {
+            disputeService.createDispute(id, buyer, reason.trim(), parsedReasonType);
             flash.addFlashAttribute("successMessage",
                     "Dispute raised for transaction #" + id
                             + ". The other party has been notified and an admin will review it.");
