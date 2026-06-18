@@ -1,6 +1,7 @@
 package com.alarina.model.entity;
 
 import com.alarina.model.enums.DisputeOutcome;
+import com.alarina.model.enums.DisputeReasonType;
 import com.alarina.model.enums.DisputeStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -52,6 +53,18 @@ public class Dispute {
     /** The complainant's description of the problem. */
     @Column(nullable = false, length = 2000)
     private String reason;
+
+    /**
+     * The buyer's structured reason category (obs 9), layered on the free-text
+     * reason above. Drives Confirm-Receipt visibility via impliesDelivered()
+     * (obs 4). Nullable: set only on buyer-raised disputes — seller-raised and
+     * legacy disputes carry null, which downstream reads as "no delivered-
+     * signal" (the pre-obs-9 fall-through). Nullability is meaningful here, not
+     * just an ddl-auto=update accommodation.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "reason_type", length = 30)
+    private DisputeReasonType reasonType;
 
     /** The admin's written resolution notes — the internal record; carries the
      *  computed refund/partial amount. Null until resolved. */
@@ -168,6 +181,9 @@ public class Dispute {
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
+
+    public DisputeReasonType getReasonType() { return reasonType; }
+    public void setReasonType(DisputeReasonType reasonType) { this.reasonType = reasonType; }
 
     public String getResolutionNotes() { return resolutionNotes; }
     public void setResolutionNotes(String resolutionNotes) { this.resolutionNotes = resolutionNotes; }
