@@ -138,7 +138,8 @@ public class DisputeService {
     // ── Manual dispute creation (buyer or seller) ───────────────────────
 
     @Transactional(rollbackFor = Exception.class)
-    public Dispute createDispute(Long txId, User raisedBy, String reason) {
+    public Dispute createDispute(Long txId, User raisedBy, String reason,
+                                 DisputeReasonType reasonType) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
@@ -187,6 +188,9 @@ public class DisputeService {
         d.setTransaction(tx);
         d.setRaisedBy(raisedBy);
         d.setReason(reason);
+        // obs 9: the structured category (buyer disputes only; null for seller-
+        // raised, which downstream reads as "no delivered-signal").
+        d.setReasonType(reasonType);
         // obs 19: start the counterparty's response window now. The admin can't
         // resolve on silence until it elapses (or the counterparty responds).
         d.setResponseDeadline(Instant.now().plus(responseWindowHours, ChronoUnit.HOURS));
