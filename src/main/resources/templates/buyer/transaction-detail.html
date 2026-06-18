@@ -124,7 +124,8 @@
     <!-- this releases the escrow and completes the transaction.            -->
     <!-- ================================================================ -->
     <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
-                 and tx.deliveryMode.name() != 'PICKUP' and !buyerConfirmBlocked}"
+                 and tx.deliveryMode.name() != 'PICKUP' and !buyerConfirmBlocked
+                 and !confirmReceiptHidden}"
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-check2-square me-2"></i>Confirm Receipt</h5>
 
