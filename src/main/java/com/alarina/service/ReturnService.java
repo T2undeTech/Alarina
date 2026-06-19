@@ -51,6 +51,20 @@ public class ReturnService {
 
     private static final Logger log = LoggerFactory.getLogger(ReturnService.class);
 
+    /**
+     * The "in progress" return statuses — a return occupying one of these is
+     * mid-flight (not yet COMPLETED or REJECTED). Single source of truth shared
+     * by the stale-mandated-return monitor and the dashboard "Awaiting return"
+     * overlay (obs 2/3), so the two can't drift. NOTE: deliberately distinct
+     * from raiseReturnRequest's re-raise blocking set, which also includes
+     * COMPLETED (you can't re-raise after a completed return) — that set answers
+     * a different question and is correctly left separate.
+     */
+    public static final List<ReturnStatus> IN_PROGRESS_RETURN_STATUSES = List.of(
+            ReturnStatus.REQUESTED,
+            ReturnStatus.ACCEPTED,
+            ReturnStatus.IN_TRANSIT);
+
     private final ReturnRequestRepository returnRequestRepository;
     private final ReturnLogisticsRepository returnLogisticsRepository;
     private final TransactionRepository transactionRepository;
@@ -730,8 +744,7 @@ public class ReturnService {
     public void runMandatedReturnStaleMonitor() {
         Instant now = Instant.now();
         List<ReturnRequest> live = returnRequestRepository
-                .findByDisputeIsNotNullAndStatusIn(List.of(
-                        ReturnStatus.REQUESTED, ReturnStatus.ACCEPTED, ReturnStatus.IN_TRANSIT));
+                .findByDisputeIsNotNullAndStatusIn(IN_PROGRESS_RETURN_STATUSES);
 
         List<Long> staleIds = live.stream()
                 .filter(r -> {
