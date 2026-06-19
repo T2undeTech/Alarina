@@ -9,6 +9,7 @@ import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.*;
 import com.alarina.repository.UserRepository;
+import com.alarina.web.TransactionBadgeHelper;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.CancellationService;
 import com.alarina.service.DisputeService;
@@ -55,6 +56,7 @@ public class BuyerController {
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
     private final ReturnService returnService;
+    private final com.alarina.web.TransactionBadgeHelper txBadge;
 
     public BuyerController(TransactionService transactionService,
                            UserRepository userRepository,
@@ -62,7 +64,8 @@ public class BuyerController {
                            EscrowEngineService escrowEngineService,
                            DisputeService disputeService,
                            CancellationService cancellationService,
-                           ReturnService returnService) {
+                           ReturnService returnService,
+                           com.alarina.web.TransactionBadgeHelper txBadge) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
         this.feeService = feeService;
@@ -70,6 +73,7 @@ public class BuyerController {
         this.disputeService = disputeService;
         this.cancellationService = cancellationService;
         this.returnService = returnService;
+        this.txBadge = txBadge;
     }
 
     /** Bare /buyer → canonical dashboard URL. */
@@ -99,6 +103,7 @@ public class BuyerController {
         model.addAttribute("totalCount", transactions.size());
         model.addAttribute("activeCount", activeCount);
         model.addAttribute("completedCount", completedCount);
+        model.addAttribute("overlayMap", buildOverlayMap(buyer));
         return "buyer/dashboard";
     }
 
@@ -586,6 +591,31 @@ public class BuyerController {
 
     private static CreateTransactionRequest emptyRequest() {
         return new CreateTransactionRequest(null, "", "", null, null, null, "");
+    }
+
+    /**
+     * Builds the dispute/return overlay badge map (obs 2/3) for a user's
+     * dashboard in two batch queries — txId → BadgeOverlay (absent = no
+     * overlay). Avoids an N+1 over the row list (Transaction has no dispute/
+     * return back-collection, so a per-row read would be two queries each). The
+     * booleans are derived from the SAME status sets the detail pages use
+     * (ACTIVE_DISPUTE_STATUSES via the dispute-ids query; the in-progress return
+     * set), so a row badges identically on the dashboard and its detail page.
+     */
+    private java.util.Map<Long, com.alarina.web.TransactionBadgeHelper.BadgeOverlay> buildOverlayMap(User user) {
+        java.util.Set<Long> disputedIds = disputeService.transactionIdsWithActiveDispute(user);
+        java.util.Set<Long> awaitingReturnIds = returnService.transactionIdsAwaitingReturn(user);
+        java.util.Map<Long, com.alarina.web.TransactionBadgeHelper.BadgeOverlay> map = new java.util.HashMap<>();
+        java.util.Set<Long> allIds = new java.util.HashSet<>(disputedIds);
+        allIds.addAll(awaitingReturnIds);
+        for (Long txId : allIds) {
+            com.alarina.web.TransactionBadgeHelper.BadgeOverlay overlay = txBadge.overlay(
+                    disputedIds.contains(txId), awaitingReturnIds.contains(txId));
+            if (overlay != null) {
+                map.put(txId, overlay);
+            }
+        }
+        return map;
     }
 
     private static boolean isActive(TransactionStatus s) {
