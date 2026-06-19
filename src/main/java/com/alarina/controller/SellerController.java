@@ -142,6 +142,9 @@ public class SellerController {
             model.addAttribute("disputeMessages",
                     latestDispute.map(disputeService::messagesForDispute).orElse(List.of()));
 
+            // obs 2/3: status-badge overlay, same predicates as the dashboard.
+            boolean overlayDisputed = disputeService.activeDisputeForTransaction(tx).isPresent();
+
             // Mutual-cancellation context — mirrors the buyer page.
             Optional<CancellationRequest> pendingCancel =
                     cancellationService.findPendingForTransaction(tx);
@@ -170,6 +173,16 @@ public class SellerController {
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             model.addAttribute("returnFeeOwed",
                     returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
+
+            // obs 2/3: complete the overlay — in-progress return set, not
+            // returnRequest != null (which would fire for a COMPLETED return).
+            boolean overlayAwaitingReturn = returnSummary
+                    .map(s -> ReturnService.IN_PROGRESS_RETURN_STATUSES.contains(
+                            s.request().getStatus()))
+                    .orElse(false);
+            model.addAttribute("badgeOverlay",
+                    txBadge.overlay(overlayDisputed, overlayAwaitingReturn));
+
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
