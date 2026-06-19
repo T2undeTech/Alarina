@@ -911,6 +911,19 @@ public class ReturnService {
      * read the flag and the logistics under open-in-view=false without lazy
      * surprises. Empty when the transaction has never had a return.
      */
+    /**
+     * Transaction ids (where the user is a party) with an in-progress return
+     * (REQUESTED/ACCEPTED/IN_TRANSIT) — for the dashboard "Awaiting return"
+     * overlay (obs 2/3). Uses IN_PROGRESS_RETURN_STATUSES, the same set the
+     * detail page checks against, so a COMPLETED/REJECTED return yields no
+     * overlay on either surface.
+     */
+    @Transactional(readOnly = true)
+    public java.util.Set<Long> transactionIdsAwaitingReturn(User user) {
+        return returnRequestRepository.findTransactionIdsWithReturnInStatus(
+                user, IN_PROGRESS_RETURN_STATUSES);
+    }
+
     @Transactional(readOnly = true)
     public Optional<ReturnSummary> latestReturnForTransaction(Transaction tx) {
         return returnRequestRepository.findByTransaction(tx).stream()
