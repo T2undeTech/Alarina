@@ -581,6 +581,32 @@ public class SellerController {
     }
 
     /**
+     * Seller escalates a live return to a dispute (#16). One endpoint serves
+     * both seller grievances — buyer-didn't-ship (ACCEPTED) and wrong-item
+     * (IN_TRANSIT) — because the service derives the grounds from the return's
+     * state; the controller passes only the optional free-text detail. The
+     * service enforces party, the verdict/stacking guards, and the live-state
+     * aperture.
+     */
+    @PostMapping("/transactions/{id}/return-escalate")
+    public String escalateReturn(@AuthenticationPrincipal UserPrincipal principal,
+                                 @PathVariable Long id,
+                                 @RequestParam("returnId") Long returnId,
+                                 @RequestParam(value = "detail", required = false) String detail,
+                                 RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            returnService.escalateReturn(returnId, seller, detail);
+            flash.addFlashAttribute("successMessage",
+                    "Return escalated for transaction #" + id
+                            + ". An admin will review it.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
      * Seller records the agreed return-shipping fee (first handshake step,
      * Section 4.3). Only for a return where the seller owes a contribution
      * (SELLER_FAULT/SHARED); the service re-checks party, ACCEPTED state, and
