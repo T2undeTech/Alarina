@@ -7,7 +7,7 @@
   instead of "Dispatched". The colour is still driven by the status name
   (status-${lowercase} -> e.g. status-dispatched), so only the wording changes.
 -->
-<th:block th:fragment="badge(tx)"
+<th:block th:fragment="badge(tx, overlay)"
           xmlns:th="http://www.thymeleaf.org">
   <span class="badge rounded-pill px-3 py-2"
         th:classappend="|status-${#strings.toLowerCase(tx.status)}|"
@@ -16,6 +16,13 @@
                   ? 'Ready for collection' : tx.status}">
     STATUS
   </span>
+    <!-- obs 2/3: dispute/return overlay pill, alongside the base status. Null
+         overlay (the common case) renders nothing. Text + colour come from the
+         txBadge helper, so precedence/wording/colour live in one place. -->
+    <span th:if="${overlay != null}"
+          class="badge rounded-pill px-3 py-2 ms-1"
+          th:classappend="${overlay.cssClass}"
+          th:text="${overlay.text}">OVERLAY</span>
 </th:block>
 
 <!--

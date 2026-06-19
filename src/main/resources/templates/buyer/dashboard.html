@@ -138,7 +138,7 @@
                         NGN 0.00
                     </td>
                     <td>
-                        <th:block th:replace="~{common/status-badge :: badge(${tx})}"></th:block>
+                        <th:block th:replace="~{common/status-badge :: badge(${tx}, ${overlayMap.get(tx.id)})}"></th:block>
                     </td>
                     <td th:text="${#temporals.format(tx.createdAt, 'd MMM yyyy')}">1 Jan 2026</td>
                     <td class="text-end pe-4">
