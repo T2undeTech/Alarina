@@ -5,8 +5,12 @@ import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.DisputeStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 import java.util.List;
@@ -107,4 +111,21 @@ public interface DisputeRepository extends JpaRepository<Dispute, Long> {
     })
     List<Dispute> findByStatusInAndCounterpartyRespondedAtIsNullAndNudgeSentAtIsNull(
             java.util.Collection<DisputeStatus> statuses);
+
+    /**
+     * The transaction ids (among those where the user is buyer or seller) that
+     * have a dispute in one of the given statuses — powers the dashboard
+     * "Disputed" overlay badge (obs 2/3) in a single batch query, avoiding an
+     * N+1 over the row list. DISTINCT because a transaction may have had several
+     * disputes over time; the status filter means only an active one (passed
+     * ACTIVE_DISPUTE_STATUSES by the caller) qualifies — "disputed now", not
+     * "ever disputed". Returns ids only (no entity graph needed): the caller
+     * just tests membership per row.
+     */
+    @Query("SELECT DISTINCT d.transaction.id FROM Dispute d "
+            + "WHERE (d.transaction.buyer = :user OR d.transaction.seller = :user) "
+            + "AND d.status IN :statuses")
+    java.util.Set<Long> findTransactionIdsWithDisputeInStatus(
+            @Param("user") User user,
+            @Param("statuses") java.util.Collection<DisputeStatus> statuses);
 }
