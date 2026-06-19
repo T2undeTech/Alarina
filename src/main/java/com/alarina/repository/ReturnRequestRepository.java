@@ -4,8 +4,12 @@ import com.alarina.model.entity.ReturnRequest;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.enums.ReturnStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -46,4 +50,20 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Lo
      * which watches the live states for stalls that block a buyer's refund.
      */
     List<ReturnRequest> findByDisputeIsNotNullAndStatusIn(List<ReturnStatus> statuses);
+
+    /**
+     * The transaction ids (among those where the user is buyer or seller) that
+     * have a return in one of the given statuses — powers the dashboard
+     * "Awaiting return" overlay badge (obs 2/3) in a single batch query. The
+     * caller passes the in-progress set (REQUESTED/ACCEPTED/IN_TRANSIT), so a
+     * COMPLETED/REJECTED return correctly yields no overlay. DISTINCT in case a
+     * transaction has had more than one return row; ids only, for per-row
+     * membership testing.
+     */
+    @Query("SELECT DISTINCT r.transaction.id FROM ReturnRequest r "
+            + "WHERE (r.transaction.buyer = :user OR r.transaction.seller = :user) "
+            + "AND r.status IN :statuses")
+    java.util.Set<Long> findTransactionIdsWithReturnInStatus(
+            @Param("user") com.alarina.model.entity.User user,
+            @Param("statuses") java.util.Collection<ReturnStatus> statuses);
 }
