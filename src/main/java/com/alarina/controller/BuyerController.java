@@ -189,6 +189,15 @@ public class BuyerController {
             model.addAttribute("disputeMessages",
                     latestDispute.map(disputeService::messagesForDispute).orElse(List.of()));
 
+            // obs 2/3: the status-badge overlay, computed from the SAME predicates
+            // the dashboard uses so a row badges identically on both surfaces.
+            // disputed = an active dispute EXISTS (not "the latest is active") —
+            // the any-active question the dashboard's batch query asks. Return is
+            // checked against the in-progress set, not returnRequest != null (which
+            // would wrongly fire for a COMPLETED return).
+            boolean overlayDisputed = disputeService.activeDisputeForTransaction(tx).isPresent();
+
+
             // Confirm Receipt is blocked only when the BUYER's own dispute is
             // OPEN or UNDER_REVIEW. A seller-raised dispute leaves it available
             // (confirming resolves it in the seller's favour); a DEFERRED hold —
@@ -233,6 +242,14 @@ public class BuyerController {
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             model.addAttribute("returnFeeOwed",
                     returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
+
+            // obs 2/3: complete the overlay — return leg uses the in-progress set.
+            boolean overlayAwaitingReturn = returnSummary
+                    .map(s -> ReturnService.IN_PROGRESS_RETURN_STATUSES.contains(
+                            s.request().getStatus()))
+                    .orElse(false);
+            model.addAttribute("badgeOverlay",
+                    txBadge.overlay(overlayDisputed, overlayAwaitingReturn));
 
             // obs 4: hide Confirm Receipt in two cases the buyerConfirmBlocked
             // flag misses, both leaving the tx DISPATCHED while confirm-receipt is
