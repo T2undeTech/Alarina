@@ -1052,6 +1052,19 @@ public class DisputeService {
     }
 
     /**
+     * Transaction ids (where the user is a party) with an ACTIVE dispute
+     * (OPEN/UNDER_REVIEW/DEFERRED) — for the dashboard "Disputed" overlay (obs
+     * 2/3). The active-status set is applied here so callers can't pass the
+     * wrong one; it's the same ACTIVE_DISPUTE_STATUSES the detail page's
+     * activeDisputeForTransaction uses, so dashboard and detail agree.
+     */
+    @Transactional(readOnly = true)
+    public java.util.Set<Long> transactionIdsWithActiveDispute(User user) {
+        return disputeRepository.findTransactionIdsWithDisputeInStatus(
+                user, ACTIVE_DISPUTE_STATUSES);
+    }
+
+    /**
      * Every dispute, newest first, for the admin queue — transaction, parties,
      * raiser and resolver eagerly loaded so the queue and detail pages render
      * under open-in-view=false. The controller splits these into the active
