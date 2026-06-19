@@ -884,6 +884,31 @@
                     Return accepted. Waiting for the buyer to ship the item back to you and mark it
                     shipped.
                 </div>
+
+                <!-- #16: buyer hasn't shipped the accepted return → escalate.
+                     Grounds derived server-side from (seller, ACCEPTED); detail optional. -->
+                <hr class="my-3">
+                <div class="text-muted small text-uppercase fw-semibold mb-2">Buyer not shipping?</div>
+                <p class="text-muted small mb-2">
+                    If the buyer accepted the return arrangement but hasn't shipped the item back,
+                    you can escalate this to an admin for review.
+                </p>
+                <form th:action="@{/seller/transactions/{id}/return-escalate(id=${tx.id})}"
+                      method="post" class="mb-0"
+                      data-confirm="Escalate this return to an admin? Report that the buyer hasn't shipped the item back."
+                      data-confirm-title="Escalate return" data-confirm-label="Escalate"
+                      data-confirm-variant="danger">
+                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Add detail
+                            <span class="text-muted fw-normal">— optional</span></label>
+                        <textarea name="detail" class="form-control" rows="2" maxlength="1000"
+                                  placeholder="Anything the admin should know — e.g. agreed a date but nothing arrived."></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                        <i class="bi bi-flag me-1"></i>Escalate — buyer hasn't shipped
+                    </button>
+                </form>
             </div>
 
             <div th:case="'IN_TRANSIT'">
@@ -939,6 +964,33 @@
                         </button>
                     </form>
                 </div>
+
+                <!-- #16: wrong item received → escalate instead of confirming. Sits
+                     after BOTH method confirm sub-branches because wrong-item is
+                     method-independent. Grounds derived server-side from
+                     (seller, IN_TRANSIT). The fork at the confirm step. -->
+                <hr class="my-3">
+                <div class="text-muted small text-uppercase fw-semibold mb-2">Wrong item?</div>
+                <p class="text-muted small mb-2">
+                    If what arrived isn't the item that should have been returned — wrong item, empty
+                    package, or not as described — don't confirm receipt. Escalate to an admin instead.
+                </p>
+                <form th:action="@{/seller/transactions/{id}/return-escalate(id=${tx.id})}"
+                      method="post" class="mb-0"
+                      data-confirm="Escalate this return to an admin? Report that the returned item is wrong or not as described. Do this instead of confirming receipt."
+                      data-confirm-title="Escalate return" data-confirm-label="Escalate"
+                      data-confirm-variant="danger">
+                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Add detail
+                            <span class="text-muted fw-normal">— optional</span></label>
+                        <textarea name="detail" class="form-control" rows="2" maxlength="1000"
+                                  placeholder="Describe what arrived — e.g. box was empty, or a different item."></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                        <i class="bi bi-flag me-1"></i>Escalate — wrong item
+                    </button>
+                </form>
             </div>
 
             <div th:case="'COMPLETED'" class="alert alert-success small mb-0">
