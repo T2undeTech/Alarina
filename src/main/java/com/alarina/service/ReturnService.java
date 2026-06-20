@@ -621,7 +621,186 @@ public class ReturnService {
         return saved;
     }
 
-// ── Manual escalation ──────────────────────────────────────────────
+    // ── Admin levers on a stalled mandated return (#16) ─────────────────
+
+    /**
+     * Admin force-completes a stalled mandated return whose item is in transit
+     * but the seller hasn't confirmed receipt — releasing the buyer's refund
+     * that the seller's inaction is blocking. Does exactly what
+     * confirmReceived's success path does (escrow → REFUNDED, return →
+     * COMPLETED, tx → REFUNDED), but on the admin's authority rather than the
+     * seller's confirmation. The escrow semantics are deliberately identical to
+     * confirmReceived so the two paths can't diverge.
+     *
+     * <p>Gated to a mandated return (dispute != null) in IN_TRANSIT — the only
+     * state where there is something shipped to receive. Admin-only.
+     *
+     * <p>Why this is safe to apply unilaterally pre-#16b: seller inaction on an
+     * arrived item is non-contested BY CONSTRUCTION right now — the seller has
+     * no channel yet to raise a wrong-item objection, so an IN_TRANSIT return
+     * the seller hasn't confirmed is unobjected-to, and force-complete is
+     * correct. This is NOT "the return state tells us the lever is safe" — it's
+     * "absent a seller objection channel, inaction is non-contestation."
+     *
+     * <p>#16b: when the seller gains a wrong-item report channel, this method
+     * MUST additionally refuse when a pending seller wrong-item report exists —
+     * that is the point at which seller inaction stops being unobjected-to and
+     * the wrong-item case becomes a contested matter routed to re-judgment.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest adminForceCompleteReturn(Long returnId, User admin) {
+        requireAdminRole(admin, "force-complete a return");
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can be force-completed by an admin.");
+        }
+        if (rr.getStatus() != ReturnStatus.IN_TRANSIT) {
+            throw new InvalidStateException(
+                    "A return can only be force-completed while it is IN_TRANSIT (the item is "
+                            + "on its way back). Current: " + rr.getStatus());
+        }
+
+        Instant now = Instant.now();
+
+        // Mark logistics delivered (mirrors confirmReceived). The logistics row
+        // exists because IN_TRANSIT is reached only via markShipped, which
+        // creates it.
+        ReturnLogistics logistics = returnLogisticsRepository.findByReturnRequestId(returnId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "No return logistics for return " + returnId));
+        logistics.setStatus(LogisticsStatus.DELIVERED);
+        logistics.setDeliveredAt(now);
+        returnLogisticsRepository.save(logistics);
+
+        rr.setStatus(ReturnStatus.COMPLETED);
+        rr.setCompletedAt(now);
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        // Escrow flip — identical to confirmReceived: RELEASED → REFUNDED.
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "No escrow record for transaction " + tx.getId()));
+        escrow.setStatus(EscrowStatus.REFUNDED);
+        escrow.setRefundedAt(now);
+        escrowRecordRepository.save(escrow);
+
+        // Mandated return → the deal reverses: tx → REFUNDED (same as
+        // confirmReceived's dispute-mandated branch).
+        tx.setStatus(TransactionStatus.REFUNDED);
+        transactionRepository.save(tx);
+
+        log.info("Admin force-completed mandated return: returnId={}, txId={}, adminId={}",
+                returnId, tx.getId(), admin.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Refund Released",
+                "An admin has released your refund for \"" + tx.getItemTitle() + "\" (#"
+                        + tx.getId() + ") — the returned item was confirmed delivered and the "
+                        + "seller had not confirmed receipt. Your refund of NGN "
+                        + tx.getAgreedAmount() + " is being processed.");
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Return Completed by Admin",
+                "An admin confirmed the return of \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                        + ") as received and released the buyer's refund, because the return was "
+                        + "in transit and had not been confirmed.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser, "Mandated Return Force-Completed",
+                    "Mandated return #" + rr.getId() + " on transaction #" + tx.getId()
+                            + " was force-completed by " + admin.getFullName()
+                            + " — buyer refunded.");
+        }
+
+        return saved;
+    }
+
+    /**
+     * Admin voids a stalled mandated return for buyer non-performance — the
+     * buyer was ordered to return the item to receive their refund, but the
+     * system has no record they shipped (the return never left ACCEPTED). The
+     * mandated return is voided, escrow STAYS released to the seller, and the
+     * transaction STAYS COMPLETED — the buyer forfeits the refund by not
+     * performing the precondition of their own remedy.
+     *
+     * <p>Gated to a mandated return (dispute != null) in ACCEPTED — the state
+     * that means "seller gave their address, buyer never recorded a shipment."
+     * Admin-only.
+     *
+     * <p>IMPORTANT — this is a JUDGMENT on ambiguous evidence, not a clean fact.
+     * ACCEPTED means "no shipment recorded," NOT "definitely never shipped":
+     * markShipped is a manual buyer action decoupled from physical shipping, so
+     * a buyer could have shipped and simply not clicked mark-shipped. Voiding a
+     * buyer who actually performed but didn't record it is a wrong and costly
+     * call. The mandatory admin note exists precisely to make the "treating this
+     * as non-performance" assertion explicit and auditable. This stays a
+     * unilateral lever (not a process path) because nothing is CONTESTED — the
+     * buyer is silent — but silence on ambiguous evidence is recorded, the way
+     * obs-19 records resolution-on-silence.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest adminVoidReturnForNonPerformance(Long returnId, User admin, String note) {
+        requireAdminRole(admin, "void a return");
+        if (note == null || note.isBlank()) {
+            throw new EntityValidationException(
+                    "A note is required when voiding a return for non-performance — record why "
+                            + "this is being treated as the buyer failing to return the item.");
+        }
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can be voided by an admin.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "A return can only be voided for non-performance while it is ACCEPTED (the "
+                            + "buyer was due to ship but no shipment is recorded). Current: "
+                            + rr.getStatus());
+        }
+
+        // Escrow is untouched — it stays RELEASED to the seller (the forward
+        // flow already released it on the original completion). The transaction
+        // stays COMPLETED. Only the return is marked terminal.
+        rr.setStatus(ReturnStatus.VOIDED);
+        rr.setCompletedAt(Instant.now());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Admin voided mandated return for non-performance: returnId={}, txId={}, "
+                + "adminId={}", returnId, tx.getId(), admin.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Return Voided — Refund Not Issued",
+                "Your return for \"" + tx.getItemTitle() + "\" (#" + tx.getId() + ") has been "
+                        + "voided by an admin because no shipment of the item was recorded. As the "
+                        + "return was a condition of your refund, the refund will not be issued. "
+                        + "Admin note: " + note.trim());
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Return Voided",
+                "The return for \"" + tx.getItemTitle() + "\" (#" + tx.getId() + ") was voided by "
+                        + "an admin because the buyer did not ship the item back. The transaction "
+                        + "stands and the funds remain released to you.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser, "Mandated Return Voided",
+                    "Mandated return #" + rr.getId() + " on transaction #" + tx.getId()
+                            + " was voided for non-performance by " + admin.getFullName()
+                            + ". Note: " + note.trim());
+        }
+
+        return saved;
+    }
+
+    // ── Manual escalation ──────────────────────────────────────────────
 
     @Transactional(rollbackFor = Exception.class)
     public ReturnRequest escalateReturn(Long returnId, User actor) {
@@ -837,6 +1016,13 @@ public class ReturnService {
         return returnRequestRepository.findById(returnId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Return not found: " + returnId));
+    }
+
+    /** Admin-role guard for the admin-only return levers (#16). */
+    private void requireAdminRole(User user, String action) {
+        if (user.getRole() == null || user.getRole() != UserRole.ADMIN) {
+            throw new AccessDeniedException("Only an admin can " + action);
+        }
     }
 
     // 8-char alphabet, ambiguous characters (0/O/1/I) removed so the code is
