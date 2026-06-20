@@ -282,4 +282,49 @@ public class AdminController {
         }
         return "redirect:/admin/disputes/" + id;
     }
+
+    // ── Admin levers on a stalled mandated return (#16) ─────────────────
+
+    /**
+     * Admin force-completes a stalled mandated return (IN_TRANSIT, seller hasn't
+     * confirmed) — releases the buyer's refund the seller's inaction is
+     * blocking. Redirects back to the dispute detail that owns this return.
+     */
+    @PostMapping("/disputes/{id}/return/{returnId}/force-complete")
+    public String forceCompleteReturn(@PathVariable Long id,
+                                      @PathVariable Long returnId,
+                                      @AuthenticationPrincipal UserPrincipal principal,
+                                      RedirectAttributes redirectAttributes) {
+        try {
+            returnService.adminForceCompleteReturn(returnId, principal.getUser());
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Return force-completed — the buyer's refund has been released.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    /**
+     * Admin voids a stalled mandated return for buyer non-performance (ACCEPTED,
+     * no shipment recorded) — escrow stays with the seller. The note is
+     * mandatory: it records the "treating this as non-performance" judgment on
+     * what is ambiguous evidence (ACCEPTED means "no shipment recorded", not
+     * "definitely never shipped").
+     */
+    @PostMapping("/disputes/{id}/return/{returnId}/void")
+    public String voidReturn(@PathVariable Long id,
+                             @PathVariable Long returnId,
+                             @AuthenticationPrincipal UserPrincipal principal,
+                             @RequestParam(required = false) String note,
+                             RedirectAttributes redirectAttributes) {
+        try {
+            returnService.adminVoidReturnForNonPerformance(returnId, principal.getUser(), note);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Return voided for non-performance — the funds remain with the seller.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
 }
