@@ -621,39 +621,10 @@ public class ReturnService {
         return saved;
     }
 
-    // ── Manual / return-phase escalation (#16) ─────────────────────────
+// ── Manual escalation ──────────────────────────────────────────────
 
-    /**
-     * Escalates a return to an admin-reviewed dispute. Covers two cases that
-     * share one mechanism:
-     *   • voluntary REQUESTED deadlock — the original use (negotiation stalls,
-     *     or the seller won't respond to the request); and
-     *   • return-phase grievances (#16) from a live ACCEPTED/IN_TRANSIT return —
-     *     buyer didn't ship, wrong item came back, or the seller won't confirm.
-     *
-     * <p>Grounds are derived server-side from (actor role, return state), NOT
-     * supplied by the caller — the grounds become the admin's authoritative
-     * synthetic reason, so they must not be client-assertable. The (role, state)
-     * → grievance mapping is 1:1 today; if a future grievance ever shares a
-     * state, this derivation needs a discriminator at that point.
-     *
-     * <p>Three guards, distinct protections:
-     *   1. dispute == null — a return mandated by a resolved dispute can't be
-     *      re-escalated (protects the verdict; obs-6-adjacent).
-     *   2. no active dispute on the transaction — can't stack a second dispute
-     *      on a return that already escalated. createDisputeForEscalatedReturn
-     *      has no active-dispute check, and this method does NOT set rr.dispute,
-     *      so guard 1 gives ZERO stacking protection — guard 2 is the only one
-     *      that does.
-     *   3. status ∈ IN_PROGRESS_RETURN_STATUSES — escalate only a live return;
-     *      terminal returns (COMPLETED/REJECTED/ESCALATED) are rejected.
-     *
-     * @param detail optional free-text supplement from the party; the structured
-     *               grievance (from role+state) carries the signal, detail adds
-     *               specifics. May be null/blank.
-     */
     @Transactional(rollbackFor = Exception.class)
-    public ReturnRequest escalateReturn(Long returnId, User actor, String detail) {
+    public ReturnRequest escalateReturn(Long returnId, User actor) {
         ReturnRequest rr = loadReturn(returnId);
         Transaction tx = rr.getTransaction();
 
@@ -663,73 +634,30 @@ public class ReturnService {
             throw new AccessDeniedException(
                     "Only the buyer or seller can escalate a return");
         }
-        // Guard 1 — verdict protection: a mandated return can't be re-litigated.
         if (rr.getDispute() != null) {
             throw new InvalidStateException(
                     "This return came from a resolved dispute and cannot be escalated again.");
         }
-        // Guard 2 — stacking protection: one active dispute per transaction.
-        // (This method doesn't set rr.dispute, so guard 1 doesn't cover this.)
-        if (disputeService.activeDisputeForTransaction(tx).isPresent()) {
+        if (rr.getStatus() != ReturnStatus.REQUESTED) {
             throw new InvalidStateException(
-                    "This return has already been escalated and is under review.");
+                    "Return can only be escalated from REQUESTED state. Current: "
+                            + rr.getStatus());
         }
-        // Guard 3 — aperture: only a live return can be escalated.
-        if (!IN_PROGRESS_RETURN_STATUSES.contains(rr.getStatus())) {
-            throw new InvalidStateException(
-                    "This return can no longer be escalated — it is " + rr.getStatus() + ".");
-        }
-
-        // Derive the grievance from (role, state). 1:1 mapping today.
-        ReturnStatus fromState = rr.getStatus();
-        String grounds = deriveEscalationGrounds(fromState, isBuyer, returnId);
 
         rr.setStatus(ReturnStatus.ESCALATED);
         rr.setRespondedAt(Instant.now());
         ReturnRequest saved = returnRequestRepository.save(rr);
 
-        log.info("Return escalated: returnId={}, by={}, role={}, fromState={}",
-                returnId, actor.getId(), isBuyer ? "buyer" : "seller", fromState);
+        log.info("Return manually escalated: returnId={}, by={}", returnId, actor.getId());
 
-        // The synthetic reason the admin reads: structured grounds + optional
-        // party detail. reasonType stays null on this path (case-4 fall-through).
-        String syntheticReason = grounds;
-        if (detail != null && !detail.isBlank()) {
-            syntheticReason += " Details from the " + (isBuyer ? "buyer" : "seller")
-                    + ": " + detail.trim();
-        }
-        disputeService.createDisputeForEscalatedReturn(tx.getId(), actor, syntheticReason);
-
+        disputeService.createDisputeForEscalatedReturn(
+                tx.getId(), actor,
+                "Return #" + returnId + " was manually escalated by the "
+                        + (isBuyer ? "buyer" : "seller") + ".");
         notifyEscalation(tx, "the " + (isBuyer ? "buyer" : "seller")
                 + " escalated the return for admin review");
 
         return saved;
-    }
-
-    /**
-     * The grievance for a (state, role) pair — the authoritative grounds the
-     * admin sees. Server-derived so it can't be spoofed via a client field. The
-     * mapping is 1:1 per role today: a seller escalating from ACCEPTED can only
-     * mean "buyer hasn't shipped"; from IN_TRANSIT, "wrong item"; a buyer from
-     * IN_TRANSIT, "seller won't confirm". REQUESTED keeps the original
-     * voluntary-deadlock grounds for either party.
-     */
-    private String deriveEscalationGrounds(ReturnStatus status, boolean isBuyer, Long returnId) {
-        return switch (status) {
-            case REQUESTED -> "Return #" + returnId + " was escalated by the "
-                    + (isBuyer ? "buyer" : "seller") + " for admin review.";
-            case ACCEPTED -> isBuyer
-                    ? "Return #" + returnId + ": the buyer escalated an accepted return for "
-                    + "admin review."
-                    : "Return #" + returnId + ": the seller reports the buyer has not shipped "
-                    + "the item back.";
-            case IN_TRANSIT -> isBuyer
-                    ? "Return #" + returnId + ": the buyer reports the seller has not confirmed "
-                    + "receipt of the returned item."
-                    : "Return #" + returnId + ": the seller reports the returned item is wrong "
-                    + "or not as described.";
-            default -> "Return #" + returnId + " was escalated for admin review.";
-        };
     }
 
 
