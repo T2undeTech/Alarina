@@ -118,14 +118,12 @@ public class ReturnController {
         return ResponseEntity.ok(toView(rr));
     }
 
-    /** Either party. Escalates a live return (REQUESTED/ACCEPTED/IN_TRANSIT) for
-     *  admin review; grounds are derived server-side from role + return state.
-     *  This REST path supplies no free-text detail (null). */
+    /** Either party. Manually escalates a REQUESTED return for admin review. */
     @PostMapping("/{id}/escalate")
     public ResponseEntity<ReturnRequestView> escalate(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id) {
-        ReturnRequest rr = returnService.escalateReturn(id, principal.getUser(), null);
+        ReturnRequest rr = returnService.escalateReturn(id, principal.getUser());
         return ResponseEntity.ok(toView(rr));
     }
 

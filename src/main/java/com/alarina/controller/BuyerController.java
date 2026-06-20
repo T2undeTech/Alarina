@@ -600,30 +600,7 @@ public class BuyerController {
         return "redirect:/buyer/transactions/" + id;
     }
 
-    /**
-     * Buyer escalates a live return to a dispute (#16) — the seller hasn't
-     * confirmed receipt after the item shipped. The service derives the grounds
-     * from the return state; the controller passes only the optional detail, and
-     * the service enforces party, the verdict/stacking guards, and the live-state
-     * aperture.
-     */
-    @PostMapping("/transactions/{id}/return-escalate")
-    public String escalateReturn(@AuthenticationPrincipal UserPrincipal principal,
-                                 @PathVariable Long id,
-                                 @RequestParam("returnId") Long returnId,
-                                 @RequestParam(value = "detail", required = false) String detail,
-                                 RedirectAttributes flash) {
-        User buyer = principal.getUser();
-        try {
-            returnService.escalateReturn(returnId, buyer, detail);
-            flash.addFlashAttribute("successMessage",
-                    "Return escalated for transaction #" + id
-                            + ". An admin will review it.");
-        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
-            flash.addFlashAttribute("errorMessage", e.getMessage());
-        }
-        return "redirect:/buyer/transactions/" + id;
-    }
+
 
     // ── Helpers ──────────────────────────────────────────────────────────
 
