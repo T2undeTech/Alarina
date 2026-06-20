@@ -179,6 +179,75 @@
         </div>
     </div>
 
+    <!-- #16: admin levers on a STALLED MANDATED return. Shown only for a
+         dispute-mandated return (returnFromDispute) in a live, stalled state.
+         Two state-keyed levers:
+           • IN_TRANSIT → force-complete (item is on its way back, seller hasn't
+             confirmed; release the buyer's refund).
+           • ACCEPTED   → void for non-performance (no shipment recorded; the
+             buyer didn't return the item, so the seller keeps the funds).
+         Wrong-item (a contested case) is NOT here — it routes to re-judgment
+         once the seller can report it (#16b). -->
+    <div class="alarina-card p-4 mb-4"
+         th:if="${returnRequest != null and returnFromDispute
+                 and (returnRequest.status.name() == 'IN_TRANSIT'
+                      or returnRequest.status.name() == 'ACCEPTED')}">
+        <h5 class="mb-3"><i class="bi bi-tools me-2 text-danger"></i>Stalled return — admin action</h5>
+
+        <!-- IN_TRANSIT → force-complete -->
+        <div th:if="${returnRequest.status.name() == 'IN_TRANSIT'}">
+            <p class="text-muted small mb-3">
+                The returned item is in transit but the seller hasn't confirmed receipt. If the item
+                is genuinely back, you can force-complete the return — this releases the buyer's
+                refund (escrow → refunded, transaction → refunded), exactly as the seller's
+                confirmation would have.
+            </p>
+            <form th:action="@{/admin/disputes/{id}/return/{returnId}/force-complete(id=${dispute.id},returnId=${returnRequest.id})}"
+                  method="post"
+                  data-confirm="Force-complete this return and release the buyer's refund? This mirrors the seller confirming receipt and cannot be undone."
+                  data-confirm-title="Force-complete return?"
+                  data-confirm-label="Force-complete"
+                  data-confirm-variant="primary">
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-check2-circle me-1"></i>Force-complete — release refund
+                </button>
+            </form>
+        </div>
+
+        <!-- ACCEPTED → void for non-performance -->
+        <div th:if="${returnRequest.status.name() == 'ACCEPTED'}">
+            <p class="text-muted small mb-2">
+                The seller accepted and provided their return address, but there is <strong>no record
+                that the buyer shipped the item back</strong>. If you judge the buyer to be in
+                non-performance, you can void the return — the funds remain released to the seller and
+                the buyer forfeits the refund.
+            </p>
+            <div class="alert alert-warning small mb-3">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                "No shipment recorded" is not the same as "never shipped" — the buyer marks shipment
+                manually, so a buyer who actually shipped may simply not have recorded it. Void only
+                if you're satisfied the buyer was genuinely unresponsive. Your note records this
+                judgment.
+            </div>
+            <form th:action="@{/admin/disputes/{id}/return/{returnId}/void(id=${dispute.id},returnId=${returnRequest.id})}"
+                  method="post"
+                  data-confirm="Void this return for non-performance? The buyer forfeits the refund and the funds stay with the seller. This cannot be undone."
+                  data-confirm-title="Void return?"
+                  data-confirm-label="Void return"
+                  data-confirm-variant="danger">
+                <label class="form-label small fw-semibold" for="voidNote">
+                    Reason for voiding <span class="text-danger">— required</span>
+                </label>
+                <textarea class="form-control mb-3" id="voidNote" name="note" rows="2"
+                          maxlength="2000" required
+                          placeholder="Record why this is being treated as the buyer failing to return the item — e.g. address provided 10 days ago, buyer unresponsive to all contact, no shipment recorded."></textarea>
+                <button type="submit" class="btn btn-outline-danger">
+                    <i class="bi bi-x-octagon me-1"></i>Void return — funds stay with seller
+                </button>
+            </form>
+        </div>
+    </div>
+
     <!-- DEFERRED → on hold, with countdown + resume -->
     <div class="alarina-card p-4 mb-4" th:if="${dispute.status.name() == 'DEFERRED'}">
         <h5 class="mb-3"><i class="bi bi-pause-circle me-2 text-dark"></i>On hold</h5>
