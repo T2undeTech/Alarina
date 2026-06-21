@@ -327,4 +327,24 @@ public class AdminController {
         }
         return "redirect:/admin/disputes/" + id;
     }
+
+    /**
+     * #16b — admin re-opens a RESOLVED dispute for re-judgment after the seller
+     * reported the returned item was wrong. RESOLVED → UNDER_REVIEW; the buyer
+     * is prompted to respond, and re-resolution holds until they do.
+     */
+    @PostMapping("/disputes/{id}/reopen-rejudgment")
+    public String reopenForReJudgment(@PathVariable Long id,
+                                      @AuthenticationPrincipal UserPrincipal principal,
+                                      RedirectAttributes redirectAttributes) {
+        try {
+            disputeService.reopenForReJudgment(id, principal.getUser());
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Dispute #" + id + " re-opened for re-judgment. The buyer has been asked to "
+                            + "respond to the wrong-item report.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
 }
