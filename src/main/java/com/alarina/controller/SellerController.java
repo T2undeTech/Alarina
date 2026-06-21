@@ -581,6 +581,24 @@ public class SellerController {
     }
 
 
+    @PostMapping("/transactions/{id}/return-report-wrong-item")
+    public String reportWrongItem(@AuthenticationPrincipal UserPrincipal principal,
+                                  @PathVariable Long id,
+                                  @RequestParam("returnId") Long returnId,
+                                  @RequestParam(value = "note", required = false) String note,
+                                  RedirectAttributes flash) {
+        try {
+            returnService.reportWrongItem(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Wrong-item report submitted for transaction #" + id
+                            + ". An admin will review it — don't confirm receipt.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+
 
     /**
      * Seller records the agreed return-shipping fee (first handshake step,
