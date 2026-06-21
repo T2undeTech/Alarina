@@ -662,6 +662,17 @@ public class ReturnService {
                     "A return can only be force-completed while it is IN_TRANSIT (the item is "
                             + "on its way back). Current: " + rr.getStatus());
         }
+        // #16b — completes the TODO left in #16. Force-complete was safe pre-#16b
+        // because seller inaction on an arrived item was non-contested by
+        // construction (no objection channel). Now the seller CAN object via a
+        // wrong-item report: an arrived item the seller has reported as wrong is
+        // a CONTESTED matter that must go to admin re-judgment, not be unilaterally
+        // force-completed. Refuse when a report is pending.
+        if (rr.getWrongItemReportedAt() != null) {
+            throw new InvalidStateException(
+                    "This return has a pending wrong-item report from the seller and can't be "
+                            + "force-completed — re-open the dispute for re-judgment instead.");
+        }
 
         Instant now = Instant.now();
 
@@ -795,6 +806,62 @@ public class ReturnService {
                     "Mandated return #" + rr.getId() + " on transaction #" + tx.getId()
                             + " was voided for non-performance by " + admin.getFullName()
                             + ". Note: " + note.trim());
+        }
+
+        return saved;
+    }
+
+    /**
+     * #16b — the seller reports that the returned item is wrong / not as
+     * described, INSTEAD of confirming receipt. This is the contested case #16
+     * deliberately excluded from the unilateral levers: the buyer may disagree
+     * ("that's what you sent me"), so it routes to admin re-judgment, not a
+     * one-button reverse. This method only FLAGS — it sets wrongItemReportedAt
+     * and notifies admins; the admin decides whether to re-open the dispute for
+     * re-judgment (parties surface, admins hold the actionable controls — the
+     * same symmetry as #16's levers and the obs-19 gate).
+     *
+     * <p>Gated to a mandated return (dispute != null) in IN_TRANSIT — the state
+     * where the seller is deciding whether to confirm receipt. Seller-only.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest reportWrongItem(Long returnId, User seller, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException("Only the seller can report a wrong returned item.");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can have a wrong-item report.");
+        }
+        if (rr.getStatus() != ReturnStatus.IN_TRANSIT) {
+            throw new InvalidStateException(
+                    "A wrong-item report can only be made while the return is IN_TRANSIT. "
+                            + "Current: " + rr.getStatus());
+        }
+        if (rr.getWrongItemReportedAt() != null) {
+            throw new InvalidStateException(
+                    "A wrong-item report has already been made for this return.");
+        }
+
+        rr.setWrongItemReportedAt(Instant.now());
+        if (note != null && !note.isBlank()) {
+            rr.setWrongItemNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Seller reported wrong item on mandated return: returnId={}, txId={}, sellerId={}",
+                returnId, tx.getId(), seller.getId());
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser,
+                    "Wrong-Item Report on Mandated Return",
+                    "The seller reports the returned item on transaction #" + tx.getId() + " (\""
+                            + tx.getItemTitle() + "\") is wrong or not as described. Re-open dispute #"
+                            + rr.getDispute().getId() + " for re-judgment if warranted.");
         }
 
         return saved;
