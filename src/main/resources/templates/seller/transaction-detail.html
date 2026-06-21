@@ -939,6 +939,46 @@
                         </button>
                     </form>
                 </div>
+
+                <!-- #16b: wrong item arrived → report instead of confirming. Sits
+                     after BOTH method sub-branches (wrong-item is method-
+                     independent). The CONTESTED fork — it does NOT unilaterally
+                     reverse (the buyer may dispute it); it flags for admin
+                     re-judgment. Shown only while no report has been made yet. -->
+                <div th:if="${returnFromDispute and returnRequest.wrongItemReportedAt == null}">
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Wrong item?</div>
+                    <p class="text-muted small mb-2">
+                        If what arrived isn't the item that should have been returned — wrong item,
+                        empty package, or not as described — don't confirm receipt. Report it and an
+                        admin will review the dispute.
+                    </p>
+                    <form th:action="@{/seller/transactions/{id}/return-report-wrong-item(id=${tx.id})}"
+                          method="post" class="mb-0"
+                          data-confirm="Report that the returned item is wrong or not as described? An admin will review the dispute. Do this instead of confirming receipt."
+                          data-confirm-title="Report wrong item" data-confirm-label="Report"
+                          data-confirm-variant="danger">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Describe what arrived
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="note" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. the box was empty, or a different item was inside."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-flag me-1"></i>Report — wrong item
+                        </button>
+                    </form>
+                </div>
+
+                <!-- #16b: report already made — receipt confirmation is held
+                     pending admin review. -->
+                <div th:if="${returnRequest.wrongItemReportedAt != null}"
+                     class="alert alert-warning small mb-0 mt-3">
+                    <i class="bi bi-flag me-1"></i>
+                    You've reported the returned item as wrong. An admin is reviewing the dispute —
+                    no further action is needed from you until they respond.
+                </div>
             </div>
 
             <div th:case="'COMPLETED'" class="alert alert-success small mb-0">
