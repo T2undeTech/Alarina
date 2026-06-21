@@ -141,6 +141,31 @@ public class Dispute {
      */
     private Instant nudgeSentAt;
 
+    /**
+     * #16b — re-judgment round two. Set when an admin re-opens a RESOLVED
+     * dispute because the seller reported the mandated-return item was wrong
+     * (RESOLVED → UNDER_REVIEW). Its PRESENCE is the round-two marker: when
+     * non-null, resolve() gates on reJudgmentRespondedAt instead of the
+     * round-one counterparty fields, and the nudge monitor ignores this dispute
+     * for free (round two never sets responseDeadline). The round-one fields
+     * (counterpartyRespondedAt / responseDeadline) are frozen as history once
+     * this is set — never re-stamped. Nullable: only re-judged disputes carry it.
+     */
+    private Instant reJudgmentOpenedAt;
+
+    /**
+     * #16b — when the BUYER responded to the seller's wrong-item claim in round
+     * two. The buyer is the raiser of the original dispute, so this is
+     * deliberately a raiser-relative gate — the INVERSE of round one, where the
+     * gate clears on the non-raiser. Set by addMessage when the buyer posts
+     * during re-judgment (reJudgmentOpenedAt != null). resolve() holds
+     * re-resolution until this is non-null. No deadline pairs with it by design
+     * (B-light): round two has an active admin and an engaged buyer, so there is
+     * no first-contact deadlock to break — the gate waits for an actual response
+     * rather than releasing on silence.
+     */
+    private Instant reJudgmentRespondedAt;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -224,6 +249,16 @@ public class Dispute {
 
     public Instant getNudgeSentAt() { return nudgeSentAt; }
     public void setNudgeSentAt(Instant nudgeSentAt) { this.nudgeSentAt = nudgeSentAt; }
+
+    public Instant getReJudgmentOpenedAt() { return reJudgmentOpenedAt; }
+    public void setReJudgmentOpenedAt(Instant reJudgmentOpenedAt) {
+        this.reJudgmentOpenedAt = reJudgmentOpenedAt;
+    }
+
+    public Instant getReJudgmentRespondedAt() { return reJudgmentRespondedAt; }
+    public void setReJudgmentRespondedAt(Instant reJudgmentRespondedAt) {
+        this.reJudgmentRespondedAt = reJudgmentRespondedAt;
+    }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
