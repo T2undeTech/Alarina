@@ -163,6 +163,19 @@
                 <div class="text-muted small text-uppercase fw-semibold">Reason</div>
                 <div class="border rounded p-3 bg-light" th:text="${returnRequest.reason}">Reason</div>
             </div>
+            <div class="col-12" th:if="${returnRequest.wrongItemReportedAt != null}">
+                <div class="text-muted small text-uppercase fw-semibold text-danger">
+                    <i class="bi bi-flag me-1"></i>Seller reported wrong item
+                </div>
+                <div class="border border-danger rounded p-3 bg-light">
+                    <div th:if="${returnRequest.wrongItemNote != null}" th:text="${returnRequest.wrongItemNote}">Note</div>
+                    <div th:if="${returnRequest.wrongItemNote == null}" class="text-muted fst-italic">
+                        No description provided.
+                    </div>
+                    <div class="small text-muted mt-1"
+                         th:text="'Reported ' + ${fmt.format(returnRequest.wrongItemReportedAt)}">when</div>
+                </div>
+            </div>
             <div class="col-12" th:if="${returnRequest.returnAddress != null}">
                 <div class="text-muted small text-uppercase fw-semibold">Seller's return details</div>
                 <div class="border rounded p-3 bg-light" th:text="${returnRequest.returnAddress}">Address</div>
@@ -246,6 +259,30 @@
                 </button>
             </form>
         </div>
+    </div>
+
+    <!-- #16b: re-open for re-judgment. Shown when the dispute is RESOLVED and
+         the seller has reported the returned item wrong. Re-opening flips it to
+         UNDER_REVIEW and prompts the buyer; re-resolution holds until the buyer
+         responds (B-light — no timer). -->
+    <div class="alarina-card p-4 mb-4"
+         th:if="${dispute.status.name() == 'RESOLVED' and returnRequest != null
+                 and returnRequest.wrongItemReportedAt != null}">
+        <h5 class="mb-3"><i class="bi bi-arrow-repeat me-2 text-danger"></i>Wrong-item report — re-judge?</h5>
+        <p class="text-muted small mb-3">
+            The seller reports the returned item is wrong or not as described (see the report above).
+            This is a contested claim, so it can't be decided unilaterally — re-open the dispute to
+            re-judge it. The buyer will be asked to respond, and you can re-resolve once they have.
+        </p>
+        <form th:action="@{/admin/disputes/{id}/reopen-rejudgment(id=${dispute.id})}" method="post"
+              data-confirm="Re-open this dispute for re-judgment? It returns to UNDER_REVIEW and the buyer is asked to respond to the wrong-item claim."
+              data-confirm-title="Re-open for re-judgment?"
+              data-confirm-label="Re-open"
+              data-confirm-variant="danger">
+            <button type="submit" class="btn btn-outline-danger">
+                <i class="bi bi-arrow-repeat me-1"></i>Re-open for re-judgment
+            </button>
+        </form>
     </div>
 
     <!-- DEFERRED → on hold, with countdown + resume -->
@@ -358,6 +395,20 @@
     <!-- UNDER_REVIEW → resolve -->
     <div class="alarina-card p-4" th:if="${dispute.status.name() == 'UNDER_REVIEW'}">
         <h5 class="mb-3"><i class="bi bi-clipboard-check me-2"></i>Resolve dispute</h5>
+        <!-- #16b round two: re-resolution holds until the buyer responds to the
+             wrong-item claim. No timer (B-light) — this is a hard hold, not a
+             countdown. -->
+        <div th:if="${dispute.reJudgmentOpenedAt != null and dispute.reJudgmentRespondedAt == null}"
+             class="alert alert-warning d-flex align-items-center gap-2 mb-3">
+            <i class="bi bi-hourglass-split"></i>
+            <span>This is a re-judgment. You can't re-resolve until the buyer responds to the
+                seller's wrong-item claim. They've been asked to respond.</span>
+        </div>
+        <div th:if="${dispute.reJudgmentOpenedAt != null and dispute.reJudgmentRespondedAt != null}"
+             class="alert alert-success d-flex align-items-center gap-2 mb-3">
+            <i class="bi bi-check2-circle"></i>
+            <span>The buyer has responded to the wrong-item claim. You can re-resolve now.</span>
+        </div>
         <form th:action="@{/admin/disputes/{id}/resolve(id=${dispute.id})}" method="post">
             <div class="mb-3">
                 <label class="form-label fw-semibold" for="outcome">Outcome</label>
