@@ -100,6 +100,22 @@ public class ReturnRequest {
     private Instant feeConfirmedAt;
 
     /**
+     * #16b — when the seller reported the returned item was wrong / not as
+     * described, instead of confirming receipt. Only meaningful on a mandated
+     * return in IN_TRANSIT. Non-null does two things: it blocks admin
+     * force-complete (an arrived item the seller has OBJECTED to is no longer
+     * non-contested — completing the #16 TODO), and it surfaces the "re-open for
+     * re-judgment" action to the admin. A single timestamp, not an enum — it
+     * records one boolean fact (wrong-item reported / not), mirroring the
+     * feeSentAt/feeConfirmedAt style. Nullable: only set when the seller reports.
+     */
+    private Instant wrongItemReportedAt;
+
+    /** #16b — the seller's optional free-text note describing what arrived. */
+    @Column(name = "wrong_item_note", length = 2000)
+    private String wrongItemNote;
+
+    /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
      * analogue of the forward PICKUP collection code. Generated when the buyer
      * marks the return shipped; the buyer conveys it to the seller, who enters
@@ -208,6 +224,12 @@ public class ReturnRequest {
 
     public Instant getFeeConfirmedAt() { return feeConfirmedAt; }
     public void setFeeConfirmedAt(Instant feeConfirmedAt) { this.feeConfirmedAt = feeConfirmedAt; }
+
+    public Instant getWrongItemReportedAt() { return wrongItemReportedAt; }
+    public void setWrongItemReportedAt(Instant wrongItemReportedAt) { this.wrongItemReportedAt = wrongItemReportedAt; }
+
+    public String getWrongItemNote() { return wrongItemNote; }
+    public void setWrongItemNote(String wrongItemNote) { this.wrongItemNote = wrongItemNote; }
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
