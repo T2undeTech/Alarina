@@ -337,10 +337,44 @@ public class DisputeService {
         // NOT (they already had their say by raising it); without this guard, a
         // raiser posting to the thread would clear their own gate before the
         // counterparty ever responded.
-        if (!sender.getId().equals(d.getRaisedBy().getId())
-                && d.getCounterpartyRespondedAt() == null) {
+        //
+        // #16b: round two inverts the gated party. The two branches below have
+        // OPPOSITE sender-vs-raiser conditions for two different fields, and they
+        // compose without interfering — verified across all four (round × sender)
+        // cases:
+        //   1. round-1 non-raiser post (reJudgmentOpenedAt==null): round-1 fires;
+        //      round-2 guarded off by reJudgmentOpenedAt==null.
+        //   2. round-1 raiser post: round-1 inert (sender==raiser); round-2 off.
+        //   3. round-2 raiser(buyer) post (reJudgmentOpenedAt!=null): round-1
+        //      inert (sender==raiser) → frozen counterpartyRespondedAt untouched;
+        //      round-2 fires.
+        //   4. round-2 non-raiser(seller) post: round-1 inert because
+        //      counterpartyRespondedAt is already non-null (frozen from round 1) —
+        //      the `&& == null` check protects it; round-2 off (sender!=raiser).
+        // The case-4 protection IS round-1's own `&& counterpartyRespondedAt ==
+        // null`. Do NOT remove it.
+        boolean senderIsRaiser = sender.getId().equals(d.getRaisedBy().getId());
+        if (!senderIsRaiser && d.getCounterpartyRespondedAt() == null) {
             d.setCounterpartyRespondedAt(Instant.now());
             disputeRepository.save(d);
+        }
+        // #16b round two: the BUYER (the raiser) responding to the seller's
+        // wrong-item claim clears the re-judgment gate. Three-part guard mirrors
+        // round-one's structure: sender is the raiser + in re-judgment + not
+        // already stamped. On clearing, notify the resolving admin — in B-light
+        // there is no timer surfacing the hold lifting, so this is the only
+        // signal that re-resolution is now unblocked.
+        if (senderIsRaiser && d.getReJudgmentOpenedAt() != null
+                && d.getReJudgmentRespondedAt() == null) {
+            d.setReJudgmentRespondedAt(Instant.now());
+            disputeRepository.save(d);
+            if (d.getResolvedBy() != null) {
+                notificationService.createInAppNotification(
+                        d.getResolvedBy(),
+                        "Buyer Responded — Re-judgment Ready",
+                        "The buyer has responded to the wrong-item claim on dispute #" + d.getId()
+                                + " (" + tx.getItemTitle() + "). You can now re-resolve it.");
+            }
         }
 
         log.info("Dispute message added: messageId={}, disputeId={}, txId={}, senderId={}",
@@ -496,7 +530,20 @@ public class DisputeService {
         // a null responseDeadline are treated as having no window (immediately
         // resolvable — the pre-obs-19 behaviour, so old in-flight cases aren't
         // stranded).
-        if (d.getCounterpartyRespondedAt() == null
+        // obs 19 / #16b: hold resolution until the party who must be heard has
+        // responded. The gated party INVERTS between rounds:
+        //   • Round one (reJudgmentOpenedAt == null): the counterparty (non-
+        //     raiser) must be heard, or the window must elapse. Original gate.
+        //   • Round two (reJudgmentOpenedAt != null): the BUYER (raiser) must
+        //     respond to the seller's wrong-item claim. No deadline clause —
+        //     B-light holds for an actual response, not release-on-silence.
+        if (d.getReJudgmentOpenedAt() != null) {
+            if (d.getReJudgmentRespondedAt() == null) {
+                throw new InvalidStateException(
+                        "This re-judged dispute can't be re-resolved yet — the buyer hasn't "
+                                + "responded to the wrong-item claim. It unlocks once they respond.");
+            }
+        } else if (d.getCounterpartyRespondedAt() == null
                 && d.getResponseDeadline() != null
                 && Instant.now().isBefore(d.getResponseDeadline())) {
             throw new InvalidStateException(
@@ -587,6 +634,22 @@ public class DisputeService {
                                 "Refund-after-return is only possible once the item has been "
                                         + "dispatched to the buyer. For an item that never shipped, "
                                         + "use refund-now instead.");
+                    }
+                    // #16b double-return guard: a second FAVOUR_BUYER+return
+                    // resolution (reachable now that re-judgment can re-resolve a
+                    // dispute) must NOT spawn a second mandated return. One mandated
+                    // return per transaction — any prior mandated return (live OR
+                    // terminal) blocks a new one. The createDispute path has its own
+                    // in-flight guard, but it doesn't cover re-resolution through
+                    // resolve(), so this guard is independently required here.
+                    boolean mandatedExists = returnRequestRepository
+                            .findByTransaction(tx).stream()
+                            .anyMatch(r -> r.getDispute() != null);
+                    if (mandatedExists) {
+                        throw new InvalidStateException(
+                                "A mandated return already exists for this transaction — resolve "
+                                        + "to a different outcome (the existing return governs the "
+                                        + "item's fate).");
                     }
                     ReturnRequest mandated = new ReturnRequest();
                     mandated.setTransaction(tx);
@@ -846,6 +909,64 @@ public class DisputeService {
                 "Dispute Review Resumed", body);
 
         return saved;
+    }
+
+    // ── Admin: re-open for re-judgment (#16b) ───────────────────────────
+
+    /**
+     * Admin re-opens a RESOLVED dispute for re-judgment because the seller
+     * reported the mandated-return item was wrong (RESOLVED → UNDER_REVIEW),
+     * stamping reJudgmentOpenedAt (the round-two marker). The round-one
+     * counterparty fields are left FROZEN as history — not reset — because round
+     * two gates on the buyer (reJudgmentRespondedAt) via a separate field, not
+     * on the round-one counterparty proxy.
+     *
+     * <p>The buyer notification here is structurally load-bearing: B-light has no
+     * nudge/timer behind it (by design — active admin, engaged buyer), so this
+     * single message inherits the ENTIRE buyer-prompt job that round one's
+     * window+nudge apparatus performed. It must name the claim and that the
+     * buyer's response is what unblocks re-resolution — a generic "your dispute
+     * was re-opened" would leave the buyer with nothing to act on and stall the
+     * gate with no recovery. Keep it specific.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void reopenForReJudgment(Long disputeId, User admin) {
+        requireAdmin(admin, "re-open a dispute for re-judgment");
+        Dispute d = loadDispute(disputeId);
+
+        if (d.getStatus() != DisputeStatus.RESOLVED) {
+            throw new InvalidStateException(
+                    "Only a RESOLVED dispute can be re-opened for re-judgment. Current: "
+                            + d.getStatus());
+        }
+
+        // The trigger must exist: a mandated return on this transaction with a
+        // seller wrong-item report. Guards against re-opening with no grounds.
+        ReturnRequest mandated = returnRequestRepository
+                .findByTransaction(d.getTransaction()).stream()
+                .filter(r -> r.getDispute() != null && r.getWrongItemReportedAt() != null)
+                .findFirst()
+                .orElseThrow(() -> new InvalidStateException(
+                        "No wrong-item report exists on this dispute's mandated return — "
+                                + "nothing to re-judge."));
+
+        d.setStatus(DisputeStatus.UNDER_REVIEW);
+        d.setReJudgmentOpenedAt(Instant.now());
+        // counterpartyRespondedAt / responseDeadline left frozen — history.
+        disputeRepository.save(d);
+
+        log.info("Dispute re-opened for re-judgment: disputeId={}, adminId={}, returnId={}",
+                disputeId, admin.getId(), mandated.getId());
+
+        Transaction tx = d.getTransaction();
+        User buyer = tx.getBuyer();
+        notificationService.createInAppAndEmailNotification(
+                buyer,
+                "Dispute Re-opened — Your Response Needed",
+                "The seller reports that the item you returned for \"" + tx.getItemTitle()
+                        + "\" (#" + tx.getId() + ") was wrong or not as described. The dispute has "
+                        + "been re-opened for review — please add your response to the dispute. "
+                        + "The admin will re-judge it once you've responded.");
     }
 
     /**
