@@ -14,5 +14,16 @@ public enum DisputeOutcome {
     FAVOUR_SELLER,
     PARTIAL_REFUND,
     CANCEL_REFUND,
-    RESUME
+    RESUME,
+    /**
+     * Re-judgment outcome (#16b/report-window): the admin re-judged a seller's
+     * wrong-item report on a mandated return and sided with the SELLER — the
+     * buyer's return is rejected as bad-faith (wrong item sent back / worse
+     * condition). Escrow flips HELD→RELEASED (seller keeps the proceeds), the
+     * transaction completes, and the mandated return is VOIDED. The buyer loses
+     * BOTH the refund and the item they returned. Only reachable in a
+     * re-judgment context (reJudgmentOpenedAt != null); carries a mandatory
+     * buyer note recording the thin-evidence judgment.
+     */
+    FAVOUR_SELLER_BAD_RETURN
 }
