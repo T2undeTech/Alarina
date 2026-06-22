@@ -521,6 +521,26 @@ public class DisputeService {
                             + d.getStatus());
         }
 
+        // FAVOUR_SELLER_BAD_RETURN is a re-judgment-only outcome: it rejects the
+        // buyer's mandated return as bad-faith and keeps escrow with the seller.
+        // It makes no sense on a first-round dispute (no return to reject yet),
+        // so it's valid ONLY when re-judgment is open. The buyer note is
+        // mandatory — a thin-evidence judgment that costs the buyer both the
+        // refund and the returned item must be recorded for them.
+        if (outcome == DisputeOutcome.FAVOUR_SELLER_BAD_RETURN) {
+            if (d.getReJudgmentOpenedAt() == null) {
+                throw new InvalidStateException(
+                        "The bad-return outcome is only available when re-judging a seller's "
+                                + "wrong-item report. Re-open the dispute for re-judgment first.");
+            }
+            if (buyerNote == null || buyerNote.isBlank()) {
+                throw new EntityValidationException(
+                        "A note to the buyer is required for a bad-return outcome — record why "
+                                + "the returned item is judged wrong/not-as-described, since the "
+                                + "buyer forfeits both the refund and the returned item.");
+            }
+        }
+
         // obs 19: the counterparty must have had their say, or the response
         // window must have elapsed, before an admin can resolve. This is a
         // non-discretionary gate — it doesn't ask the admin to judge whether the
@@ -695,6 +715,49 @@ public class DisputeService {
                 tx.setStatus(TransactionStatus.COMPLETED);
                 tx.setCompletedAt(now);
                 transactionRepository.save(tx);
+            }
+            case FAVOUR_SELLER_BAD_RETURN -> {
+                // Re-judgment sided with the seller: the buyer's mandated return
+                // is bad-faith (wrong item / worse condition). At this point the
+                // original FAVOUR_BUYER+requireReturn left escrow HELD and tx
+                // DISPATCHED/DELIVERED, with a mandated return IN_TRANSIT. We now:
+                //   • flip escrow HELD→RELEASED (the seller keeps the proceeds),
+                //   • complete the transaction,
+                //   • VOID the mandated return (the buyer's return is rejected).
+                // The buyer forfeits BOTH the refund and the returned item. This
+                // is the re-judgment analogue of the void lever's "escrow stays
+                // with seller," but here escrow must actively flip (it was HELD,
+                // not already RELEASED), so it can't reuse the void lever.
+                EscrowRecord escrow = escrowRecordRepository
+                        .findByTransactionId(tx.getId())
+                        .orElseThrow(() -> new IllegalStateException(
+                                "No escrow record for transaction " + tx.getId()));
+                escrow.setStatus(EscrowStatus.RELEASED);
+                escrow.setReleasedAt(now);
+                escrowRecordRepository.save(escrow);
+
+                tx.setStatus(TransactionStatus.COMPLETED);
+                tx.setCompletedAt(now);
+                transactionRepository.save(tx);
+
+                // Void the mandated return that this re-judgment rejects. Find it
+                // the same way reopenForReJudgment did — the mandated return with
+                // the wrong-item report. Mark it VOIDED (terminal); completedAt
+                // stamps when it was settled. Escrow already handled above.
+                ReturnRequest badReturn = returnRequestRepository
+                        .findByTransaction(tx).stream()
+                        .filter(r -> r.getDispute() != null && r.getWrongItemReportedAt() != null)
+                        .findFirst()
+                        .orElseThrow(() -> new InvalidStateException(
+                                "No wrong-item-reported mandated return found to void for this "
+                                        + "bad-return outcome."));
+                badReturn.setStatus(ReturnStatus.VOIDED);
+                badReturn.setCompletedAt(now);
+                returnRequestRepository.save(badReturn);
+
+                log.info("Dispute outcome FAVOUR_SELLER_BAD_RETURN — escrow RELEASED, tx "
+                                + "COMPLETED, mandated return {} VOIDED: txId={}",
+                        badReturn.getId(), tx.getId());
             }
             case PARTIAL_REFUND -> {
                 // No automatic escrow change — Paystack split-refund is Phase 7.
@@ -1212,6 +1275,9 @@ public class DisputeService {
         return switch (outcome) {
             case FAVOUR_BUYER -> "in the buyer's favour";
             case FAVOUR_SELLER -> "in the seller's favour";
+            case FAVOUR_SELLER_BAD_RETURN ->
+                    "in the seller's favour — the returned item was judged wrong, "
+                            + "so the return was rejected";
             case PARTIAL_REFUND -> "a partial refund";
             case CANCEL_REFUND -> "cancelled, with a full refund to the buyer";
             case RESUME -> "the transaction will continue";
