@@ -421,6 +421,12 @@
                     <option value="FAVOUR_BUYER">Refund the buyer — uphold an item complaint</option>
                     <option th:if="${dispute.transaction.status.name() == 'DISPATCHED' or dispute.transaction.status.name() == 'DELIVERED'}"
                             value="FAVOUR_SELLER">Release to the seller — buyer wrongly withholding after delivery</option>
+                    <!-- Bad-return: only meaningful when re-judging a wrong-item report.
+                         Shown solely in a re-judgment context; the server independently
+                         rejects it outside one. Voids the buyer's return + releases escrow
+                         to the seller (buyer loses both refund and item). -->
+                    <option th:if="${dispute.reJudgmentOpenedAt != null}"
+                            value="FAVOUR_SELLER_BAD_RETURN">Bad return — reject the buyer's return (wrong/not-as-described); seller keeps funds, buyer loses both</option>
                     <option value="PARTIAL_REFUND">Partial refund</option>
                 </select>
                 <div class="form-text">
