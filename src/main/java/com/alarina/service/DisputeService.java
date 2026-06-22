@@ -939,6 +939,15 @@ public class DisputeService {
                     "Only a RESOLVED dispute can be re-opened for re-judgment. Current: "
                             + d.getStatus());
         }
+        // Re-judgment is once-only: a dispute that was already re-opened for
+        // re-judgment (reJudgmentOpenedAt set) and re-resolved cannot be
+        // re-opened again. The wrong-item matter gets exactly one re-judgment;
+        // a second would re-set reJudgmentOpenedAt and wipe the round-two
+        // history. The template hides the button, this enforces it server-side.
+        if (d.getReJudgmentOpenedAt() != null) {
+            throw new InvalidStateException(
+                    "This dispute has already been re-judged once and cannot be re-opened again.");
+        }
 
         // The trigger must exist: a mandated return on this transaction with a
         // seller wrong-item report. Guards against re-opening with no grounds.
