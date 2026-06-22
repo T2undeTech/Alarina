@@ -203,6 +203,7 @@
          once the seller can report it (#16b). -->
     <div class="alarina-card p-4 mb-4"
          th:if="${returnRequest != null and returnFromDispute
+                 and returnRequest.wrongItemReportedAt == null
                  and (returnRequest.status.name() == 'IN_TRANSIT'
                       or returnRequest.status.name() == 'ACCEPTED')}">
         <h5 class="mb-3"><i class="bi bi-tools me-2 text-danger"></i>Stalled return — admin action</h5>
