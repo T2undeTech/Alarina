@@ -590,6 +590,7 @@
                     <span th:case="'RESUME'"><i class="bi bi-arrow-repeat text-secondary me-1"></i>Cancellation denied — the transaction continues</span>
                     <span th:case="'FAVOUR_BUYER'"><i class="bi bi-info-circle text-secondary me-1"></i>Resolved in the buyer's favour</span>
                     <span th:case="'FAVOUR_SELLER'"><i class="bi bi-check-circle-fill text-success me-1"></i>Resolved in your favour</span>
+                    <span th:case="'FAVOUR_SELLER_BAD_RETURN'"><i class="bi bi-check-circle-fill text-success me-1"></i>Resolved in your favour — the buyer's return was rejected as wrong/not-as-described; the funds stay with you</span>
                     <span th:case="'PARTIAL_REFUND'"><i class="bi bi-pie-chart text-info me-1"></i>Partial refund</span>
                     <span th:case="*" th:text="${dispute.outcome.name()}">Outcome</span>
                 </div>
