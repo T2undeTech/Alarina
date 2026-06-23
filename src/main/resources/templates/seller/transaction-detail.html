@@ -988,8 +988,10 @@
                              and (dispute == null or dispute.reJudgmentOpenedAt == null)}"
                      class="alert alert-warning small mb-0 mt-3">
                     <i class="bi bi-flag me-1"></i>
-                    You've reported the returned item as wrong. An admin is reviewing the dispute, and no further action is needed from you until they respond.
-                    However, (if the returned item is in fact correct, you may choose to confirm receipt above, which will release the buyer's refund.)
+                    You've reported that the returned item is incorrect.
+                    An admin is reviewing the dispute, and no further action is needed from you until they respond.
+                    However, if the returned item is in good condition, you may choose to confirm receipt above, which will release the buyer's refund.
+
 
                 </div>
                 <div th:if="${dispute != null and dispute.reJudgmentOpenedAt != null}"

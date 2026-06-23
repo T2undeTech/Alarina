@@ -269,7 +269,8 @@
     <div class="alarina-card p-4 mb-4"
          th:if="${dispute.status.name() == 'RESOLVED' and returnRequest != null
                  and returnRequest.wrongItemReportedAt != null
-                 and dispute.reJudgmentOpenedAt == null}">
+                 and dispute.reJudgmentOpenedAt == null
+                 and returnRequest.status.name() == 'IN_TRANSIT'}">
         <h5 class="mb-3"><i class="bi bi-arrow-repeat me-2 text-danger"></i>Wrong-item report — re-judge?</h5>
         <p class="text-muted small mb-3">
             The seller reports the returned item is wrong or not as described (see the report above).
