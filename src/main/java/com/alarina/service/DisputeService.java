@@ -1022,6 +1022,18 @@ public class DisputeService {
                         "No wrong-item report exists on this dispute's mandated return — "
                                 + "nothing to re-judge."));
 
+        // The return must still be live (IN_TRANSIT) to re-judge. If the seller
+        // confirmed receipt after reporting (return → COMPLETED, tx → REFUNDED),
+        // they accepted the return and the wrong-item matter is moot — there is
+        // nothing left to re-judge, and re-opening would re-activate a dispute on
+        // an already-settled transaction. Likewise VOIDED/REJECTED are terminal.
+        if (mandated.getStatus() != ReturnStatus.IN_TRANSIT) {
+            throw new InvalidStateException(
+                    "The returned item's status is " + mandated.getStatus() + " — the return is no "
+                            + "longer in transit, so there is nothing to re-judge. (If the seller "
+                            + "confirmed receipt, they accepted the return and the report is moot.)");
+        }
+
         d.setStatus(DisputeStatus.UNDER_REVIEW);
         d.setReJudgmentOpenedAt(Instant.now());
         // counterpartyRespondedAt / responseDeadline left frozen — history.
