@@ -533,6 +533,22 @@ public class ReturnService {
                             + rr.getStatus());
         }
 
+        // Re-judgment guard: once an admin has re-opened the mandated return's
+        // dispute for re-judgment (reJudgmentOpenedAt set), the matter is formally
+        // under admin review and the outcome is theirs to decide. A unilateral
+        // seller confirm here would release the buyer's refund and short-circuit
+        // the re-judgment entirely. The template hides the confirm form in this
+        // state; this enforces it server-side. NOTE: a merely-pending wrong-item
+        // report (wrongItemReportedAt set, reJudgmentOpenedAt still null) does NOT
+        // block confirm — a seller may withdraw the objection by confirming, which
+        // is harmless (it just releases the refund they were entitled to dispute).
+        if (rr.getDispute() != null && rr.getDispute().getReJudgmentOpenedAt() != null) {
+            throw new InvalidStateException(
+                    "This return's dispute has been re-opened for re-judgment and is under admin "
+                            + "review. Receipt can't be confirmed while the re-judgment is in "
+                            + "progress — the admin will decide the outcome.");
+        }
+
         // Local Dispatch returns require the buyer's collection code (the return-
         // leg analogue of forward PICKUP). Case-insensitive compare against the
         // stored code; wrong/blank code → plain rejection, the return stays
