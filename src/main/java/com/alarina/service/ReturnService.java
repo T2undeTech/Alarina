@@ -864,6 +864,24 @@ public class ReturnService {
                             + rr.getDispute().getId() + " for re-judgment if warranted.");
         }
 
+        // Notify the BUYER at report-time. The harm being addressed is the silent
+        // stall: this report pauses the buyer's refund the instant it's made (the
+        // return sits, escrow stays with the seller) BEFORE any admin looks. The
+        // buyer has a right to know their refund is frozen and why. This is the
+        // first beat of a two-beat sequence — factual and neutral ("reported a
+        // problem", "paused while reviewed"), NOT accusatory; if an admin re-opens
+        // for re-judgment, reopenForReJudgment's "your response is needed" message
+        // is the second beat. Admin-first GATING of escalation is preserved; what
+        // is not withheld is the buyer's VISIBILITY of the stall.
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Your Return Is Under Review",
+                "The seller has reported a problem with your returned item for \""
+                        + tx.getItemTitle() + "\" (#" + tx.getId() + "). While this is reviewed, "
+                        + "your refund is paused. An admin will look into it — if it proceeds, "
+                        + "you'll be asked to respond so both sides are heard. No action is needed "
+                        + "from you yet.");
+
         return saved;
     }
 
