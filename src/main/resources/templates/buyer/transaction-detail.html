@@ -598,6 +598,31 @@
             Your refund is released once the seller confirms the item is back.
         </div>
 
+        <!-- Seller's wrong-item report (report-window redesign): when the seller
+             reports the returned item doesn't match what was expected, the buyer's
+             refund is paused while it's reviewed. The buyer MUST see the claim —
+             the harm here is a silent stall on their refund, so this is shown the
+             moment the report exists, with neutral (non-accusatory) copy. The
+             admin gates whether it escalates to re-judgment; if it does, the
+             dispute card's "your response is needed" prompt is the second beat. -->
+        <div th:if="${returnRequest.wrongItemReportedAt != null}"
+             class="border border-warning rounded p-3 mb-3" style="background:#fff8ec;">
+            <div class="fw-semibold mb-1 text-dark">
+                <i class="bi bi-exclamation-triangle me-1 text-warning"></i>The seller has reported a problem with your return
+            </div>
+            <p class="small text-muted mb-2">
+                The seller has reported that the returned item doesn't match what was expected. While
+                this is reviewed, your refund is paused. An admin will look into it — if it proceeds,
+                you'll be asked to respond on the dispute above, where you can give your side.
+            </p>
+            <div class="border rounded p-2 bg-white" th:if="${returnRequest.wrongItemNote != null}">
+                <div class="text-muted small text-uppercase fw-semibold">What the seller reported</div>
+                <div th:text="${returnRequest.wrongItemNote}">Note</div>
+            </div>
+            <div class="small text-muted mt-2 mb-0"
+                 th:text="'Reported ' + ${#temporals.format(returnRequest.wrongItemReportedAt, 'd MMM yyyy, HH:mm')}">when</div>
+        </div>
+
         <div th:switch="${returnRequest.status.name()}">
             <div th:case="'REQUESTED'" class="alert alert-light border small mb-0">
                 <i class="bi bi-hourglass-split me-1"></i>
