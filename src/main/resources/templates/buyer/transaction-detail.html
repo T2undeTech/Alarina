@@ -594,8 +594,14 @@
         </div>
 
         <div class="small text-muted mb-3" th:if="${returnFromDispute}">
-            <i class="bi bi-info-circle me-1"></i>This return follows a dispute resolved in your favour.
-            Your refund is released once the seller confirms the item is back.
+            <i class="bi bi-info-circle me-1"></i>This return follows a dispute that was resolved in your favour.
+            Your refund will be released once the seller confirms that the item has been returned.
+            The seller has been contacted and asked to provide their shipping address and the return shipping cost.
+            <br>
+            <br>
+            Please note: The return shipping cost is handled outside the escrow process. The seller will contact you directly to arrange and agree on the shipping fee.
+
+
         </div>
 
         <!-- Seller's wrong-item report (report-window redesign): when the seller
@@ -611,9 +617,10 @@
                 <i class="bi bi-exclamation-triangle me-1 text-warning"></i>The seller has reported a problem with your return
             </div>
             <p class="small text-muted mb-2">
-                The seller has reported that the returned item doesn't match what was expected. While
-                this is reviewed, your refund is paused. An admin will look into it — if it proceeds,
-                you'll be asked to respond on the dispute above, where you can give your side.
+                The seller has reported that the returned item does not match what was expected.
+                While this issue is being reviewed, your refund has been paused.
+                An admin will investigate the report. If the review proceeds, you will be asked to respond to the dispute above, where you can provide your side of the story.
+
             </p>
             <div class="border rounded p-2 bg-white" th:if="${returnRequest.wrongItemNote != null}">
                 <div class="text-muted small text-uppercase fw-semibold">What the seller reported</div>

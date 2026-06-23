@@ -902,7 +902,8 @@
                      of forward PICKUP confirm-collection). Standard Courier confirms
                      with a plain button (tracking is its trail). -->
                 <div th:if="${returnRequest.shippingMethod != null
-                             and returnRequest.shippingMethod.name() == 'LOCAL_DISPATCH'}">
+                             and returnRequest.shippingMethod.name() == 'LOCAL_DISPATCH'
+                             and (dispute == null or dispute.reJudgmentOpenedAt == null)}">
                     <p class="text-muted small mb-3">
                         The buyer has shipped the item back via local dispatch. When it arrives and
                         you've checked it, ask the buyer for their 8-character return collection code
@@ -923,9 +924,14 @@
                     </form>
                 </div>
 
-                <!-- STANDARD_COURIER (or legacy/null method) return: plain confirm. -->
-                <div th:unless="${returnRequest.shippingMethod != null
-                                 and returnRequest.shippingMethod.name() == 'LOCAL_DISPATCH'}">
+                <!-- STANDARD_COURIER (or legacy/null method) return: plain confirm.
+                     Hidden once re-judgment is open — at that point the matter is in
+                     formal re-judgment and a unilateral confirm would bypass it (the
+                     service also blocks it). Stays visible while a report is merely
+                     pending, so a seller can still withdraw the objection by confirming. -->
+                <div th:if="${(dispute == null or dispute.reJudgmentOpenedAt == null)
+                             and !(returnRequest.shippingMethod != null
+                                 and returnRequest.shippingMethod.name() == 'LOCAL_DISPATCH')}">
                     <p class="text-muted small mb-3">
                         The buyer has shipped the item back. Once it arrives and you've checked it, confirm
                         receipt<span th:if="${returnFromDispute}"> — this releases the buyer's refund and
@@ -973,12 +979,26 @@
                 </div>
 
                 <!-- #16b: report already made — receipt confirmation is held
-                     pending admin review. -->
-                <div th:if="${returnRequest.wrongItemReportedAt != null}"
+                     pending admin review. While the report is merely pending (admin
+                     hasn't re-opened), the confirm form above is still shown — a
+                     seller can withdraw the objection by confirming. Once the admin
+                     re-opens for re-judgment, confirm is hidden (above) and this
+                     note explains why. -->
+                <div th:if="${returnRequest.wrongItemReportedAt != null
+                             and (dispute == null or dispute.reJudgmentOpenedAt == null)}"
                      class="alert alert-warning small mb-0 mt-3">
                     <i class="bi bi-flag me-1"></i>
-                    You've reported the returned item as wrong. An admin is reviewing the dispute —
-                    no further action is needed from you until they respond.
+                    You've reported the returned item as wrong. An admin is reviewing the dispute, and no further action is needed from you until they respond.
+                    However, (if the returned item is in fact correct, you may choose to confirm receipt above, which will release the buyer's refund.)
+
+                </div>
+                <div th:if="${dispute != null and dispute.reJudgmentOpenedAt != null}"
+                     class="alert alert-warning small mb-0 mt-3">
+                    <i class="bi bi-hourglass-split me-1"></i>
+                    This return is in re-judgment.
+                    An admin has reopened the dispute regarding your wrong-item report and is reviewing it together with the buyer's response.
+                    The outcome will be decided by the admin, so receipt cannot be confirmed while the case is under review.
+
                 </div>
             </div>
 
