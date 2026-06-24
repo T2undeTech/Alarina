@@ -116,6 +116,29 @@ public class ReturnRequest {
     private String wrongItemNote;
 
     /**
+     * Non-performance report (report-window redesign — Stage 1b/2). A SEPARATE
+     * mechanism from wrongItemReportedAt above: that one is a CONTESTED report
+     * (the seller objects to the item's identity → admin re-judgment, a
+     * response-gated path); THIS one is a NON-PERFORMANCE report (a party hasn't
+     * performed a mandated-return obligation → a CURE-or-elapse path). The two
+     * are deliberately distinct fields because they're distinct mechanisms.
+     *
+     * <p>WHICH non-performance this is is NOT stored — it's derived from status
+     * at the lever (ACCEPTED ⇒ buyer-never-shipped, the seller reported, cure =
+     * markShipped, lever = void; IN_TRANSIT ⇒ seller-won't-confirm, the buyer
+     * reported, cure = confirmReceived, lever = force-complete). Storing a
+     * report-type enum would be a second source of truth for a fact the lever's
+     * status-gate already reads — the same derive-don't-store discipline applied
+     * to delivered→impliesDelivered() and the proxy conditions. So: two shared
+     * fields, no type discriminator. Nullable: only set when a report is made.
+     */
+    private Instant nonPerformanceReportedAt;
+
+    /** The reporter's optional free-text note for the non-performance report. */
+    @Column(name = "non_performance_report_note", length = 2000)
+    private String nonPerformanceReportNote;
+
+    /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
      * analogue of the forward PICKUP collection code. Generated when the buyer
      * marks the return shipped; the buyer conveys it to the seller, who enters
@@ -230,6 +253,12 @@ public class ReturnRequest {
 
     public String getWrongItemNote() { return wrongItemNote; }
     public void setWrongItemNote(String wrongItemNote) { this.wrongItemNote = wrongItemNote; }
+
+    public Instant getNonPerformanceReportedAt() { return nonPerformanceReportedAt; }
+    public void setNonPerformanceReportedAt(Instant nonPerformanceReportedAt) { this.nonPerformanceReportedAt = nonPerformanceReportedAt; }
+
+    public String getNonPerformanceReportNote() { return nonPerformanceReportNote; }
+    public void setNonPerformanceReportNote(String nonPerformanceReportNote) { this.nonPerformanceReportNote = nonPerformanceReportNote; }
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
