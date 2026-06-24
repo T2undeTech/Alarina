@@ -598,6 +598,33 @@ public class SellerController {
         return "redirect:/seller/transactions/" + id;
     }
 
+    /**
+     * Seller reports that the buyer never shipped the mandated return (Stage 1b,
+     * report-window redesign). Non-performance report — distinct from the
+     * wrong-item report above: that one contests the returned item's identity
+     * (→ admin re-judgment); this one reports the buyer hasn't shipped at all
+     * (→ starts the buyer's cure window; if it elapses without a shipment the
+     * admin may void the return). Service gates it to a mandated return in
+     * ACCEPTED with no prior report. Mirrors the wrong-item handler's shape.
+     */
+    @PostMapping("/transactions/{id}/return-report-not-shipped")
+    public String reportBuyerNeverShipped(@AuthenticationPrincipal UserPrincipal principal,
+                                          @PathVariable Long id,
+                                          @RequestParam("returnId") Long returnId,
+                                          @RequestParam(value = "note", required = false) String note,
+                                          RedirectAttributes flash) {
+        try {
+            returnService.reportBuyerNeverShipped(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Report submitted for transaction #" + id
+                            + ". The buyer has been asked to ship the item back within the cure "
+                            + "window; if they don't, an admin may void the return.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
 
 
     /**
