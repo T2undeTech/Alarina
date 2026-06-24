@@ -792,6 +792,29 @@ public class ReturnService {
                             + rr.getStatus());
         }
 
+        // Stage 1b cure-window gate. Pre-redesign this lever fired on admin
+        // discretion alone; now it requires (1) a non-performance report exists,
+        // and (2) the buyer's cure window has elapsed since it. The cure is the
+        // markShipped transition — if the buyer shipped, the return left ACCEPTED
+        // and the status check above already failed, so reaching here means the
+        // cure did NOT happen. These two together enforce "reported AND given a
+        // chance to cure AND didn't" before forfeiture. The mandatory admin note
+        // (checked at method entry) still records the judgment on ambiguous
+        // evidence — the cure window narrows the ambiguity but doesn't erase it.
+        if (rr.getNonPerformanceReportedAt() == null) {
+            throw new InvalidStateException(
+                    "This return can't be voided for non-performance — no buyer-never-shipped "
+                            + "report has been made. The seller must report first, which starts the "
+                            + "buyer's cure window.");
+        }
+        Instant cureDeadline = rr.getNonPerformanceReportedAt()
+                .plus(EscrowConstants.RETURN_CURE_WINDOW_HOURS, ChronoUnit.HOURS);
+        if (Instant.now().isBefore(cureDeadline)) {
+            throw new InvalidStateException(
+                    "The buyer's cure window hasn't elapsed yet — they have until " + cureDeadline
+                            + " to ship the return. It can't be voided before then.");
+        }
+
         // Escrow is untouched — it stays RELEASED to the seller (the forward
         // flow already released it on the original completion). The transaction
         // stays COMPLETED. Only the return is marked terminal.
@@ -897,6 +920,88 @@ public class ReturnService {
                         + "your refund is paused. An admin will look into it — if it proceeds, "
                         + "you'll be asked to respond so both sides are heard. No action is needed "
                         + "from you yet.");
+
+        return saved;
+    }
+
+    /**
+     * Stage 1b — the seller reports that the buyer never shipped the mandated
+     * return. This is a NON-PERFORMANCE report (cure-or-elapse), NOT a contested
+     * report: the buyer's cure is to ship (markShipped → IN_TRANSIT), which the
+     * system already tracks as a state transition — so there is no "respond"
+     * step and no response flag (a response-gate would let a stalling buyer
+     * veto-by-talking; the cure is the transition itself). This method only
+     * RECORDS the report (sets nonPerformanceReportedAt + note) and starts the
+     * buyer's cure clock; it does NOT void anything. The void lever
+     * (adminVoidReturnForNonPerformance) unlocks only once the cure window has
+     * elapsed without the buyer shipping — and even then it's an admin judgment
+     * with a mandatory note (the evidence is ambiguous: ACCEPTED means "no
+     * shipment recorded," not "definitely never shipped").
+     *
+     * <p>Gated to a mandated return (dispute != null) in ACCEPTED — the state
+     * meaning "seller gave their address, buyer hasn't recorded a shipment."
+     * Seller-only. One report per return (idempotence guard).
+     *
+     * <p>The buyer is notified with the CURE PROMPT — the harm being addressed
+     * is a SILENT forfeiture: if the window elapses and the return is voided,
+     * the buyer permanently loses their refund. They must know the clock is
+     * running and what cures it. (Same honesty-to-the-affected-party principle
+     * as the wrong-item buyer-visibility notification.) Admins are notified too.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest reportBuyerNeverShipped(Long returnId, User seller, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException(
+                    "Only the seller can report that the buyer never shipped the return.");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can have a non-performance report.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "A buyer-never-shipped report can only be made while the return is ACCEPTED "
+                            + "(the buyer was due to ship but no shipment is recorded). Current: "
+                            + rr.getStatus());
+        }
+        if (rr.getNonPerformanceReportedAt() != null) {
+            throw new InvalidStateException(
+                    "A non-performance report has already been made for this return.");
+        }
+
+        rr.setNonPerformanceReportedAt(Instant.now());
+        if (note != null && !note.isBlank()) {
+            rr.setNonPerformanceReportNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Seller reported buyer-never-shipped on mandated return: returnId={}, txId={}, "
+                + "sellerId={}", returnId, tx.getId(), seller.getId());
+
+        // Buyer cure prompt — the affected party must know the clock is running
+        // and what cures it (shipping). Silent forfeiture is the harm.
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Action Needed — Ship Your Return",
+                "The seller reports they haven't received a shipment for your return of \""
+                        + tx.getItemTitle() + "\" (#" + tx.getId() + "). To receive your refund you "
+                        + "must ship the item back and mark it shipped within "
+                        + EscrowConstants.RETURN_CURE_WINDOW_HOURS + " hours. If you've already "
+                        + "shipped it, mark it shipped now so this is recorded — otherwise the "
+                        + "return may be voided and the refund not issued.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser,
+                    "Buyer-Never-Shipped Report on Mandated Return",
+                    "The seller reports the buyer never shipped the return on transaction #"
+                            + tx.getId() + " (\"" + tx.getItemTitle() + "\"). The buyer has "
+                            + EscrowConstants.RETURN_CURE_WINDOW_HOURS + "h to ship; after that the "
+                            + "return may be voided for non-performance (return #" + rr.getId() + ").");
+        }
 
         return saved;
     }
