@@ -34,6 +34,54 @@
     </div>
 
     <!-- ================================================================ -->
+    <!-- ITEM & AMOUNT — buyer's fee framing (1% buyer share).             -->
+    <!-- buyerFee / buyerTotal are supplied by the controller via          -->
+    <!-- TransactionFeeService — the SAME path fundEscrow charges, so the  -->
+    <!-- "Total at funding" shown here always equals the actual charge.    -->
+    <!-- ================================================================ -->
+    <div class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-box-seam me-2"></i>Item &amp; Amount</h5>
+
+        <div class="mb-3">
+            <div class="text-muted small text-uppercase fw-semibold">Item</div>
+            <div class="fw-semibold" th:text="${tx.itemTitle}">Item title</div>
+        </div>
+
+        <div class="mb-3">
+            <div class="text-muted small text-uppercase fw-semibold">Description</div>
+            <div th:text="${tx.itemDescription}">Item description</div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-sm-4">
+                <div class="text-muted small text-uppercase fw-semibold">Agreed amount</div>
+                <div class="font-monospace"
+                     th:text="'NGN ' + ${#numbers.formatDecimal(tx.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
+                    NGN 0.00
+                </div>
+            </div>
+            <div class="col-sm-4">
+                <div class="text-muted small text-uppercase fw-semibold">Your platform fee (1%)</div>
+                <div class="font-monospace"
+                     th:text="'NGN ' + ${#numbers.formatDecimal(buyerFee, 1, 'COMMA', 2, 'POINT')}">
+                    NGN 0.00
+                </div>
+            </div>
+            <div class="col-sm-4">
+                <div class="text-muted small text-uppercase fw-semibold">Total at funding</div>
+                <div class="font-monospace fw-bold"
+                     th:text="'NGN ' + ${#numbers.formatDecimal(buyerTotal, 1, 'COMMA', 2, 'POINT')}">
+                    NGN 0.00
+                </div>
+            </div>
+        </div>
+        <p class="text-muted small mt-2 mb-0">
+            The platform fee is 2% of the agreed amount, split evenly — you pay 1% on top at funding,
+            and the seller pays 1% from their payout.
+        </p>
+    </div>
+
+    <!-- ================================================================ -->
     <!-- BUYER ACTIONS — state-dependent. At most one card shows:          -->
     <!--   • Cancel       while the request is INITIATED                   -->
     <!--   • Fund Escrow  once the seller has ACCEPTED                     -->
@@ -933,54 +981,6 @@
             <div th:case="*" class="small text-muted mb-0"
                  th:text="'Return status: ' + ${returnRequest.status.name()}">Status</div>
         </div>
-    </div>
-
-    <!-- ================================================================ -->
-    <!-- ITEM & AMOUNT — buyer's fee framing (1% buyer share).             -->
-    <!-- buyerFee / buyerTotal are supplied by the controller via          -->
-    <!-- TransactionFeeService — the SAME path fundEscrow charges, so the  -->
-    <!-- "Total at funding" shown here always equals the actual charge.    -->
-    <!-- ================================================================ -->
-    <div class="alarina-card p-4 mb-4">
-        <h5 class="mb-3"><i class="bi bi-box-seam me-2"></i>Item &amp; Amount</h5>
-
-        <div class="mb-3">
-            <div class="text-muted small text-uppercase fw-semibold">Item</div>
-            <div class="fw-semibold" th:text="${tx.itemTitle}">Item title</div>
-        </div>
-
-        <div class="mb-3">
-            <div class="text-muted small text-uppercase fw-semibold">Description</div>
-            <div th:text="${tx.itemDescription}">Item description</div>
-        </div>
-
-        <div class="row g-3">
-            <div class="col-sm-4">
-                <div class="text-muted small text-uppercase fw-semibold">Agreed amount</div>
-                <div class="font-monospace"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(tx.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
-                    NGN 0.00
-                </div>
-            </div>
-            <div class="col-sm-4">
-                <div class="text-muted small text-uppercase fw-semibold">Your platform fee (1%)</div>
-                <div class="font-monospace"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(buyerFee, 1, 'COMMA', 2, 'POINT')}">
-                    NGN 0.00
-                </div>
-            </div>
-            <div class="col-sm-4">
-                <div class="text-muted small text-uppercase fw-semibold">Total at funding</div>
-                <div class="font-monospace fw-bold"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(buyerTotal, 1, 'COMMA', 2, 'POINT')}">
-                    NGN 0.00
-                </div>
-            </div>
-        </div>
-        <p class="text-muted small mt-2 mb-0">
-            The platform fee is 2% of the agreed amount, split evenly — you pay 1% on top at funding,
-            and the seller pays 1% from their payout.
-        </p>
     </div>
 
     <!-- ================================================================ -->
