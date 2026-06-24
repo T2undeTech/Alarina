@@ -815,29 +815,53 @@ public class ReturnService {
                             + " to ship the return. It can't be voided before then.");
         }
 
-        // Escrow is untouched — it stays RELEASED to the seller (the forward
-        // flow already released it on the original completion). The transaction
-        // stays COMPLETED. Only the return is marked terminal.
+        // Escrow + tx flip. CORRECTION (verified against DisputeService.resolve's
+        // FAVOUR_BUYER+requireReturn branch and SQL on a live void): a mandated
+        // return from a buyer's-favour dispute leaves escrow HELD and tx at its
+        // forward state (DISPATCHED/DELIVERED) — the resolution froze the money
+        // pending the item's return; it was NEVER "already RELEASED." So voiding
+        // for non-performance must ACTIVELY flip escrow HELD→RELEASED and complete
+        // the transaction: the buyer forfeited the refund by not returning the
+        // item, so the deal stands and the money the dispute held is released to
+        // the seller. This mirrors the FAVOUR_SELLER_BAD_RETURN case in
+        // DisputeService (escrow HELD→RELEASED, tx→COMPLETED) — the same
+        // buyer-forfeits end-state, reached via the void lever instead of
+        // re-judgment. The return itself is marked VOIDED (terminal).
+        Instant now = Instant.now();
+
         rr.setStatus(ReturnStatus.VOIDED);
-        rr.setCompletedAt(Instant.now());
+        rr.setCompletedAt(now);
         ReturnRequest saved = returnRequestRepository.save(rr);
 
-        log.info("Admin voided mandated return for non-performance: returnId={}, txId={}, "
-                + "adminId={}", returnId, tx.getId(), admin.getId());
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "No escrow record for transaction " + tx.getId()));
+        escrow.setStatus(EscrowStatus.RELEASED);
+        escrow.setReleasedAt(now);
+        escrowRecordRepository.save(escrow);
+
+        tx.setStatus(TransactionStatus.COMPLETED);
+        tx.setCompletedAt(now);
+        transactionRepository.save(tx);
+
+        log.info("Admin voided mandated return for non-performance — escrow RELEASED, tx "
+                        + "COMPLETED: returnId={}, txId={}, adminId={}",
+                returnId, tx.getId(), admin.getId());
 
         notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(),
                 "Return Voided — Refund Not Issued",
                 "Your return for \"" + tx.getItemTitle() + "\" (#" + tx.getId() + ") has been "
                         + "voided by an admin because no shipment of the item was recorded. As the "
-                        + "return was a condition of your refund, the refund will not be issued. "
-                        + "Admin note: " + note.trim());
+                        + "return was a condition of your refund, the refund will not be issued and "
+                        + "the transaction stands as completed. Admin note: " + note.trim());
         notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
-                "Return Voided",
+                "Return Voided — Funds Released",
                 "The return for \"" + tx.getItemTitle() + "\" (#" + tx.getId() + ") was voided by "
-                        + "an admin because the buyer did not ship the item back. The transaction "
-                        + "stands and the funds remain released to you.");
+                        + "an admin because the buyer did not ship the item back. The escrow that "
+                        + "was held during the dispute has now been released to you and the "
+                        + "transaction is complete.");
 
         for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
             notificationService.createInAppNotification(
