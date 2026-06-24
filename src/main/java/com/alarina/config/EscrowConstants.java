@@ -48,6 +48,9 @@ public class EscrowConstants {
     @Value("${alarina.cancellation.response-window-hours:24}")
     private long cancellationResponseWindowHoursValue;
 
+    @Value("${alarina.returns.cure-window-hours:24}")
+    private long returnCureWindowHoursValue;
+
     // ── PUBLIC STATIC CONSTANTS (referenced throughout the application) ──
 
     /** Hours the buyer has to confirm receipt or raise a dispute. */
@@ -73,6 +76,13 @@ public class EscrowConstants {
 
     /** Hours a cancellation request waits for a response before auto-decline. */
     public static long CANCELLATION_RESPONSE_WINDOW_HOURS = 24L;
+
+    /**
+     * Hours a party has to cure a reported non-performance on a mandated return
+     * before an admin lever (void / force-complete) unlocks. The cure is the
+     * curing state-transition (markShipped / confirmReceived), not a message.
+     */
+    public static long RETURN_CURE_WINDOW_HOURS = 24L;
 
     /** Scheduled monitor execution interval in milliseconds (30 minutes). */
     public static final long MONITOR_INTERVAL_MS = 1_800_000L;
@@ -111,6 +121,7 @@ public class EscrowConstants {
         MIN_TRANSACTION_AMOUNT  = minTransactionAmountValue;
         MAX_TRANSACTION_AMOUNT  = maxTransactionAmountValue;
         CANCELLATION_RESPONSE_WINDOW_HOURS = cancellationResponseWindowHoursValue;
+        RETURN_CURE_WINDOW_HOURS           = returnCureWindowHoursValue;
     }
 
     /**
@@ -148,6 +159,11 @@ public class EscrowConstants {
             throw new IllegalStateException(
                     "alarina.cancellation.response-window-hours must be between 1 and 720 (got "
                             + cancellationResponseWindowHoursValue + ")");
+        }
+        if (returnCureWindowHoursValue <= 0 || returnCureWindowHoursValue > 720) {
+            throw new IllegalStateException(
+                    "alarina.returns.cure-window-hours must be between 1 and 720 (got "
+                            + returnCureWindowHoursValue + ")");
         }
         if (minTransactionAmountValue.compareTo(ABSOLUTE_MIN_AMOUNT) < 0) {
             throw new IllegalStateException(
