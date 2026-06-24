@@ -885,6 +885,56 @@
                     Return accepted. Waiting for the buyer to ship the item back to you and mark it
                     shipped.
                 </div>
+
+                <!-- Stage 1b: report buyer-never-shipped. Shown only on a mandated
+                     return (returnFromDispute) once the buyer is actually able to
+                     ship — i.e. no outstanding fee gate (same condition as the
+                     "waiting" alert above): reporting non-shipment while the fee
+                     handshake still blocks the buyer would be premature. Hidden
+                     once a report exists (nonPerformanceReportedAt != null), which
+                     then shows the "reported" note below instead. Non-performance,
+                     cure-or-elapse: the buyer gets a cure window to ship; only if
+                     it lapses can an admin void the return. -->
+                <div th:if="${returnFromDispute
+                             and (!returnFeeOwed or returnRequest.feeConfirmedAt != null)
+                             and returnRequest.nonPerformanceReportedAt == null}">
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Buyer hasn't shipped?</div>
+                    <p class="text-muted small mb-2">
+                        If the buyer was due to return the item but hasn't shipped it — and a
+                        reasonable time has passed — you can report it. The buyer is given a window to
+                        ship; if they still don't, an admin may void the return and the transaction
+                        stands as completed (no refund to the buyer).
+                    </p>
+                    <form th:action="@{/seller/transactions/{id}/return-report-not-shipped(id=${tx.id})}"
+                          method="post" class="mb-0"
+                          data-confirm="Report that the buyer hasn't shipped the return? They'll be given a window to ship before an admin can void the return."
+                          data-confirm-title="Report — not shipped" data-confirm-label="Report"
+                          data-confirm-variant="danger">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Add a note
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="note" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. agreed to ship a week ago, no tracking provided, not responding."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-flag me-1"></i>Report — buyer hasn't shipped
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Stage 1b: report already made — the buyer's cure window is
+                     running. The report can't be repeated; this confirms it's
+                     lodged and what happens next. -->
+                <div th:if="${returnFromDispute and returnRequest.nonPerformanceReportedAt != null}"
+                     class="alert alert-warning small mb-0 mt-3">
+                    <i class="bi bi-flag me-1"></i>
+                    You've reported that the buyer hasn't shipped the return. They've been given a
+                    window to ship the item back. If they still don't, an admin may void the return —
+                    the transaction then stands as completed. If the item does arrive, confirm receipt
+                    as normal.
+                </div>
             </div>
 
             <div th:case="'IN_TRANSIT'">
