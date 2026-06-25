@@ -81,6 +81,31 @@
     </div>
 
     <!-- ================================================================ -->
+    <!-- PARTIES — buyer + seller; "You" badge marks the current viewer    -->
+    <!-- ================================================================ -->
+    <div class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-people me-2"></i>Parties</h5>
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Buyer</div>
+                <div>
+                    <span th:text="${tx.buyer.fullName}">Buyer Name</span>
+                    <span th:if="${tx.buyer.id == user.id}"
+                          class="badge bg-secondary bg-opacity-25 text-secondary ms-1">You</span>
+                </div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Seller</div>
+                <div>
+                    <span th:text="${tx.seller.fullName}">Seller Name</span>
+                    <span th:if="${tx.seller.id == user.id}"
+                          class="badge bg-secondary bg-opacity-25 text-secondary ms-1">You</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================================================================ -->
     <!-- SELLER ACTIONS — shown only while the request is INITIATED and    -->
     <!-- the viewer is the seller. Accept advances to ACCEPTED; Reject     -->
     <!-- ends it (optional reason flows to the buyer's notification).      -->
@@ -1064,31 +1089,6 @@
 
             <div th:case="*" class="small text-muted mb-0"
                  th:text="'Return status: ' + ${returnRequest.status.name()}">Status</div>
-        </div>
-    </div>
-
-    <!-- ================================================================ -->
-    <!-- PARTIES — buyer + seller; "You" badge marks the current viewer    -->
-    <!-- ================================================================ -->
-    <div class="alarina-card p-4 mb-4">
-        <h5 class="mb-3"><i class="bi bi-people me-2"></i>Parties</h5>
-        <div class="row g-3">
-            <div class="col-sm-6">
-                <div class="text-muted small text-uppercase fw-semibold">Buyer</div>
-                <div>
-                    <span th:text="${tx.buyer.fullName}">Buyer Name</span>
-                    <span th:if="${tx.buyer.id == user.id}"
-                          class="badge bg-secondary bg-opacity-25 text-secondary ms-1">You</span>
-                </div>
-            </div>
-            <div class="col-sm-6">
-                <div class="text-muted small text-uppercase fw-semibold">Seller</div>
-                <div>
-                    <span th:text="${tx.seller.fullName}">Seller Name</span>
-                    <span th:if="${tx.seller.id == user.id}"
-                          class="badge bg-secondary bg-opacity-25 text-secondary ms-1">You</span>
-                </div>
-            </div>
         </div>
     </div>
 
