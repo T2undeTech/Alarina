@@ -183,6 +183,21 @@ public class SellerController {
             model.addAttribute("badgeOverlay",
                     txBadge.overlay(overlayDisputed, overlayAwaitingReturn));
 
+            // Stage 2: the seller's cure-window deadline for a buyer's
+            // seller-won't-confirm report. Computed server-side from the SAME
+            // constant adminForceCompleteReturn gates on (reportedAt +
+            // RETURN_CURE_WINDOW_HOURS), so the live countdown's data-until and the
+            // force-complete gate can't drift (obs-19 rule). Null unless a report
+            // exists; the template ticker only renders when it's non-null.
+            java.time.Instant sellerWontConfirmCureDeadline = returnSummary
+                    .map(ReturnService.ReturnSummary::request)
+                    .map(rr -> rr.getSellerWontConfirmReportedAt() == null ? null
+                            : rr.getSellerWontConfirmReportedAt().plus(
+                            com.alarina.config.EscrowConstants.RETURN_CURE_WINDOW_HOURS,
+                            java.time.temporal.ChronoUnit.HOURS))
+                    .orElse(null);
+            model.addAttribute("sellerWontConfirmCureDeadline", sellerWontConfirmCureDeadline);
+
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
