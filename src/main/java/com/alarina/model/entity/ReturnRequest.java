@@ -239,6 +239,9 @@ public class ReturnRequest {
     private Instant respondedAt;
     private Instant completedAt;
 
+    @Column(name = "force_completed_at")
+    private Instant forceCompletedAt;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -331,6 +334,18 @@ public class ReturnRequest {
 
     public Instant getCompletedAt() { return completedAt; }
     public void setCompletedAt(Instant completedAt) { this.completedAt = completedAt; }
+
+    // Discriminates HOW a mandated return reached COMPLETED: set ONLY by
+    // adminForceCompleteReturn (the seller-won't-confirm force path), left null
+    // by the natural confirmReceived path. The COMPLETED-state alert on both
+    // transaction-detail pages branches on this to show admin-completed wording
+    // ("an admin confirmed on the seller's behalf") vs natural-confirm wording
+    // ("you/the seller confirmed receipt") — without it the alert wrongly claims
+    // the seller confirmed when an admin force-completed. Nullable (ddl-safe);
+    // a minimal presence-flag, not a completedBy enum — there are exactly two
+    // return-terminal paths to distinguish.
+    public Instant getForceCompletedAt() { return forceCompletedAt; }
+    public void setForceCompletedAt(Instant forceCompletedAt) { this.forceCompletedAt = forceCompletedAt; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
