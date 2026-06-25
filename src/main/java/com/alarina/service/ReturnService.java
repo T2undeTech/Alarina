@@ -597,7 +597,12 @@ public class ReturnService {
         // refunded. Voluntary buyer-raised returns leave the transaction COMPLETED
         // (its forward lifecycle already finished) — only the escrow flips.
         if (rr.getDispute() != null) {
+            // Set completedAt on the tx terminal flip — same fix as
+            // adminForceCompleteReturn. Natural confirm path: NO forceCompletedAt
+            // (its absence is what marks this as a genuine seller confirmation, vs
+            // the force path which sets it).
             tx.setStatus(TransactionStatus.REFUNDED);
+            tx.setCompletedAt(now);
             transactionRepository.save(tx);
             log.info("Mandated return completed — tx flipped to REFUNDED: returnId={}, txId={}",
                     returnId, tx.getId());
@@ -744,6 +749,10 @@ public class ReturnService {
 
         rr.setStatus(ReturnStatus.COMPLETED);
         rr.setCompletedAt(now);
+        // Discriminator: this terminal was reached by admin force-complete, NOT
+        // by the seller's confirmReceived. The COMPLETED-state alert reads this
+        // to show admin-completed wording instead of "the seller confirmed."
+        rr.setForceCompletedAt(now);
         ReturnRequest saved = returnRequestRepository.save(rr);
 
         // Escrow flip — identical to confirmReceived: RELEASED → REFUNDED.
@@ -755,8 +764,14 @@ public class ReturnService {
         escrowRecordRepository.save(escrow);
 
         // Mandated return → the deal reverses: tx → REFUNDED (same as
-        // confirmReceived's dispute-mandated branch).
+        // confirmReceived's dispute-mandated branch). Set completedAt — the
+        // transaction has reached its terminal state; completedAt is read only
+        // as a terminal-timestamp for the lifecycle timeline (never as a
+        // success/"seller paid" signal), so REFUNDED setting it is correct, not
+        // a conflation. Without it, transactions.completed_at stays NULL on a
+        // force-completed refund.
         tx.setStatus(TransactionStatus.REFUNDED);
+        tx.setCompletedAt(now);
         transactionRepository.save(tx);
 
         log.info("Admin force-completed mandated return: returnId={}, txId={}, adminId={}",
