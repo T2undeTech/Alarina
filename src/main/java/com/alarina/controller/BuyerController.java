@@ -600,6 +600,36 @@ public class BuyerController {
         return "redirect:/buyer/transactions/" + id;
     }
 
+    /**
+     * Buyer reports that the seller won't confirm receipt of the mandated return
+     * (Stage 2, report-window redesign). Non-performance report — the IN_TRANSIT
+     * mirror of the seller's return-report-not-shipped: there the seller reports
+     * the buyer's ACCEPTED-state non-performance; here the buyer reports the
+     * seller's IN_TRANSIT-state non-performance (item shipped, seller sitting on
+     * it without confirming, buyer's refund frozen). Starts the seller's cure
+     * window; if it elapses without a confirm, the admin may force-complete the
+     * return and release the buyer's refund. Service gates it to a mandated
+     * return in IN_TRANSIT with no prior won't-confirm report and no pending
+     * wrong-item report. Mirrors the seller-side report handler's shape.
+     */
+    @PostMapping("/transactions/{id}/return-report-not-confirmed")
+    public String reportSellerWontConfirm(@AuthenticationPrincipal UserPrincipal principal,
+                                          @PathVariable Long id,
+                                          @RequestParam("returnId") Long returnId,
+                                          @RequestParam(value = "note", required = false) String note,
+                                          RedirectAttributes flash) {
+        try {
+            returnService.reportSellerWontConfirm(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Report submitted for transaction #" + id
+                            + ". The seller has been asked to confirm receipt within the cure "
+                            + "window; if they don't, an admin may release your refund.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
 
 
     // ── Helpers ──────────────────────────────────────────────────────────
