@@ -1074,6 +1074,56 @@
                     The return is on its way. Once the seller confirms they've received it, your refund
                     will be processed.
                 </div>
+
+                <!-- Stage 2: report seller-won't-confirm. The IN_TRANSIT mirror of
+                     the seller's "Buyer hasn't shipped?" card. Shown on a mandated
+                     return once the item is on its way back and the seller is sitting
+                     on it without confirming — and only while neither a won't-confirm
+                     report nor a wrong-item report already exists (a wrong-item report
+                     means the seller has objected and the matter is contested, not a
+                     silent stall). Non-performance, cure-or-elapse: the seller gets a
+                     window to confirm; only if it lapses can an admin force-complete
+                     and release the refund. Hidden once a report exists, which then
+                     shows the "reported" note below. -->
+                <div th:if="${returnFromDispute
+                             and returnRequest.wrongItemReportedAt == null
+                             and returnRequest.sellerWontConfirmReportedAt == null}">
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Seller hasn't confirmed?</div>
+                    <p class="text-muted small mb-2">
+                        If the seller has received the returned item but hasn't confirmed receipt — and
+                        a reasonable time has passed — you can report it. The seller is given a window
+                        to confirm; if they still don't, an admin may treat the item as received and
+                        release your refund without their confirmation.
+                    </p>
+                    <form th:action="@{/buyer/transactions/{id}/return-report-not-confirmed(id=${tx.id})}"
+                          method="post" class="mb-0"
+                          data-confirm="Report that the seller hasn't confirmed receipt? They'll be given a window to confirm before an admin can release your refund."
+                          data-confirm-title="Report — not confirmed" data-confirm-label="Report"
+                          data-confirm-variant="danger">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Add a note
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="note" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. delivered three days ago, tracking shows received, seller not responding."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-flag me-1"></i>Report — seller hasn't confirmed
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Stage 2: report already made — the seller's cure window is
+                     running. The static deadline (the buyer doesn't get the live
+                     ticker — that's on the seller, the party who must act). -->
+                <div th:if="${returnFromDispute and returnRequest.sellerWontConfirmReportedAt != null}"
+                     class="alert alert-warning small mb-0 mt-3">
+                    <i class="bi bi-flag me-1"></i>
+                    You've reported that the seller hasn't confirmed receipt of the return. They've
+                    been given a window to confirm. If they still don't, an admin may treat the item
+                    as received and release your refund without their confirmation.
+                </div>
             </div>
 
             <div th:case="'COMPLETED'" class="alert alert-success small mb-0">
