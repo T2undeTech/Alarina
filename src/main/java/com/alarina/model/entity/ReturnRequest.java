@@ -116,27 +116,66 @@ public class ReturnRequest {
     private String wrongItemNote;
 
     /**
-     * Non-performance report (report-window redesign — Stage 1b/2). A SEPARATE
+     * Non-performance reports (report-window redesign — Stage 1b/2). A SEPARATE
      * mechanism from wrongItemReportedAt above: that one is a CONTESTED report
      * (the seller objects to the item's identity → admin re-judgment, a
-     * response-gated path); THIS one is a NON-PERFORMANCE report (a party hasn't
-     * performed a mandated-return obligation → a CURE-or-elapse path). The two
-     * are deliberately distinct fields because they're distinct mechanisms.
+     * response-gated path); these are NON-PERFORMANCE reports (a party hasn't
+     * performed a mandated-return obligation → a CURE-or-elapse path).
      *
-     * <p>WHICH non-performance this is is NOT stored — it's derived from status
-     * at the lever (ACCEPTED ⇒ buyer-never-shipped, the seller reported, cure =
-     * markShipped, lever = void; IN_TRANSIT ⇒ seller-won't-confirm, the buyer
-     * reported, cure = confirmReceived, lever = force-complete). Storing a
-     * report-type enum would be a second source of truth for a fact the lever's
-     * status-gate already reads — the same derive-don't-store discipline applied
-     * to delivered→impliesDelivered() and the proxy conditions. So: two shared
-     * fields, no type discriminator. Nullable: only set when a report is made.
+     * <p>THERE ARE TWO non-performance report slots, and this is a SCHEMA-CAPACITY
+     * CONSTRAINT, not a stylistic choice — DO NOT collapse them into one shared
+     * timestamp. Both assertions can legitimately coexist on a single return via
+     * the cure-then-stall path: the seller reports buyer-never-shipped at ACCEPTED
+     * (record 1) → the buyer cures by shipping → IN_TRANSIT → the seller then sits
+     * on the item → the buyer reports seller-won't-confirm at IN_TRANSIT (record
+     * 2). At that point BOTH records exist and BOTH must be retained — each is a
+     * party's timestamped, noted assertion that gates a money-forfeiture lever
+     * (record 1 gates the void lever; record 2 gates force-complete), and a
+     * money-forfeiture precondition must leave an audit trail (e.g. to catch a
+     * seller who serially false-reports). A single shared slot cannot hold both:
+     * the buyer's IN_TRANSIT report would either overwrite the seller's spent
+     * record (audit-erasure — the bug this design exists to prevent) or be blocked
+     * by it (a stale prior-state report wrongly vetoing a legitimate new one).
+     * Two persisted fields is the only shape that honours persist-both without a
+     * separate report-history table. (An earlier Stage-1b draft used ONE shared
+     * field with "type derived from status at the lever" — that breaks precisely
+     * because a persisted report read at a LATER state can no longer be
+     * disambiguated by status; this is the corrected design.)
+     *
+     * <p>Neither field clears on cure. The cure is a STATUS transition (ship →
+     * IN_TRANSIT; confirm → COMPLETED), and each lever already gates on the status
+     * its report belongs to (void on ACCEPTED, force-complete on IN_TRANSIT), so
+     * the cure makes the lever unreachable WITHOUT nulling anything — the record
+     * persists as audit, the gate follows state. Each lever and each idempotence
+     * guard reads ONLY its own field, so a spent prior-state report is inert in
+     * the new state and cannot cross-talk.
+     *
+     * <p>nonPerformanceReportedAt: the SELLER's "buyer never shipped" assertion.
+     * Set at ACCEPTED; gates the void lever (adminVoidReturnForNonPerformance).
+     * The name is generic for historical reasons (it shipped in Stage 1b before
+     * the second slot existed) but it means buyer-never-shipped SPECIFICALLY —
+     * not a shared slot. All nullable: only set when the relevant report is made.
      */
     private Instant nonPerformanceReportedAt;
 
-    /** The reporter's optional free-text note for the non-performance report. */
+    /** The seller's optional free-text note for the buyer-never-shipped report. */
     @Column(name = "non_performance_report_note", length = 2000)
     private String nonPerformanceReportNote;
+
+    /**
+     * sellerWontConfirmReportedAt: the BUYER's "seller won't confirm receipt"
+     * assertion (report-window redesign — Stage 2). Set at IN_TRANSIT when the
+     * buyer has shipped the return and the seller is sitting on it without
+     * confirming; gates admin force-complete (adminForceCompleteReturn) once the
+     * seller's cure window elapses. The IN_TRANSIT counterpart to
+     * nonPerformanceReportedAt's ACCEPTED buyer-never-shipped report — see the
+     * two-slot rationale above. Nullable: only set when the buyer reports.
+     */
+    private Instant sellerWontConfirmReportedAt;
+
+    /** The buyer's optional free-text note for the seller-won't-confirm report. */
+    @Column(name = "seller_wont_confirm_report_note", length = 2000)
+    private String sellerWontConfirmReportNote;
 
     /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
@@ -259,6 +298,12 @@ public class ReturnRequest {
 
     public String getNonPerformanceReportNote() { return nonPerformanceReportNote; }
     public void setNonPerformanceReportNote(String nonPerformanceReportNote) { this.nonPerformanceReportNote = nonPerformanceReportNote; }
+
+    public Instant getSellerWontConfirmReportedAt() { return sellerWontConfirmReportedAt; }
+    public void setSellerWontConfirmReportedAt(Instant sellerWontConfirmReportedAt) { this.sellerWontConfirmReportedAt = sellerWontConfirmReportedAt; }
+
+    public String getSellerWontConfirmReportNote() { return sellerWontConfirmReportNote; }
+    public void setSellerWontConfirmReportNote(String sellerWontConfirmReportNote) { this.sellerWontConfirmReportNote = sellerWontConfirmReportNote; }
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
