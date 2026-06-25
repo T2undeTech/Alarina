@@ -1158,6 +1158,35 @@
                     The outcome will be decided by the admin, so receipt cannot be confirmed while the case is under review.
 
                 </div>
+
+                <!-- Stage 2: buyer reported seller-won't-confirm — the cure window
+                     is running and YOU (the seller) must act. Shown once a report
+                     exists; names the consequence (admin force-complete) and shows a
+                     live countdown to the cure deadline. The countdown's data-until
+                     is the controller-computed sellerWontConfirmCureDeadline — the
+                     exact instant adminForceCompleteReturn gates on, so the timer and
+                     the gate can't drift (obs-19 rule). Reuses the existing
+                     .disputeResponseCountdown ticker (already on this page for the
+                     dispute window); on expiry it reads "Time is up". -->
+                <div th:if="${returnRequest.sellerWontConfirmReportedAt != null
+                             and sellerWontConfirmCureDeadline != null}"
+                     class="alert alert-warning small mb-0 mt-3">
+                    <div class="fw-semibold mb-1">
+                        <i class="bi bi-clock-history me-1"></i>Action needed — confirm receipt
+                    </div>
+                    <p class="mb-2">
+                        The buyer has reported that you've received the returned item but haven't
+                        confirmed receipt. Confirm receipt above by
+                        <strong th:text="${#temporals.format(sellerWontConfirmCureDeadline, 'd MMM yyyy, HH:mm')}">date</strong>
+                        (WAT) to complete the return normally. If you don't, an admin may treat the
+                        item as received and release the buyer's refund without your confirmation.
+                    </p>
+                    <div class="mb-0">
+                        <span class="text-muted">Time remaining: </span>
+                        <span class="font-monospace fw-semibold disputeResponseCountdown"
+                              th:attr="data-until=${sellerWontConfirmCureDeadline.toString()}">—</span>
+                    </div>
+                </div>
             </div>
 
             <div th:case="'COMPLETED'" class="alert alert-success small mb-0">
