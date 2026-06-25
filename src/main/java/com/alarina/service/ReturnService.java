@@ -662,6 +662,22 @@ public class ReturnService {
      * MUST additionally refuse when a pending seller wrong-item report exists —
      * that is the point at which seller inaction stops being unobjected-to and
      * the wrong-item case becomes a contested matter routed to re-judgment.
+     *
+     * <p>TWO refusals now gate this lever, and they compose:
+     * (1) #16b wrong-item refusal — a pending seller wrong-item report
+     *     (wrongItemReportedAt) makes the matter CONTESTED; it routes to
+     *     re-judgment, never force-complete. Unconditional on the report's
+     *     existence.
+     * (2) Stage 2 cure gate — force-complete for seller-won't-confirm requires
+     *     that the buyer has REPORTED it (sellerWontConfirmReportedAt set) AND
+     *     the seller's cure window has elapsed. This is the IN_TRANSIT mirror of
+     *     adminVoidReturnForNonPerformance's ACCEPTED cure gate: the cure is the
+     *     confirmReceived transition, so reaching the elapsed window without a
+     *     COMPLETED means the seller didn't cure. Reads the SAME
+     *     EscrowConstants.RETURN_CURE_WINDOW_HOURS the void lever reads — one
+     *     source, so gate and countdown can't drift.
+     * Gate (1) is checked first: a contested wrong-item report blocks
+     * force-complete regardless of any won't-confirm report.
      */
     @Transactional(rollbackFor = Exception.class)
     public ReturnRequest adminForceCompleteReturn(Long returnId, User admin) {
@@ -688,6 +704,30 @@ public class ReturnService {
             throw new InvalidStateException(
                     "This return has a pending wrong-item report from the seller and can't be "
                             + "force-completed — re-open the dispute for re-judgment instead.");
+        }
+
+        // Stage 2 cure-window gate (mirror of adminVoidReturnForNonPerformance).
+        // Force-complete for seller-won't-confirm requires (1) the buyer reported
+        // it, and (2) the seller's cure window has elapsed since. The cure is the
+        // confirmReceived transition — if the seller had confirmed, the return
+        // would be COMPLETED and the status check above would already have failed,
+        // so reaching here means the cure did NOT happen. Reads its OWN field
+        // (sellerWontConfirmReportedAt), not nonPerformanceReportedAt — the
+        // seller's spent ACCEPTED buyer-never-shipped report (if any, from a
+        // cure-then-stall path) is inert here. Same constant as the void lever, so
+        // this gate and the seller-side cure countdown key off one value.
+        if (rr.getSellerWontConfirmReportedAt() == null) {
+            throw new InvalidStateException(
+                    "This return can't be force-completed — no seller-won't-confirm report has "
+                            + "been made. The buyer must report first, which starts the seller's "
+                            + "cure window.");
+        }
+        Instant cureDeadline = rr.getSellerWontConfirmReportedAt()
+                .plus(EscrowConstants.RETURN_CURE_WINDOW_HOURS, ChronoUnit.HOURS);
+        if (Instant.now().isBefore(cureDeadline)) {
+            throw new InvalidStateException(
+                    "The seller's cure window hasn't elapsed yet — they have until " + cureDeadline
+                            + " to confirm receipt. It can't be force-completed before then.");
         }
 
         Instant now = Instant.now();
@@ -1025,6 +1065,114 @@ public class ReturnService {
                             + tx.getId() + " (\"" + tx.getItemTitle() + "\"). The buyer has "
                             + EscrowConstants.RETURN_CURE_WINDOW_HOURS + "h to ship; after that the "
                             + "return may be voided for non-performance (return #" + rr.getId() + ").");
+        }
+
+        return saved;
+    }
+
+    /**
+     * Stage 2 — the buyer reports that the seller won't confirm receipt of the
+     * mandated return. The IN_TRANSIT mirror of reportBuyerNeverShipped: there,
+     * the seller reports the buyer's ACCEPTED-state non-performance (never
+     * shipped); here, the buyer reports the seller's IN_TRANSIT-state
+     * non-performance (item shipped and arrived-or-arriving, seller sitting on
+     * it without confirming, so the buyer's refund is frozen). Same
+     * NON-PERFORMANCE shape: the seller's cure is to confirm receipt
+     * (confirmReceived → COMPLETED), which is a state transition the system
+     * already tracks — so there is no "respond" step and no response flag (a
+     * response-gate would let a stalling seller veto-by-talking; the cure IS the
+     * confirmation). This method only RECORDS the report (sets
+     * sellerWontConfirmReportedAt + note) and starts the seller's cure clock; it
+     * does NOT complete anything. The force-complete lever
+     * (adminForceCompleteReturn) unlocks only once the cure window has elapsed
+     * without the seller confirming.
+     *
+     * <p>Writes its OWN field (sellerWontConfirmReportedAt), distinct from
+     * reportBuyerNeverShipped's nonPerformanceReportedAt — see the two-slot
+     * rationale on ReturnRequest. The two assertions can legitimately coexist on
+     * one return (cure-then-stall: seller reports never-shipped at ACCEPTED →
+     * buyer cures by shipping → IN_TRANSIT → seller now sits → buyer reports
+     * won't-confirm), so each persists in its own slot and the idempotence guard
+     * below checks only THIS field — the seller's spent ACCEPTED report is inert
+     * here and cannot block the buyer's legitimate IN_TRANSIT report.
+     *
+     * <p>Also refuses when a wrong-item report is pending (wrongItemReportedAt
+     * set): that's a CONTESTED matter heading to re-judgment, not a seller who
+     * is merely silent — a won't-confirm non-performance report would be
+     * incoherent on top of an active objection. Mirrors how force-complete
+     * refuses on a pending wrong-item report.
+     *
+     * <p>Gated to a mandated return (dispute != null) in IN_TRANSIT. Buyer-only.
+     * One report per return (own-field idempotence guard).
+     *
+     * <p>The SELLER is notified with the CURE PROMPT naming the consequence —
+     * the harm is a silent stall freezing the buyer's refund; the seller must
+     * know the clock is running, what cures it (confirm receipt), and that
+     * inaction lets an admin release the refund without their confirmation.
+     * (Same honesty-to-the-party-who-must-act principle as Stage 1b's buyer cure
+     * prompt.) Admins are notified too.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest reportSellerWontConfirm(Long returnId, User buyer, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException(
+                    "Only the buyer can report that the seller won't confirm the return.");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can have a non-performance report.");
+        }
+        if (rr.getStatus() != ReturnStatus.IN_TRANSIT) {
+            throw new InvalidStateException(
+                    "A seller-won't-confirm report can only be made while the return is "
+                            + "IN_TRANSIT (the item is on its way back and the seller has not "
+                            + "confirmed receipt). Current: " + rr.getStatus());
+        }
+        if (rr.getWrongItemReportedAt() != null) {
+            throw new InvalidStateException(
+                    "The seller has reported a problem with the returned item, which is under "
+                            + "review as a contested matter — it can't also be reported as "
+                            + "won't-confirm. An admin will decide the outcome.");
+        }
+        if (rr.getSellerWontConfirmReportedAt() != null) {
+            throw new InvalidStateException(
+                    "A seller-won't-confirm report has already been made for this return.");
+        }
+
+        rr.setSellerWontConfirmReportedAt(Instant.now());
+        if (note != null && !note.isBlank()) {
+            rr.setSellerWontConfirmReportNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Buyer reported seller-won't-confirm on mandated return: returnId={}, txId={}, "
+                + "buyerId={}", returnId, tx.getId(), buyer.getId());
+
+        // Seller cure prompt — the party who must act needs to know the clock is
+        // running, what cures it (confirm receipt), and the consequence of
+        // inaction (admin force-complete, refund released without their confirm).
+        // Silent stall freezing the buyer's refund is the harm.
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Action Needed — Confirm Receipt of the Return",
+                "The buyer reports they've shipped the return for \"" + tx.getItemTitle()
+                        + "\" (#" + tx.getId() + ") and that you haven't confirmed receipt. Confirm "
+                        + "receipt within " + EscrowConstants.RETURN_CURE_WINDOW_HOURS + " hours to "
+                        + "complete the return normally. If you don't, an admin may treat the item "
+                        + "as received and release the buyer's refund without your confirmation.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser,
+                    "Seller-Won't-Confirm Report on Mandated Return",
+                    "The buyer reports the seller won't confirm receipt of the return on "
+                            + "transaction #" + tx.getId() + " (\"" + tx.getItemTitle() + "\"). The "
+                            + "seller has " + EscrowConstants.RETURN_CURE_WINDOW_HOURS + "h to "
+                            + "confirm; after that the return may be force-completed and the "
+                            + "buyer's refund released (return #" + rr.getId() + ").");
         }
 
         return saved;
