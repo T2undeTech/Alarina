@@ -189,6 +189,18 @@ public class AdminController {
                     returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
             model.addAttribute("returnLogistics",
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
+
+            // Stage 2c: default hold-until for the delivery-hold form's datetime
+            // picker — now + the default horizon, in WAT local form, mirroring
+            // defaultDeferralLocal. The service applies the same default when the
+            // field is blank; this just pre-fills the picker.
+            model.addAttribute("defaultReturnHoldLocal",
+                    LocalDateTime.ofInstant(
+                                    Instant.now().plus(
+                                            com.alarina.config.EscrowConstants.RETURN_HOLD_DEFAULT_HOURS,
+                                            ChronoUnit.HOURS),
+                                    WAT)
+                            .format(LOCAL_DT));
             return "admin/dispute-detail";
         } catch (EntityValidationException ex) {
             redirectAttributes.addFlashAttribute("errorMessage",
@@ -322,6 +334,58 @@ public class AdminController {
             returnService.adminVoidReturnForNonPerformance(returnId, principal.getUser(), note);
             redirectAttributes.addFlashAttribute("successMessage",
                     "Return voided for non-performance — the funds remain with the seller.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    /**
+     * Stage 2c — admin places a reverse-logistics delivery hold on an IN_TRANSIT
+     * mandated return (blocks force-complete while the returned item may still be
+     * in transit). The return-leg analogue of the dispute defer endpoint; the
+     * datetime-local field is parsed WAT→Instant exactly as deferDispute does. A
+     * blank field takes the service's default horizon.
+     */
+    @PostMapping("/disputes/{id}/return/{returnId}/hold")
+    public String holdReturn(@PathVariable Long id,
+                             @PathVariable Long returnId,
+                             @AuthenticationPrincipal UserPrincipal principal,
+                             @RequestParam(required = false) String holdUntil,
+                             RedirectAttributes redirectAttributes) {
+        try {
+            Instant until = null;
+            if (holdUntil != null && !holdUntil.isBlank()) {
+                until = LocalDateTime.parse(holdUntil.trim()).atZone(WAT).toInstant();
+            }
+            returnService.adminHoldReturn(returnId, principal.getUser(), until);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Return placed on a delivery hold — force-complete is paused until the hold "
+                            + "is lifted.");
+        } catch (DateTimeParseException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "That hold-until date/time could not be read.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    /**
+     * Stage 2c — admin lifts a delivery hold, making force-complete reachable
+     * again and restarting the seller's cure window fresh (if a seller-won't-
+     * confirm report exists). The return-leg analogue of the dispute resume
+     * endpoint.
+     */
+    @PostMapping("/disputes/{id}/return/{returnId}/lift-hold")
+    public String liftReturnHold(@PathVariable Long id,
+                                 @PathVariable Long returnId,
+                                 @AuthenticationPrincipal UserPrincipal principal,
+                                 RedirectAttributes redirectAttributes) {
+        try {
+            returnService.liftReturnHold(returnId, principal.getUser());
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Delivery hold lifted — the seller's cure window has restarted.");
         } catch (EntityValidationException | InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
