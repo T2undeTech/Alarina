@@ -65,6 +65,26 @@ public class ReturnService {
             ReturnStatus.ACCEPTED,
             ReturnStatus.IN_TRANSIT);
 
+    /** Clock zone for hold-until display in notification copy (Stage 2c). */
+    private static final java.time.ZoneId WAT = java.time.ZoneId.of("Africa/Lagos");
+    private static final java.time.format.DateTimeFormatter HOLD_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm")
+                    .withZone(WAT);
+
+    /**
+     * Default delivery-hold horizon when an admin imposes a hold without naming
+     * an explicit until-date (Stage 2c). now + RETURN_HOLD_DEFAULT_HOURS. Unlike
+     * DisputeService.defaultDeferralUntil, this does NOT anchor to a delivery
+     * deadline: the forward delivery deadline is the wrong leg (it bounds the
+     * outbound shipment, not the return), and there is no return-delivery-deadline
+     * field to anchor to. A flat horizon is the honest default — the admin sets a
+     * specific date when they have courier ETA information.
+     */
+    private Instant defaultReturnHoldUntil() {
+        return Instant.now().plus(
+                EscrowConstants.RETURN_HOLD_DEFAULT_HOURS, ChronoUnit.HOURS);
+    }
+
     private final ReturnRequestRepository returnRequestRepository;
     private final ReturnLogisticsRepository returnLogisticsRepository;
     private final TransactionRepository transactionRepository;
@@ -719,25 +739,42 @@ public class ReturnService {
                             + "force-completed — re-open the dispute for re-judgment instead.");
         }
 
+        // Stage 2c delivery-hold gate. A returnHoldUntil set by an admin blocks
+        // force-complete entirely — the mirror of resolve refusing while a dispute
+        // is DEFERRED. The hold exists precisely to stop force-completing a seller
+        // who may never have received the item (courier delay); it must be lifted
+        // (liftReturnHold) before the money lever is reachable, and the lift
+        // restarts the cure window fresh. Checked before the cure gate: a held
+        // return is blocked regardless of how much cure time has elapsed.
+        if (rr.getReturnHoldUntil() != null) {
+            throw new InvalidStateException(
+                    "This return is on a delivery hold until " + rr.getReturnHoldUntil()
+                            + " (the returned item may still be in transit). Lift the hold before "
+                            + "force-completing.");
+        }
+
         // Stage 2 cure-window gate (mirror of adminVoidReturnForNonPerformance).
         // Force-complete for seller-won't-confirm requires (1) the buyer reported
         // it, and (2) the seller's cure window has elapsed since. The cure is the
         // confirmReceived transition — if the seller had confirmed, the return
         // would be COMPLETED and the status check above would already have failed,
-        // so reaching here means the cure did NOT happen. Reads its OWN field
-        // (sellerWontConfirmReportedAt), not nonPerformanceReportedAt — the
-        // seller's spent ACCEPTED buyer-never-shipped report (if any, from a
-        // cure-then-stall path) is inert here. Same constant as the void lever, so
-        // this gate and the seller-side cure countdown key off one value.
+        // so reaching here means the cure did NOT happen. Reads its OWN fields
+        // (sellerWontConfirmReportedAt for existence, sellerWontConfirmCureDeadline
+        // for timing), not nonPerformanceReportedAt — the seller's spent ACCEPTED
+        // buyer-never-shipped report (if any, from a cure-then-stall path) is inert
+        // here. Stage 2c: the deadline is now the PERSISTED, mutable field (set at
+        // report time, restarted fresh on hold-lift), NOT a recomputation — so this
+        // gate and the seller-side countdown read one source and can't drift when a
+        // hold shifts the deadline (obs-19 rule). reportedAt and cureDeadline move
+        // in lockstep (both null or both set), so the existence check covers both.
         if (rr.getSellerWontConfirmReportedAt() == null) {
             throw new InvalidStateException(
                     "This return can't be force-completed — no seller-won't-confirm report has "
                             + "been made. The buyer must report first, which starts the seller's "
                             + "cure window.");
         }
-        Instant cureDeadline = rr.getSellerWontConfirmReportedAt()
-                .plus(EscrowConstants.RETURN_CURE_WINDOW_HOURS, ChronoUnit.HOURS);
-        if (Instant.now().isBefore(cureDeadline)) {
+        Instant cureDeadline = rr.getSellerWontConfirmCureDeadline();
+        if (cureDeadline != null && Instant.now().isBefore(cureDeadline)) {
             throw new InvalidStateException(
                     "The seller's cure window hasn't elapsed yet — they have until " + cureDeadline
                             + " to confirm receipt. It can't be force-completed before then.");
@@ -806,6 +843,131 @@ public class ReturnService {
                             + " was force-completed by " + admin.getFullName()
                             + " — buyer refunded.");
         }
+
+        return saved;
+    }
+
+    /**
+     * Stage 2c — admin places a reverse-logistics DELIVERY HOLD on an IN_TRANSIT
+     * mandated return. The return-leg analogue of DisputeService.deferDispute:
+     * while returnHoldUntil is set, adminForceCompleteReturn refuses (the money
+     * lever is blocked), exactly as resolve refuses while a dispute is DEFERRED.
+     *
+     * <p>Closes the correctness hole where a seller-won't-confirm cure clock can
+     * elapse and force-complete a seller who never received the item (courier
+     * delay): the admin, seeing the return may genuinely still be in transit,
+     * holds instead of force-completing or doing nothing.
+     *
+     * <p>Gated to a mandated return (dispute != null) in IN_TRANSIT — the only
+     * state force-complete can fire from, so the only state a hold needs to block.
+     * Admin-only. Deliberately does NOT require a seller-won't-confirm report to
+     * exist: an admin may hold a plainly-delayed IN_TRANSIT return on their own
+     * read of the tracking, before any buyer report. The fresh-cure-restart on
+     * lift is conditional on a report existing (no clock to restart otherwise) —
+     * that conditional lives in liftReturnHold, never here, so it can't
+     * over-narrow hold imposition.
+     *
+     * <p>holdUntil is a display-hint only — nothing auto-fires when it passes; an
+     * admin explicitly lifts the hold. A null holdUntil takes the flat default
+     * horizon; a past holdUntil is rejected (a hold into the past is meaningless).
+     * Both parties are notified.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest adminHoldReturn(Long returnId, User admin, Instant holdUntil) {
+        requireAdminRole(admin, "place a return on delivery hold");
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can be placed on a delivery hold.");
+        }
+        if (rr.getStatus() != ReturnStatus.IN_TRANSIT) {
+            throw new InvalidStateException(
+                    "A return can only be placed on a delivery hold while it is IN_TRANSIT (the "
+                            + "item is on its way back). Current: " + rr.getStatus());
+        }
+        Instant until = (holdUntil != null) ? holdUntil : defaultReturnHoldUntil();
+        if (until.isBefore(Instant.now())) {
+            throw new EntityValidationException(
+                    "The hold-until time must be in the future.");
+        }
+
+        rr.setReturnHoldUntil(until);
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Admin placed delivery hold on mandated return: returnId={}, txId={}, "
+                + "holdUntil={}, adminId={}", returnId, tx.getId(), until, admin.getId());
+
+        String holdBody = "The return of \"" + tx.getItemTitle() + "\" (Transaction ID: "
+                + tx.getId() + ") has been placed on a delivery hold until " + HOLD_FMT.format(until)
+                + " to allow for courier delays. No action is needed until the hold is lifted; "
+                + "the seller's window to confirm receipt will restart fresh at that point.";
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(), "Return On Delivery Hold", holdBody);
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(), "Return On Delivery Hold", holdBody);
+
+        return saved;
+    }
+
+    /**
+     * Stage 2c — admin lifts a delivery hold (liftReturnHold ⇄ adminHoldReturn,
+     * the return-leg analogue of DisputeService.resumeDispute). Clears
+     * returnHoldUntil so adminForceCompleteReturn is reachable again, and — IFF a
+     * seller-won't-confirm report exists — RESTARTS the seller's cure window fresh
+     * (now + RETURN_CURE_WINDOW_HOURS), mirroring how resumeDispute restarts the
+     * counterparty's responseDeadline. The fresh restart is the whole point: the
+     * hold must not have consumed the seller's action time, so on lift the seller
+     * gets a full window to confirm receipt.
+     *
+     * <p>The restart writes the MUTABLE sellerWontConfirmCureDeadline field, NOT
+     * the write-once sellerWontConfirmReportedAt audit — the report's "when it was
+     * made" stays intact; only the deadline moves. If no report exists (the admin
+     * held a plainly-delayed return pre-report), there is no cure clock to
+     * restart, so the deadline is left untouched (null) — the conditional is what
+     * keeps hold-imposition unconditional on a report while the restart stays
+     * conditional on one.
+     *
+     * <p>Admin-only. Requires an active hold (returnHoldUntil != null). Both
+     * parties notified.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest liftReturnHold(Long returnId, User admin) {
+        requireAdminRole(admin, "lift a return delivery hold");
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (rr.getReturnHoldUntil() == null) {
+            throw new InvalidStateException(
+                    "This return is not on a delivery hold.");
+        }
+
+        Instant now = Instant.now();
+        rr.setReturnHoldUntil(null);
+        // Fresh cure restart — only when a report exists to restart. Writes the
+        // mutable deadline field, leaving the write-once reportedAt audit intact.
+        boolean cureRestarted = false;
+        if (rr.getSellerWontConfirmReportedAt() != null) {
+            rr.setSellerWontConfirmCureDeadline(
+                    now.plus(EscrowConstants.RETURN_CURE_WINDOW_HOURS, ChronoUnit.HOURS));
+            cureRestarted = true;
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Admin lifted delivery hold on mandated return: returnId={}, txId={}, "
+                + "cureRestarted={}, adminId={}", returnId, tx.getId(), cureRestarted, admin.getId());
+
+        String liftBody = "The delivery hold on the return of \"" + tx.getItemTitle()
+                + "\" (Transaction ID: " + tx.getId() + ") has been lifted.";
+        if (cureRestarted) {
+            liftBody += " The seller now has " + EscrowConstants.RETURN_CURE_WINDOW_HOURS
+                    + " hours to confirm receipt before an admin may release the buyer's refund.";
+        }
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(), "Return Delivery Hold Lifted", liftBody);
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(), "Return Delivery Hold Lifted", liftBody);
 
         return saved;
     }
@@ -1165,7 +1327,15 @@ public class ReturnService {
                     "A seller-won't-confirm report has already been made for this return.");
         }
 
-        rr.setSellerWontConfirmReportedAt(Instant.now());
+        // Stage 2c: stamp the write-once report audit AND set the mutable cure
+        // deadline from the SAME instant. The deadline is a first-class persisted
+        // field (= reportedAt + RETURN_CURE_WINDOW_HOURS) — the single source the
+        // force-complete gate and the seller countdown both read; a hold-lift can
+        // later restart it fresh without touching the write-once reportedAt audit.
+        Instant reportNow = Instant.now();
+        rr.setSellerWontConfirmReportedAt(reportNow);
+        rr.setSellerWontConfirmCureDeadline(
+                reportNow.plus(EscrowConstants.RETURN_CURE_WINDOW_HOURS, ChronoUnit.HOURS));
         if (note != null && !note.isBlank()) {
             rr.setSellerWontConfirmReportNote(note.trim());
         }
