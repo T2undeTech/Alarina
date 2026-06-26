@@ -270,6 +270,15 @@ public class BuyerController {
                     .orElse(false);
             model.addAttribute("confirmReceiptHidden", returnPending || deliveredDisputeOnHold);
 
+            // Stage 2c: the active delivery hold (if any) for the both-party hold
+            // notice in the IN_TRANSIT return branch. Null when no hold is active.
+            // Mirrors the seller-side passthrough.
+            java.time.Instant returnHoldUntil = returnSummary
+                    .map(ReturnService.ReturnSummary::request)
+                    .map(com.alarina.model.entity.ReturnRequest::getReturnHoldUntil)
+                    .orElse(null);
+            model.addAttribute("returnHoldUntil", returnHoldUntil);
+
             return "buyer/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
