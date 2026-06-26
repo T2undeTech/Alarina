@@ -208,8 +208,8 @@
                       or returnRequest.status.name() == 'ACCEPTED')}">
         <h5 class="mb-3"><i class="bi bi-tools me-2 text-danger"></i>Stalled return — admin action</h5>
 
-        <!-- IN_TRANSIT → force-complete -->
-        <div th:if="${returnRequest.status.name() == 'IN_TRANSIT'}">
+        <!-- IN_TRANSIT → force-complete (hidden while a delivery hold is active) -->
+        <div th:if="${returnRequest.status.name() == 'IN_TRANSIT' and returnRequest.returnHoldUntil == null}">
             <p class="text-muted small mb-3">
                 The returned item is in transit but the seller hasn't confirmed receipt. If the item
                 is genuinely back, you can force-complete the return — this releases the buyer's
@@ -226,6 +226,115 @@
                     <i class="bi bi-check2-circle me-1"></i>Force-complete — release refund
                 </button>
             </form>
+
+            <!-- Stage 2c: put the return on a delivery hold instead of force-
+                 completing — when the item may still genuinely be in transit
+                 (courier delay) and force-completing would refund the buyer for
+                 goods the seller never received. The hold blocks force-complete
+                 until lifted; lifting restarts the seller's cure window fresh. The
+                 datetime field is parsed WAT→Instant exactly as the dispute defer
+                 form; blank takes the default horizon. -->
+            <hr class="my-3">
+            <p class="text-muted small mb-2">
+                Not sure the item has actually arrived? Place the return on a delivery hold instead —
+                this pauses force-complete while the item may still be in transit. You lift the hold
+                once it's clear, which restarts the seller's confirm window fresh.
+            </p>
+            <form id="returnHoldForm"
+                  th:action="@{/admin/disputes/{id}/return/{returnId}/hold(id=${dispute.id},returnId=${returnRequest.id})}"
+                  method="post"
+                  data-confirm="Place this return on a delivery hold until the date shown? Force-complete is paused until you lift it."
+                  data-confirm-title="Put return on hold?"
+                  data-confirm-label="Put on hold"
+                  data-confirm-variant="primary">
+                <label class="form-label small fw-semibold" for="returnHoldUntil">Hold until (WAT)</label>
+                <div class="input-group">
+                    <input type="datetime-local" class="form-control" id="returnHoldUntil"
+                           name="holdUntil" th:value="${defaultReturnHoldLocal}">
+                    <button type="submit" class="btn btn-outline-dark">
+                        <i class="bi bi-pause-circle me-1"></i>Put on hold
+                    </button>
+                </div>
+                <div class="form-text">Defaults to 48h from now — any future time is accepted.</div>
+            </form>
+            <script>
+                (function () {
+                    var form = document.getElementById('returnHoldForm');
+                    var input = document.getElementById('returnHoldUntil');
+                    if (!form || !input) return;
+                    var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+                    function pretty(v) {
+                        var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || '');
+                        if (!m) return null;
+                        return parseInt(m[3], 10) + ' ' + MONTHS[parseInt(m[2], 10) - 1] + ' '
+                            + m[1] + ', ' + m[4] + ':' + m[5];
+                    }
+                    function sync() {
+                        var p = pretty(input.value);
+                        form.setAttribute('data-confirm', p
+                            ? 'Place this return on a delivery hold until ' + p + ' (WAT)? Force-complete is paused until you lift it.'
+                            : 'Place this return on a delivery hold until the date shown? Force-complete is paused until you lift it.');
+                    }
+                    input.addEventListener('change', sync);
+                    input.addEventListener('input', sync);
+                    sync();
+                })();
+            </script>
+        </div>
+
+        <!-- Stage 2c: IN_TRANSIT + on delivery hold → countdown + lift. Mirrors
+             the dispute DEFERRED on-hold card; the epoch-millis countdown reuses
+             the same tick mechanism. Lifting restarts the seller's cure window
+             fresh (if a won't-confirm report exists) and makes force-complete
+             reachable again. -->
+        <div th:if="${returnRequest.status.name() == 'IN_TRANSIT' and returnRequest.returnHoldUntil != null}">
+            <div class="alert alert-secondary small mb-3">
+                <div class="fw-semibold mb-1">
+                    <i class="bi bi-pause-circle me-1"></i>Return on delivery hold
+                </div>
+                <p class="mb-2">
+                    This return is paused until
+                    <strong th:text="${fmt.format(returnRequest.returnHoldUntil)}">date</strong> (WAT).
+                    Force-complete is unavailable while the hold is active. Lifting the hold restarts
+                    the seller's confirm window fresh.
+                </p>
+                <div class="d-flex align-items-center gap-2 mb-0">
+                    <i class="bi bi-hourglass-split"></i>
+                    <span id="returnHoldCountdown"
+                          th:attr="data-until=${returnRequest.returnHoldUntil.toEpochMilli()}">…</span>
+                </div>
+            </div>
+            <form th:action="@{/admin/disputes/{id}/return/{returnId}/lift-hold(id=${dispute.id},returnId=${returnRequest.id})}"
+                  method="post"
+                  data-confirm="Lift the delivery hold? Force-complete becomes available again and the seller's confirm window restarts fresh."
+                  data-confirm-title="Lift hold?"
+                  data-confirm-label="Lift hold"
+                  data-confirm-variant="primary">
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-play-circle me-1"></i>Lift hold
+                </button>
+            </form>
+            <script>
+                (function () {
+                    var el = document.getElementById('returnHoldCountdown');
+                    if (!el) return;
+                    var until = parseInt(el.getAttribute('data-until'), 10);
+                    function tick() {
+                        var diff = until - Date.now();
+                        if (diff <= 0) {
+                            el.textContent = 'Hold period has elapsed — lift it when the item\'s status is clear.';
+                            el.classList.add('fw-semibold');
+                            return;
+                        }
+                        var h = Math.floor(diff / 3600000);
+                        var m = Math.floor((diff % 3600000) / 60000);
+                        var s = Math.floor((diff % 60000) / 1000);
+                        el.textContent = 'Time remaining: ' + h + 'h ' + m + 'm ' + s + 's';
+                        setTimeout(tick, 1000);
+                    }
+                    tick();
+                })();
+            </script>
         </div>
 
         <!-- ACCEPTED → void for non-performance -->
