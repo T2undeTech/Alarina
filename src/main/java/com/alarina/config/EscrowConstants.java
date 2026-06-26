@@ -84,6 +84,9 @@ public class EscrowConstants {
      */
     public static long RETURN_CURE_WINDOW_HOURS = 24L;
 
+    /** Default delivery-hold horizon for a reverse-logistics return hold (Stage 2c). */
+    public static final long RETURN_HOLD_DEFAULT_HOURS = 48;
+
     /** Scheduled monitor execution interval in milliseconds (30 minutes). */
     public static final long MONITOR_INTERVAL_MS = 1_800_000L;
 
