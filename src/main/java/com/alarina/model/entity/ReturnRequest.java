@@ -178,6 +178,54 @@ public class ReturnRequest {
     private String sellerWontConfirmReportNote;
 
     /**
+     * sellerWontConfirmCureDeadline (Stage 2c) — the absolute, MUTABLE instant
+     * at which the seller's cure window for a seller-won't-confirm report closes.
+     * The return-leg analogue of Dispute.responseDeadline: a first-class deadline
+     * field, distinct from the write-once sellerWontConfirmReportedAt audit above.
+     *
+     * <p>WHY A SEPARATE FIELD (Stage 2c Q4): pre-2c the cure deadline was COMPUTED
+     * on the fly (sellerWontConfirmReportedAt + RETURN_CURE_WINDOW_HOURS) at both
+     * the force-complete gate and the seller-side countdown. Stage 2c's delivery
+     * hold must be able to RESTART the cure window fresh on lift (the hold mustn't
+     * consume the seller's action time), which means moving the deadline — and
+     * re-stamping sellerWontConfirmReportedAt to move it would violate the
+     * write-once/report-is-audit rule (the same rule that killed clear-on-cure).
+     * So the deadline is promoted to its own persisted, mutable field: set at
+     * report time (= reportedAt + RETURN_CURE_WINDOW_HOURS), and re-set fresh when
+     * a hold is lifted. SINGLE SOURCE — the force-complete gate AND the seller
+     * countdown's data-until both read THIS field; the old inline computation is
+     * retired at both sites, so a hold-shift can't make them drift (obs-19 rule).
+     *
+     * <p>Asymmetry with nonPerformanceReportedAt is deliberate: the buyer's
+     * ACCEPTED-state never-shipped clock gets NO hold lever in v1, so its deadline
+     * never needs to shift and stays computed — adding a never-mutated deadline
+     * field there would be ceremony. Only the clock a hold can move is promoted.
+     *
+     * <p>Nullable: only set when a seller-won't-confirm report is made; moves in
+     * lockstep with sellerWontConfirmReportedAt (both null, or both set).
+     */
+    private Instant sellerWontConfirmCureDeadline;
+
+    /**
+     * returnHoldUntil (Stage 2c) — a reverse-logistics delivery hold an admin
+     * places on an IN_TRANSIT mandated return, the return-leg analogue of
+     * Dispute.deferredUntil. Closes a correctness hole: a buyer's
+     * seller-won't-confirm cure clock can elapse and let an admin force-complete
+     * a seller who never actually received the item (courier delay), refunding
+     * the buyer for goods the seller doesn't have. While non-null this field
+     * BLOCKS adminForceCompleteReturn (the money lever) exactly as a DEFERRED
+     * dispute blocks resolve — the difference being that a return can't leave
+     * IN_TRANSIT (force-complete and every template branch key on it), so the
+     * forward flow's status-flip is mirrored here as a field-gate instead of a
+     * ReturnStatus.HELD member. Display-hint only: nothing auto-fires when it
+     * passes; an admin explicitly lifts the hold (liftReturnHold), which clears
+     * this and restarts the cure window fresh. Imposable on any IN_TRANSIT
+     * mandated return, with or without a won't-confirm report already filed.
+     * Nullable (ddl-safe); only set while a hold is active.
+     */
+    private Instant returnHoldUntil;
+
+    /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
      * analogue of the forward PICKUP collection code. Generated when the buyer
      * marks the return shipped; the buyer conveys it to the seller, who enters
@@ -307,6 +355,12 @@ public class ReturnRequest {
 
     public String getSellerWontConfirmReportNote() { return sellerWontConfirmReportNote; }
     public void setSellerWontConfirmReportNote(String sellerWontConfirmReportNote) { this.sellerWontConfirmReportNote = sellerWontConfirmReportNote; }
+
+    public Instant getSellerWontConfirmCureDeadline() { return sellerWontConfirmCureDeadline; }
+    public void setSellerWontConfirmCureDeadline(Instant sellerWontConfirmCureDeadline) { this.sellerWontConfirmCureDeadline = sellerWontConfirmCureDeadline; }
+
+    public Instant getReturnHoldUntil() { return returnHoldUntil; }
+    public void setReturnHoldUntil(Instant returnHoldUntil) { this.returnHoldUntil = returnHoldUntil; }
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
