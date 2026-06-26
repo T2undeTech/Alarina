@@ -213,7 +213,7 @@ public class SellerController {
         try {
             transactionService.acceptTransaction(id, seller);
             flash.addFlashAttribute("successMessage",
-                    "Transaction #" + id + " accepted. The buyer has been notified to fund the "
+                    "Transaction ID: " + id + " accepted. The buyer has been notified to fund the "
                             + "escrow — you'll get a prompt to dispatch once they do.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -229,7 +229,7 @@ public class SellerController {
         User seller = principal.getUser();
         try {
             transactionService.rejectTransaction(id, seller, reason);
-            flash.addFlashAttribute("successMessage", "Transaction #" + id + " has been rejected.");
+            flash.addFlashAttribute("successMessage", "Transaction ID: " + id + " has been rejected.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -250,7 +250,7 @@ public class SellerController {
         User seller = principal.getUser();
         try {
             transactionService.cancelTransaction(id, seller, reason);
-            flash.addFlashAttribute("successMessage", "Transaction #" + id + " has been cancelled.");
+            flash.addFlashAttribute("successMessage", "Transaction ID: " + id + " has been cancelled.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -271,7 +271,7 @@ public class SellerController {
         try {
             cancellationService.requestCancellation(id, seller, reason);
             flash.addFlashAttribute("successMessage",
-                    "Cancellation requested for transaction #" + id
+                    "Cancellation requested for Transaction ID: " + id
                             + ". The buyer has been notified to accept or decline.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -288,7 +288,7 @@ public class SellerController {
         try {
             cancellationService.acceptCancellation(id, seller);
             flash.addFlashAttribute("successMessage",
-                    "Cancellation accepted for transaction #" + id
+                    "Cancellation accepted for Transaction ID: " + id
                             + ". The buyer has been refunded in full.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -306,7 +306,7 @@ public class SellerController {
         try {
             cancellationService.declineCancellation(id, seller, reason);
             flash.addFlashAttribute("successMessage",
-                    "Cancellation request declined for transaction #" + id + ".");
+                    "Cancellation request declined for Transaction ID: " + id + ".");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -322,7 +322,7 @@ public class SellerController {
         try {
             cancellationService.withdrawCancellation(id, seller);
             flash.addFlashAttribute("successMessage",
-                    "Your cancellation request for transaction #" + id + " has been withdrawn.");
+                    "Your cancellation request for Transaction ID: " + id + " has been withdrawn.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -343,7 +343,7 @@ public class SellerController {
         try {
             transactionService.recordSellerDispatchConsent(id, seller);
             flash.addFlashAttribute("successMessage",
-                    "You have consented to Local Dispatch for transaction #" + id + ".");
+                    "You have consented to Local Dispatch for Transaction ID: " + id + ".");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -369,7 +369,7 @@ public class SellerController {
         try {
             escrowEngineService.confirmDispatch(id, seller, dispatchRequest, trackingNumber, courierName);
             flash.addFlashAttribute("successMessage",
-                    "Item marked as dispatched for transaction #" + id + ".");
+                    "Item marked as dispatched for Transaction ID: " + id + ".");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -391,7 +391,7 @@ public class SellerController {
         try {
             escrowEngineService.confirmPickupCollection(id, seller, collectionCode);
             flash.addFlashAttribute("successMessage",
-                    "Collection confirmed for transaction #" + id
+                    "Collection confirmed for Transaction ID: " + id
                             + ". The escrow has been released to you.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -439,7 +439,7 @@ public class SellerController {
             // Downstream treats null as the pre-obs-9 fall-through.
             disputeService.createDispute(id, seller, reason.trim(), null);
             flash.addFlashAttribute("successMessage",
-                    "Dispute raised for transaction #" + id
+                    "Dispute raised for Transaction ID: " + id
                             + ". The other party has been notified and an admin will review it.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -466,7 +466,7 @@ public class SellerController {
         try {
             disputeService.respondToDispute(id, seller, response);
             flash.addFlashAttribute("successMessage",
-                    "Your response has been added to the dispute for transaction #" + id
+                    "Your response has been added to the dispute for Transaction ID: " + id
                             + ". An admin will review both sides.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -492,7 +492,7 @@ public class SellerController {
         try {
             disputeService.addMessage(id, seller, message);
             flash.addFlashAttribute("successMessage",
-                    "Your message has been added to the dispute for transaction #" + id + ".");
+                    "Your message has been added to the dispute for Transaction ID: " + id + ".");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -563,7 +563,7 @@ public class SellerController {
         try {
             returnService.acceptReturn(returnId, seller, returnAddress, sellerPhone, method);
             flash.addFlashAttribute("successMessage",
-                    "Return accepted for transaction #" + id
+                    "Return accepted for Transaction ID: " + id
                             + ". The buyer can now ship the item back to your address.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -587,7 +587,7 @@ public class SellerController {
         try {
             returnService.confirmReceived(returnId, seller, collectionCode);
             flash.addFlashAttribute("successMessage",
-                    "Return receipt confirmed for transaction #" + id
+                    "Return receipt confirmed for Transaction ID: " + id
                             + ". The buyer's refund is being processed.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -605,7 +605,7 @@ public class SellerController {
         try {
             returnService.reportWrongItem(returnId, principal.getUser(), note);
             flash.addFlashAttribute("successMessage",
-                    "Wrong-item report submitted for transaction #" + id
+                    "Wrong-item report submitted for Transaction ID: " + id
                             + ". An admin will review it — don't confirm receipt.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -631,7 +631,7 @@ public class SellerController {
         try {
             returnService.reportBuyerNeverShipped(returnId, principal.getUser(), note);
             flash.addFlashAttribute("successMessage",
-                    "Report submitted for transaction #" + id
+                    "Report submitted for Transaction ID: " + id
                             + ". The buyer has been asked to ship the item back within the cure "
                             + "window; if they don't, an admin may void the return.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
@@ -658,7 +658,7 @@ public class SellerController {
         try {
             returnService.agreeFee(returnId, seller, fee);
             flash.addFlashAttribute("successMessage",
-                    "Return fee recorded for transaction #" + id
+                    "Return fee recorded for Transaction ID: " + id
                             + ". Transfer it to the buyer, then mark it sent.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -682,7 +682,7 @@ public class SellerController {
         try {
             returnService.markFeeSent(returnId, seller, reference);
             flash.addFlashAttribute("successMessage",
-                    "Return fee marked as sent for transaction #" + id
+                    "Return fee marked as sent for Transaction ID: " + id
                             + ". Waiting for the buyer to confirm they've received it.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());

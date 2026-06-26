@@ -206,7 +206,7 @@ public class DisputeService {
                 counterparty,
                 "Dispute Raised",
                 "A dispute has been raised against transaction \""
-                        + tx.getItemTitle() + "\" (#" + tx.getId() + "). Reason: "
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + "). Reason: "
                         + reason + ". An admin will review.");
 
         notifyAdminsOfDispute(tx, "Raised by " + raisedBy.getFullName() + ".");
@@ -294,7 +294,7 @@ public class DisputeService {
                 d.getRaisedBy(),
                 "Dispute Response Added",
                 "The other party has responded to your dispute on \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + "). An admin will review both sides.");
+                        + "\" (Transaction ID: " + tx.getId() + "). An admin will review both sides.");
 
         return saved;
     }
@@ -372,7 +372,7 @@ public class DisputeService {
                 notificationService.createInAppNotification(
                         d.getResolvedBy(),
                         "Buyer Responded — Re-judgment Ready",
-                        "The buyer has responded to the wrong-item claim on dispute #" + d.getId()
+                        "The buyer has responded to the wrong-item claim on dispute ID: " + d.getId()
                                 + " (" + tx.getItemTitle() + "). You can now re-resolve it.");
             }
         }
@@ -387,7 +387,7 @@ public class DisputeService {
                 other,
                 "New Dispute Message",
                 "A new message was added to the dispute on \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + "). An admin will review the full thread.");
+                        + "\" (Transaction ID: " + tx.getId() + "). An admin will review the full thread.");
 
         return saved;
     }
@@ -447,7 +447,7 @@ public class DisputeService {
                 d.getRaisedBy(),
                 "Dispute Acknowledged",
                 "The other party has acknowledged your dispute on \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + ") with no further response. An admin can now "
+                        + "\" (Transaction ID: " + tx.getId() + ") with no further response. An admin can now "
                         + "resolve it.");
 
         // And tell the admins the response gate has cleared — second caller of
@@ -680,7 +680,7 @@ public class DisputeService {
                     // the dispute. May be null if the admin resolved without setting a
                     // fault; the handshake treats null as "no seller fee owed".
                     mandated.setFaultType(faultType);
-                    mandated.setReason("Return mandated by dispute #" + d.getId()
+                    mandated.setReason("Return mandated by dispute ID: " + d.getId()
                             + ", resolved in the buyer's favour.");
                     mandated.setStatus(ReturnStatus.REQUESTED);
                     ReturnRequest savedReturn = returnRequestRepository.save(mandated);
@@ -914,7 +914,7 @@ public class DisputeService {
         log.info("Dispute deferred: disputeId={}, adminId={}, until={}",
                 disputeId, admin.getId(), until);
 
-        String body = "The dispute on \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+        String body = "The dispute on \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                 + ") has been placed on hold by an admin until " + HOLD_FMT.format(until)
                 + " (WAT) to give the item time to arrive. If the buyer confirms receipt in "
                 + "the meantime, the dispute closes in the seller's favour.";
@@ -1048,7 +1048,7 @@ public class DisputeService {
                 buyer,
                 "Dispute Re-opened — Your Response Needed",
                 "The seller reports that the item you returned for \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + ") was wrong or not as described. The dispute has "
+                        + "\" (Transaction ID: " + tx.getId() + ") was wrong or not as described. The dispute has "
                         + "been re-opened for review — please add your response to the dispute. "
                         + "The admin will re-judge it once you've responded.");
     }
@@ -1179,7 +1179,7 @@ public class DisputeService {
                 counterparty,
                 "Please respond to the dispute",
                 "Time is running out to respond to the dispute on \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + "). It will be open until "
+                        + "\" (Transaction ID: " + tx.getId() + "). It will be open until "
                         + HOLD_FMT.format(d.getResponseDeadline()) + " (WAT); after that an admin "
                         + "may resolve it in the other party's favour. Add your side, or "
                         + "acknowledge you have no further response, on the transaction page.");
@@ -1211,7 +1211,7 @@ public class DisputeService {
         log.info("Dispute auto-resolved on buyer confirmation: disputeId={}, txId={}",
                 dispute.getId(), tx.getId());
 
-        String body = "The dispute on \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+        String body = "The dispute on \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                 + ") was closed because the buyer confirmed receipt. Funds have been "
                 + "released to the seller.";
         notificationService.createInAppAndEmailNotification(tx.getBuyer(),
@@ -1312,7 +1312,7 @@ public class DisputeService {
      */
     private void notifyAdminsOfDispute(Transaction tx, String detail) {
         String body = "A dispute needs review on transaction \"" + tx.getItemTitle()
-                + "\" (#" + tx.getId() + "). " + detail
+                + "\" (Transaction ID: " + tx.getId() + "). " + detail
                 + " Open the dispute queue to review it.";
         for (User admin : userRepository.findByRole(UserRole.ADMIN)) {
             notificationService.createInAppAndEmailNotification(

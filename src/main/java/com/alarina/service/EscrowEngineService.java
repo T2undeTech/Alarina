@@ -154,7 +154,7 @@ public class EscrowEngineService {
                 tx.getSeller(),
                 "Payment Received",
                 "The buyer funded escrow for \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + "). You can now dispatch the item.");
+                        + "\" (Transaction ID: " + tx.getId() + "). You can now dispatch the item.");
 
         return saved;
     }
@@ -251,11 +251,11 @@ public class EscrowEngineService {
 
         String dispatchedBody;
         if (tx.getDeliveryMode() == DeliveryMode.PICKUP) {
-            dispatchedBody = "\"" + tx.getItemTitle() + "\" (#" + tx.getId()
+            dispatchedBody = "\"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                     + ") is ready for you to collect from the seller in person.";
         } else {
             dispatchedBody = "The seller dispatched \"" + tx.getItemTitle()
-                    + "\" (#" + tx.getId() + "). Expect delivery soon.";
+                    + "\" (Transaction ID: " + tx.getId() + "). Expect delivery soon.";
         }
 
         if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER) {
@@ -300,7 +300,7 @@ public class EscrowEngineService {
             notificationService.createInAppAndEmailNotification(
                     tx.getBuyer(),
                     "Delivery Code Issued",
-                    "Your delivery code for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                    "Your delivery code for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                             + ") is: " + deliveryCodeToNotify
                             + ". Reveal this code to the dispatch rider ONLY when you have "
                             + "physically received the item.");
@@ -310,7 +310,7 @@ public class EscrowEngineService {
             notificationService.createInAppAndEmailNotification(
                     tx.getBuyer(),
                     "Collection Code Issued",
-                    "Your collection code for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                    "Your collection code for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                             + ") is: " + pickupCodeToNotify
                             + ". Give this code to the seller when you collect the item — ONLY "
                             + "after you have inspected it and are satisfied, as it releases "
@@ -545,11 +545,11 @@ public class EscrowEngineService {
         // transactions (pre-Addendum-1) have no agreement row — fall back
         // to the generic message in that case.
         String sellerBody = feeAgreementService.findForTransactionId(tx.getId())
-                .map(agreement -> "Funds for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                .map(agreement -> "Funds for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                         + ") have been released. Net amount after fee deduction: NGN "
                         + agreement.getSellerNetAmount() + " (platform fee: NGN "
                         + agreement.getSellerFee() + ").")
-                .orElseGet(() -> "Funds for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                .orElseGet(() -> "Funds for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                         + ") have been released to you.");
         notificationService.createInAppAndEmailNotification(tx.getSeller(),
                 "Payment Released", sellerBody);
@@ -557,7 +557,7 @@ public class EscrowEngineService {
                 tx.getBuyer(),
                 "Transaction Complete",
                 "Transaction \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + ") is now complete. Thanks for using Alarina!");
+                        + "\" (Transaction ID: " + tx.getId() + ") is now complete. Thanks for using Alarina!");
 
         return saved;
     }

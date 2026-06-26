@@ -139,7 +139,7 @@ public class CancellationService {
                 counterparty,
                 "Cancellation Requested",
                 requester.getFullName() + " has requested to cancel \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + ") — \"" + reason.trim() + "\". Accept to cancel "
+                        + "\" (Transaction ID: " + tx.getId() + ") — \"" + reason.trim() + "\". Accept to cancel "
                         + "the transaction and refund the buyer in full, or decline; if you "
                         + "decline, the other party can raise a dispute for admin review.");
 
@@ -194,13 +194,13 @@ public class CancellationService {
         notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(),
                 "Cancellation Accepted",
-                "Transaction \"" + tx.getItemTitle() + "\" (#" + tx.getId() + ") has been "
+                "Transaction \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ") has been "
                         + "cancelled by mutual agreement. You have been refunded in full: NGN "
                         + fullRefund + ".");
         notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Cancellation Accepted",
-                "Transaction \"" + tx.getItemTitle() + "\" (#" + tx.getId() + ") has been "
+                "Transaction \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ") has been "
                         + "cancelled by mutual agreement. The buyer has been refunded in full "
                         + "and you are released from the obligation to deliver.");
 
@@ -236,7 +236,7 @@ public class CancellationService {
         log.info("Cancellation declined: requestId={}, txId={}, deciderId={}",
                 request.getId(), txId, decider.getId());
 
-        String body = "Your request to cancel \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+        String body = "Your request to cancel \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                 + ") was declined"
                 + (trimmedReason != null ? " — \"" + trimmedReason + "\"" : "")
                 + ". If you still want to call off the deal, you can raise a dispute for "
@@ -275,7 +275,7 @@ public class CancellationService {
                 counterparty,
                 "Cancellation Withdrawn",
                 requester.getFullName() + " withdrew the request to cancel \""
-                        + tx.getItemTitle() + "\" (#" + tx.getId()
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                         + "). The transaction continues as normal.");
 
         return request;
@@ -444,7 +444,7 @@ public class CancellationService {
         notificationService.createInAppAndEmailNotification(
                 requester,
                 "Cancellation Request Expired",
-                "Your request to cancel \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                "Your request to cancel \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                         + ") expired after " + EscrowConstants.CANCELLATION_RESPONSE_WINDOW_HOURS
                         + " hours without a response and has been automatically declined. The "
                         + "transaction continues; if you still want to call off the deal, you "

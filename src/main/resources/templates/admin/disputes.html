@@ -47,7 +47,7 @@
                     <td class="fw-semibold" th:text="${d.id}">1</td>
                     <td>
                         <div class="fw-semibold" th:text="${d.transaction.itemTitle}">Item</div>
-                        <div class="small text-muted" th:text="'#' + ${d.transaction.id}">#1</div>
+                        <div class="small text-muted" th:text="'Transaction ID: ' + ${d.transaction.id}">Transaction ID: 1</div>
                     </td>
                     <td th:text="${d.raisedBy.fullName}">Name</td>
                     <td>

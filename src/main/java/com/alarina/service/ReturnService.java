@@ -133,7 +133,7 @@ public class ReturnService {
         notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Return Requested",
-                "The buyer raised a return for \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                "The buyer raised a return for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                         + "). Reason: " + reason + ". Please respond within "
                         + EscrowConstants.SELLER_DEADLINE_HOURS + " hours.");
 
@@ -178,7 +178,7 @@ public class ReturnService {
                     tx.getId(), actor,
                     "Return cost negotiation reached "
                             + EscrowConstants.MAX_NEGOTIATION_ROUNDS
-                            + " rounds without agreement (return #" + returnId + ").");
+                            + " rounds without agreement (Return ID: " + returnId + ").");
             notifyEscalation(tx, "negotiation reached "
                     + EscrowConstants.MAX_NEGOTIATION_ROUNDS + " rounds without agreement");
             return saved;
@@ -637,11 +637,11 @@ public class ReturnService {
         // this is for the record. Mirrors the findByRole(ADMIN) fan-out used by
         // the dispute-notify and stale-return paths.
         String adminBody = (rr.getDispute() != null)
-                ? "Mandated return #" + rr.getId() + " on transaction \"" + tx.getItemTitle()
-                + "\" (#" + tx.getId() + ") is complete — the item is back and the buyer's "
+                ? "Mandated return ID: " + rr.getId() + " on transaction \"" + tx.getItemTitle()
+                + "\" (Transaction ID: " + tx.getId() + ") is complete — the item is back and the buyer's "
                 + "refund has been triggered."
-                : "Return #" + rr.getId() + " on transaction \"" + tx.getItemTitle()
-                + "\" (#" + tx.getId() + ") is complete — the item is back with the seller.";
+                : "Return ID: " + rr.getId() + " on transaction \"" + tx.getItemTitle()
+                + "\" (Transaction ID: " + tx.getId() + ") is complete — the item is back with the seller.";
         for (User admin : userRepository.findByRole(UserRole.ADMIN)) {
             notificationService.createInAppAndEmailNotification(
                     admin, "Return Completed", adminBody);
@@ -795,14 +795,14 @@ public class ReturnService {
         notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Return Completed by Admin",
-                "An admin confirmed the return of \"" + tx.getItemTitle() + "\" (#" + tx.getId()
+                "An admin confirmed the return of \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                         + ") as received and released the buyer's refund, because the return was "
                         + "in transit and had not been confirmed.");
 
         for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
             notificationService.createInAppNotification(
                     adminUser, "Mandated Return Force-Completed",
-                    "Mandated return #" + rr.getId() + " on transaction #" + tx.getId()
+                    "Mandated return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
                             + " was force-completed by " + admin.getFullName()
                             + " — buyer refunded.");
         }
@@ -914,14 +914,14 @@ public class ReturnService {
         notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(),
                 "Return Voided — Refund Not Issued",
-                "Your return for \"" + tx.getItemTitle() + "\" (#" + tx.getId() + ") has been "
+                "Your return for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ") has been "
                         + "voided by an admin because no shipment of the item was recorded. As the "
                         + "return was a condition of your refund, the refund will not be issued and "
                         + "the transaction stands as completed. Admin note: " + note.trim());
         notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Return Voided — Funds Released",
-                "The return for \"" + tx.getItemTitle() + "\" (#" + tx.getId() + ") was voided by "
+                "The return for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ") was voided by "
                         + "an admin because the buyer did not ship the item back. The escrow that "
                         + "was held during the dispute has now been released to you and the "
                         + "transaction is complete.");
@@ -929,7 +929,7 @@ public class ReturnService {
         for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
             notificationService.createInAppNotification(
                     adminUser, "Mandated Return Voided",
-                    "Mandated return #" + rr.getId() + " on transaction #" + tx.getId()
+                    "Mandated return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
                             + " was voided for non-performance by " + admin.getFullName()
                             + ". Note: " + note.trim());
         }
@@ -985,7 +985,7 @@ public class ReturnService {
             notificationService.createInAppNotification(
                     adminUser,
                     "Wrong-Item Report on Mandated Return",
-                    "The seller reports the returned item on transaction #" + tx.getId() + " (\""
+                    "The seller reports the returned item on transaction ID: " + tx.getId() + " (\""
                             + tx.getItemTitle() + "\") is wrong or not as described. Re-open dispute #"
                             + rr.getDispute().getId() + " for re-judgment if warranted.");
         }
@@ -1003,7 +1003,7 @@ public class ReturnService {
                 tx.getBuyer(),
                 "Your Return Is Under Review",
                 "The seller has reported a problem with your returned item for \""
-                        + tx.getItemTitle() + "\" (#" + tx.getId() + "). While this is reviewed, "
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + "). While this is reviewed, "
                         + "your refund is paused. An admin will look into it — if it proceeds, "
                         + "you'll be asked to respond so both sides are heard. No action is needed "
                         + "from you yet.");
@@ -1074,7 +1074,7 @@ public class ReturnService {
                 tx.getBuyer(),
                 "Action Needed — Ship Your Return",
                 "The seller reports they haven't received a shipment for your return of \""
-                        + tx.getItemTitle() + "\" (#" + tx.getId() + "). To receive your refund you "
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + "). To receive your refund you "
                         + "must ship the item back and mark it shipped within "
                         + EscrowConstants.RETURN_CURE_WINDOW_HOURS + " hours. If you've already "
                         + "shipped it, mark it shipped now so this is recorded — otherwise the "
@@ -1087,7 +1087,7 @@ public class ReturnService {
                     "The seller reports the buyer never shipped the return on transaction #"
                             + tx.getId() + " (\"" + tx.getItemTitle() + "\"). The buyer has "
                             + EscrowConstants.RETURN_CURE_WINDOW_HOURS + "h to ship; after that the "
-                            + "return may be voided for non-performance (return #" + rr.getId() + ").");
+                            + "return may be voided for non-performance (Return ID: " + rr.getId() + ").");
         }
 
         return saved;
@@ -1182,7 +1182,7 @@ public class ReturnService {
                 tx.getSeller(),
                 "Action Needed — Confirm Receipt of the Return",
                 "The buyer reports they've shipped the return for \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + ") and that you haven't confirmed receipt. Confirm "
+                        + "\" (Transaction ID: " + tx.getId() + ") and that you haven't confirmed receipt. Confirm "
                         + "receipt within " + EscrowConstants.RETURN_CURE_WINDOW_HOURS + " hours to "
                         + "complete the return normally. If you don't, an admin may treat the item "
                         + "as received and release the buyer's refund without your confirmation.");
@@ -1192,10 +1192,10 @@ public class ReturnService {
                     adminUser,
                     "Seller-Won't-Confirm Report on Mandated Return",
                     "The buyer reports the seller won't confirm receipt of the return on "
-                            + "transaction #" + tx.getId() + " (\"" + tx.getItemTitle() + "\"). The "
+                            + "transaction ID: " + tx.getId() + " (\"" + tx.getItemTitle() + "\"). The "
                             + "seller has " + EscrowConstants.RETURN_CURE_WINDOW_HOURS + "h to "
                             + "confirm; after that the return may be force-completed and the "
-                            + "buyer's refund released (return #" + rr.getId() + ").");
+                            + "buyer's refund released (Return ID: " + rr.getId() + ").");
         }
 
         return saved;
@@ -1232,7 +1232,7 @@ public class ReturnService {
 
         disputeService.createDisputeForEscalatedReturn(
                 tx.getId(), actor,
-                "Return #" + returnId + " was manually escalated by the "
+                "Return ID: " + returnId + " was manually escalated by the "
                         + (isBuyer ? "buyer" : "seller") + ".");
         notifyEscalation(tx, "the " + (isBuyer ? "buyer" : "seller")
                 + " escalated the return for admin review");
@@ -1296,7 +1296,7 @@ public class ReturnService {
         // — they're the party harmed by seller non-response.
         disputeService.createDisputeForEscalatedReturn(
                 tx.getId(), tx.getBuyer(),
-                "Return #" + returnId + " auto-escalated by deadlock monitor — "
+                "Return ID: " + returnId + " auto-escalated by deadlock monitor — "
                         + "seller didn't respond within "
                         + EscrowConstants.SELLER_DEADLINE_HOURS + " hours.");
         notifyEscalation(tx,
@@ -1385,7 +1385,7 @@ public class ReturnService {
 
         long staleMs = now.toEpochMilli() - threshold.toEpochMilli();
         if (staleMs < 2L * EscrowConstants.MONITOR_INTERVAL_MS) {
-            String body = "Mandated return #" + rr.getId() + " on transaction #" + tx.getId()
+            String body = "Mandated return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
                     + " (\"" + tx.getItemTitle() + "\") has waited more than "
                     + EscrowConstants.SELLER_DEADLINE_HOURS + " hours for " + waitingOn
                     + ". The buyer's refund is blocked until it moves.";

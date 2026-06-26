@@ -199,7 +199,7 @@ public class TransactionService {
         User counterparty = isBuyer ? tx.getSeller() : tx.getBuyer();
         String actor = isBuyer ? "buyer" : "seller";
         String body = "The " + actor + " cancelled transaction \"" + tx.getItemTitle()
-                + "\" (#" + tx.getId() + ")"
+                + "\" (Transaction ID: " + tx.getId() + ")"
                 + (trimmedReason != null ? " — \"" + trimmedReason + "\"" : "") + ".";
         notificationService.createInAppAndEmailNotification(
                 counterparty, "Transaction Cancelled", body);
@@ -237,7 +237,7 @@ public class TransactionService {
                 tx.getBuyer(),
                 "Transaction Accepted",
                 "The seller accepted transaction \"" + tx.getItemTitle()
-                        + "\" (#" + tx.getId() + "). Fund the escrow to proceed — once you do, "
+                        + "\" (Transaction ID: " + tx.getId() + "). Fund the escrow to proceed — once you do, "
                         + "the seller is notified to dispatch the item.");
         return saved;
     }

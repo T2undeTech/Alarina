@@ -204,7 +204,7 @@ public class AdminController {
         try {
             disputeService.startReview(id, principal.getUser());
             redirectAttributes.addFlashAttribute("successMessage",
-                    "Dispute #" + id + " is now under review.");
+                    "Dispute ID: " + id + " is now under review.");
         } catch (EntityValidationException | InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
@@ -226,7 +226,7 @@ public class AdminController {
             disputeService.resolve(id, principal.getUser(), outcome, buyerNote, sellerNote,
                     partialRefundAmount, faultType, requireReturn);
             redirectAttributes.addFlashAttribute("successMessage",
-                    "Dispute #" + id + " resolved (" + outcome.name() + ").");
+                    "Dispute ID: " + id + " resolved (" + outcome.name() + ").");
         } catch (EntityValidationException | InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
@@ -240,7 +240,7 @@ public class AdminController {
         try {
             disputeService.close(id, principal.getUser());
             redirectAttributes.addFlashAttribute("successMessage",
-                    "Dispute #" + id + " has been closed.");
+                    "Dispute ID: " + id + " has been closed.");
         } catch (EntityValidationException | InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
@@ -259,7 +259,7 @@ public class AdminController {
             }
             disputeService.deferDispute(id, principal.getUser(), until);
             redirectAttributes.addFlashAttribute("successMessage",
-                    "Dispute #" + id + " has been placed on hold.");
+                    "Dispute ID: " + id + " has been placed on hold.");
         } catch (DateTimeParseException ex) {
             redirectAttributes.addFlashAttribute("errorMessage",
                     "That hold-until date/time could not be read.");
@@ -276,7 +276,7 @@ public class AdminController {
         try {
             disputeService.resumeDispute(id, principal.getUser());
             redirectAttributes.addFlashAttribute("successMessage",
-                    "The hold on dispute #" + id + " has been lifted; it's back under review.");
+                    "The hold on Dispute ID: " + id + " has been lifted; it's back under review.");
         } catch (EntityValidationException | InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
@@ -340,7 +340,7 @@ public class AdminController {
         try {
             disputeService.reopenForReJudgment(id, principal.getUser());
             redirectAttributes.addFlashAttribute("successMessage",
-                    "Dispute #" + id + " re-opened for re-judgment. The buyer has been asked to "
+                    "Dispute ID: " + id + " re-opened for re-judgment. The buyer has been asked to "
                             + "respond to the wrong-item report.");
         } catch (EntityValidationException | InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());

@@ -2,7 +2,7 @@
 <html lang="en"
       xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
-<head th:replace="~{common/layout :: head(${'Dispute #' + dispute.id + ' — Alarina'})}"></head>
+<head th:replace="~{common/layout :: head(${'Dispute ID: ' + dispute.id + ' — Alarina'})}"></head>
 <body class="bg-light d-flex flex-column min-vh-100">
 
 <div th:replace="~{common/layout :: navbar}"></div>
@@ -20,7 +20,7 @@
     <div class="page-title-bar mb-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
         <h2 class="mb-0">
             <i class="bi bi-exclamation-diamond me-2"></i>Dispute
-            <span th:text="'#' + ${dispute.id}">#1</span>
+            <span th:text="'ID: ' + ${dispute.id}">ID: 1</span>
         </h2>
         <span class="badge fs-6"
               th:classappend="${dispute.status.name() == 'OPEN' ? 'bg-warning text-dark'
@@ -37,7 +37,7 @@
             <div class="col-sm-6">
                 <div class="text-muted small text-uppercase fw-semibold">Transaction</div>
                 <div class="fw-semibold" th:text="${dispute.transaction.itemTitle}">Item</div>
-                <div class="small text-muted" th:text="'#' + ${dispute.transaction.id}">#1</div>
+                <div class="small text-muted" th:text="'ID: ' + ${dispute.transaction.id}">ID: 1</div>
             </div>
             <div class="col-sm-6">
                 <div class="text-muted small text-uppercase fw-semibold">Opened</div>
