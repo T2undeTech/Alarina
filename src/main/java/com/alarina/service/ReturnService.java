@@ -467,6 +467,14 @@ public class ReturnService {
         // store it when provided, leave null otherwise.
         logistics.setVehicleReg(
                 (vehicleReg != null && !vehicleReg.isBlank()) ? vehicleReg.trim() : null);
+        // Server guard (defense-in-depth for the buyer-side readonly auto-fill):
+        // when the seller funded the return fee (4.3 handshake), the recorded cost
+        // IS the agreed fee — force it, so a tampered POST can't record a different
+        // figure than was settled. Voluntary/BUYER_FAULT returns (no agreedFee) keep
+        // the buyer's self-reported value. Reference-only field; no money path.
+        if (sellerOwesReturnFee(rr) && rr.getAgreedFee() != null) {
+            cost = rr.getAgreedFee();
+        }
         logistics.setCost(cost != null ? cost : BigDecimal.ZERO);
         logistics.setStatus(LogisticsStatus.IN_TRANSIT);
         logistics.setAssignedAt(now);
