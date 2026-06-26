@@ -3,10 +3,7 @@ package com.alarina.controller;
 import com.alarina.controller.dto.ReturnAcceptRequest;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
-import com.alarina.model.entity.CancellationRequest;
-import com.alarina.model.entity.Dispute;
-import com.alarina.model.entity.Transaction;
-import com.alarina.model.entity.User;
+import com.alarina.model.entity.*;
 import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.ReturnShippingMethod;
 import com.alarina.model.enums.TransactionStatus;
@@ -37,6 +34,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.alarina.controller.dto.DispatchRequest;
 import com.alarina.service.EscrowEngineService;
 import org.springframework.web.bind.annotation.ModelAttribute;
+
 
 /**
  * Browser-facing seller console: dashboard, the read-only detail page,
@@ -183,20 +181,27 @@ public class SellerController {
             model.addAttribute("badgeOverlay",
                     txBadge.overlay(overlayDisputed, overlayAwaitingReturn));
 
-            // Stage 2: the seller's cure-window deadline for a buyer's
-            // seller-won't-confirm report. Computed server-side from the SAME
-            // constant adminForceCompleteReturn gates on (reportedAt +
-            // RETURN_CURE_WINDOW_HOURS), so the live countdown's data-until and the
-            // force-complete gate can't drift (obs-19 rule). Null unless a report
-            // exists; the template ticker only renders when it's non-null.
+            // Stage 2 / 2c: the seller's cure-window deadline for a buyer's
+            // seller-won't-confirm report. Read straight from the PERSISTED,
+            // mutable field — the single source the force-complete gate also reads,
+            // and which a delivery-hold lift restarts fresh. The old inline
+            // (reportedAt + RETURN_CURE_WINDOW_HOURS) computation is retired here:
+            // recomputing while the lift shifts the persisted field would let the
+            // countdown and the gate drift (obs-19 rule). Null unless a report
+            // exists; the template ticker only renders when non-null.
             java.time.Instant sellerWontConfirmCureDeadline = returnSummary
                     .map(ReturnService.ReturnSummary::request)
-                    .map(rr -> rr.getSellerWontConfirmReportedAt() == null ? null
-                            : rr.getSellerWontConfirmReportedAt().plus(
-                            com.alarina.config.EscrowConstants.RETURN_CURE_WINDOW_HOURS,
-                            java.time.temporal.ChronoUnit.HOURS))
+                    .map(ReturnRequest::getSellerWontConfirmCureDeadline)
                     .orElse(null);
             model.addAttribute("sellerWontConfirmCureDeadline", sellerWontConfirmCureDeadline);
+
+            // Stage 2c: the active delivery hold (if any) for the both-party hold
+            // notice in the IN_TRANSIT return branch. Null when no hold is active.
+            java.time.Instant returnHoldUntil = returnSummary
+                    .map(ReturnService.ReturnSummary::request)
+                    .map(ReturnRequest::getReturnHoldUntil)
+                    .orElse(null);
+            model.addAttribute("returnHoldUntil", returnHoldUntil);
 
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
