@@ -788,7 +788,7 @@ public class ReturnService {
         notificationService.createInAppAndEmailNotification(
                 tx.getBuyer(),
                 "Refund Released",
-                "An admin has released your refund for \"" + tx.getItemTitle() + "\" (#"
+                "An admin has released your refund for \"" + tx.getItemTitle() + "\" (Transaction ID: "
                         + tx.getId() + ") — the returned item was confirmed delivered and the "
                         + "seller had not confirmed receipt. Your refund of NGN "
                         + tx.getAgreedAmount() + " is being processed.");
@@ -986,7 +986,7 @@ public class ReturnService {
                     adminUser,
                     "Wrong-Item Report on Mandated Return",
                     "The seller reports the returned item on transaction ID: " + tx.getId() + " (\""
-                            + tx.getItemTitle() + "\") is wrong or not as described. Re-open dispute #"
+                            + tx.getItemTitle() + "\") is wrong or not as described. Re-open dispute ID: "
                             + rr.getDispute().getId() + " for re-judgment if warranted.");
         }
 
@@ -1084,7 +1084,7 @@ public class ReturnService {
             notificationService.createInAppNotification(
                     adminUser,
                     "Buyer-Never-Shipped Report on Mandated Return",
-                    "The seller reports the buyer never shipped the return on transaction #"
+                    "The seller reports the buyer never shipped the return on transaction ID: "
                             + tx.getId() + " (\"" + tx.getItemTitle() + "\"). The buyer has "
                             + EscrowConstants.RETURN_CURE_WINDOW_HOURS + "h to ship; after that the "
                             + "return may be voided for non-performance (Return ID: " + rr.getId() + ").");

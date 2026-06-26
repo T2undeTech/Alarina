@@ -964,7 +964,7 @@ public class DisputeService {
                 disputeId, admin.getId(), d.getResponseDeadline());
 
         Transaction tx = d.getTransaction();
-        String body = "The hold on the dispute for \"" + tx.getItemTitle() + "\" (#"
+        String body = "The hold on the dispute for \"" + tx.getItemTitle() + "\" (Transaction ID: "
                 + tx.getId() + ") has been lifted; an admin is reviewing it again.";
         notificationService.createInAppNotification(tx.getBuyer(),
                 "Dispute Review Resumed", body);

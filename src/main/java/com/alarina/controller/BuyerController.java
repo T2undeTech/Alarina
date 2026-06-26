@@ -541,7 +541,7 @@ public class BuyerController {
         try {
             disputeService.acknowledgeDispute(id, buyer);
             flash.addFlashAttribute("successMessage",
-                    "Your acknowledgement has been recorded for the dispute on transaction #"
+                    "Your acknowledgement has been recorded for the dispute on transaction ID: "
                             + id + ". An admin can now resolve it.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
