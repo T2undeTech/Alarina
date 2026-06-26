@@ -233,14 +233,28 @@
                  goods the seller never received. The hold blocks force-complete
                  until lifted; lifting restarts the seller's cure window fresh. The
                  datetime field is parsed WAT→Instant exactly as the dispute defer
-                 form; blank takes the default horizon. -->
-            <hr class="my-3">
-            <p class="text-muted small mb-2">
-                Not sure the item has actually arrived? Place the return on a delivery hold instead —
-                this pauses force-complete while the item may still be in transit. You lift the hold
-                once it's clear, which restarts the seller's confirm window fresh.
-            </p>
-            <form id="returnHoldForm"
+                 form; blank takes the default horizon.
+
+                 INTERIM GATE (Stage 2c hardening): the hold lever is disabled
+                 (th:if="${false}") until the seller non-arrival trigger ships. The
+                 hold may only be placed when a non-arrival signal exists — either
+                 the seller proactively reports the return item hasn't arrived, or
+                 the seller responds to a buyer's won't-confirm report asserting
+                 non-arrival. Placing a hold off a buyer's won't-confirm report
+                 alone is incoherent (the buyer asserts the seller HAS the item),
+                 so until that trigger channel exists this lever has no valid way to
+                 be reached and is hidden. NEXT: replace ${false} with the real
+                 trigger condition (e.g. returnRequest.notArrivedReportedAt != null).
+                 The hold/lift MECHANISM below is built and verified; only its
+                 trigger is pending. -->
+            <th:block th:if="${false}">
+                <hr class="my-3">
+                <p class="text-muted small mb-2">
+                    Not sure the item has actually arrived? Place the return on a delivery hold instead —
+                    this pauses force-complete while the item may still be in transit. You lift the hold
+                    once it's clear, which restarts the seller's confirm window fresh.
+                </p>
+                <form id="returnHoldForm"
                   th:action="@{/admin/disputes/{id}/return/{returnId}/hold(id=${dispute.id},returnId=${returnRequest.id})}"
                   method="post"
                   data-confirm="Place this return on a delivery hold until the date shown? Force-complete is paused until you lift it."
@@ -280,6 +294,7 @@
                     sync();
                 })();
             </script>
+            </th:block>
         </div>
 
         <!-- Stage 2c: IN_TRANSIT + on delivery hold → countdown + lift. Mirrors
