@@ -25,7 +25,7 @@
             <div>
                 <h2 class="mb-1">
                     <i class="bi bi-receipt me-2"></i>Transaction
-                    <span th:text="'#' + ${tx.id}">#0</span>
+                    <span th:text="'ID: ' + ${tx.id}">ID: 0</span>
                 </h2>
                 <p class="mb-0 text-white-50" th:text="${tx.itemTitle}">Item title</p>
             </div>
@@ -1044,6 +1044,25 @@
             </div>
 
             <div th:case="'IN_TRANSIT'">
+                <!-- Stage 2c: delivery hold notice. An admin has paused this return
+                     because the item may still be in transit (courier delay). Shown
+                     first in the branch, above the cure countdown — while a hold is
+                     active the seller can't be force-completed, and on lift the cure
+                     window restarts fresh. Both parties see the same notice. -->
+                <div th:if="${returnHoldUntil != null}"
+                     class="alert alert-secondary small mb-3">
+                    <div class="fw-semibold mb-1">
+                        <i class="bi bi-pause-circle me-1"></i>Return on delivery hold
+                    </div>
+                    <span>
+                        An admin has placed this return on a delivery hold until
+                        <strong th:text="${#temporals.format(returnHoldUntil, 'd MMM yyyy, HH:mm')}">date</strong>
+                        (WAT) to allow for courier delays. No action is needed until the hold is
+                        lifted; if a report was made, your window to confirm receipt restarts fresh
+                        at that point.
+                    </span>
+                </div>
+
                 <div class="border rounded p-3 bg-light mb-3" th:if="${returnLogistics != null}">
                     <div class="text-muted small text-uppercase fw-semibold mb-1">Return carrier</div>
                     <div><span th:text="${returnLogistics.carrierName}">Carrier</span>
