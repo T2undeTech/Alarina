@@ -1076,6 +1076,25 @@
             </div>
 
             <div th:case="'IN_TRANSIT'">
+                <!-- Stage 2c: delivery hold notice. An admin has paused this return
+                     because the item may still be in transit (courier delay). Shown
+                     first in the branch; both parties see the same notice. While held,
+                     the seller can't be force-completed and (if you reported) the
+                     seller's confirm window restarts fresh when the hold is lifted. -->
+                <div th:if="${returnHoldUntil != null}"
+                     class="alert alert-secondary small mb-3">
+                    <div class="fw-semibold mb-1">
+                        <i class="bi bi-pause-circle me-1"></i>Return on delivery hold
+                    </div>
+                    <span>
+                        An admin has placed this return on a delivery hold until
+                        <strong th:text="${#temporals.format(returnHoldUntil, 'd MMM yyyy, HH:mm')}">date</strong>
+                        (WAT) to allow for courier delays — the item may still be reaching the seller.
+                        Nothing is needed from you; your refund is still protected and will be
+                        released once the return completes.
+                    </span>
+                </div>
+
                 <div th:if="${returnRequest.returnCollectionCode != null}"
                      class="border rounded p-3 mb-3" style="background:#fff8ec;">
                     <div class="fw-semibold mb-1">
