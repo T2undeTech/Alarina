@@ -341,6 +341,32 @@ public class AdminController {
     }
 
     /**
+     * Stage 2c hardening — admin rules a seller forfeiture on a mandated return
+     * the seller never accepted (REQUESTED, the seller never provided a return
+     * address). Escrow is REFUNDED to the buyer AND the buyer keeps the item
+     * (return → SELLER_FORFEITED) — the system's only punitive, non-zero-sum
+     * terminal. The note is mandatory (mirrors the void lever): it records the
+     * forfeiture judgment. The service enforces the two-route gate (willful
+     * silence past the window, or an adjudicated contest) and re-validates the
+     * window at action time.
+     */
+    @PostMapping("/disputes/{id}/return/{returnId}/keep-both")
+    public String keepBothForSellerNonAcceptance(@PathVariable Long id,
+                                                 @PathVariable Long returnId,
+                                                 @AuthenticationPrincipal UserPrincipal principal,
+                                                 @RequestParam(required = false) String note,
+                                                 RedirectAttributes redirectAttributes) {
+        try {
+            returnService.adminKeepBothForSellerNonAcceptance(returnId, principal.getUser(), note);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Seller forfeiture ruled — the buyer has been refunded and keeps the item.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    /**
      * Stage 2c — admin places a reverse-logistics delivery hold on an IN_TRANSIT
      * mandated return (blocks force-complete while the returned item may still be
      * in transit). The return-leg analogue of the dispute defer endpoint; the
