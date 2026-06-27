@@ -814,10 +814,61 @@
         </div>
 
         <div th:switch="${returnRequest.status.name()}">
-            <div th:case="'REQUESTED'" class="alert alert-light border small mb-0">
-                <i class="bi bi-hourglass-split me-1"></i>
-                Waiting for the seller to provide their return address. You'll ship the item back
-                once they have.
+            <div th:case="'REQUESTED'">
+                <div class="alert alert-light border small mb-0">
+                    <i class="bi bi-hourglass-split me-1"></i>
+                    Waiting for the seller to provide their return address. You'll ship the item back
+                    once they have.
+                </div>
+
+                <!-- Stage 2c hardening: report the seller never accepted the return.
+                     The return is mandated (resolved in your favour), but the seller
+                     has stalled at REQUESTED — never provided a return address — so
+                     you can't ship the item back and your refund is frozen. Report it
+                     to open the seller's response window: they must accept or contest.
+                     If they stay silent past the window (or contest without merit), an
+                     admin may rule a seller forfeiture — you keep the item AND get
+                     refunded. Shown only on a mandated return with no prior report;
+                     hidden once made, which shows the "reported" note below. -->
+                <div th:if="${returnFromDispute and returnRequest.sellerNeverAcceptedReportedAt == null}">
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Seller hasn't accepted the return?</div>
+                    <p class="text-muted small mb-2">
+                        If the seller was due to provide a return address but hasn't — and a reasonable
+                        time has passed — you can report it. The seller is given a window to accept the
+                        return or contest your report; if they do neither, an admin may rule that you
+                        keep the item and are refunded.
+                    </p>
+                    <form th:action="@{/buyer/transactions/{id}/return-report-not-accepted(id=${tx.id})}"
+                          method="post" class="mb-0"
+                          data-confirm="Report that the seller hasn't accepted the return? They'll be given a window to accept or contest before an admin can rule in your favour."
+                          data-confirm-title="Report — not accepted" data-confirm-label="Report"
+                          data-confirm-variant="danger">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Add a note
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="note" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. dispute resolved in my favour a week ago, seller hasn't sent a return address, not responding."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-flag me-1"></i>Report — seller hasn't accepted
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Stage 2c hardening: report already made — the seller's response
+                     window is running. Shows the deadline (static; the live ticker is
+                     on the seller, the party who must act). -->
+                <div th:if="${returnFromDispute and returnRequest.sellerNeverAcceptedReportedAt != null}"
+                     class="alert alert-warning small mb-0 mt-3">
+                    <i class="bi bi-flag me-1"></i>
+                    You've reported that the seller hasn't accepted the return. They've been given a
+                    window to accept or contest<span th:if="${returnRequest.sellerAcceptResponseDeadline != null}">, until
+                    <strong th:text="${#temporals.format(returnRequest.sellerAcceptResponseDeadline, 'd MMM yyyy, HH:mm')}">date</strong>
+                    (WAT)</span>. If they do neither, an admin may rule that you keep the item and are
+                    refunded.
+                </div>
             </div>
 
             <div th:case="'ACCEPTED'"
@@ -1126,7 +1177,8 @@
                      shows the "reported" note below. -->
                 <div th:if="${returnFromDispute
                              and returnRequest.wrongItemReportedAt == null
-                             and returnRequest.sellerWontConfirmReportedAt == null}">
+                             and returnRequest.sellerWontConfirmReportedAt == null
+                             and returnHoldUntil == null}">
                     <hr class="my-3">
                     <div class="text-muted small text-uppercase fw-semibold mb-2">Seller hasn't confirmed?</div>
                     <p class="text-muted small mb-2">
