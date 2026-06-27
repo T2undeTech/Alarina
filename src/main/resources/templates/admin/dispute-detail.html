@@ -247,7 +247,7 @@
                  trigger condition (e.g. returnRequest.notArrivedReportedAt != null).
                  The hold/lift MECHANISM below is built and verified; only its
                  trigger is pending. -->
-            <th:block th:if="${false}">
+            <th:block th:if="${returnRequest.notArrivedReportedAt != null}">
                 <hr class="my-3">
                 <p class="text-muted small mb-2">
                     Not sure the item has actually arrived? Place the return on a delivery hold instead —
