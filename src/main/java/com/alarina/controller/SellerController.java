@@ -619,6 +619,33 @@ public class SellerController {
     }
 
     /**
+     * Seller reports that the returned item hasn't reached them (Stage 2c
+     * hardening) — courier delay, the proactive complement to the buyer's
+     * seller-won't-confirm report. This is the TRIGGER that unlocks the admin
+     * delivery-hold lever; it does not place a hold itself. Service gates it to
+     * a mandated return in IN_TRANSIT, refuses if a wrong-item report exists
+     * (wrong-item presupposes arrival), and is idempotent. Mirrors the
+     * wrong-item handler's shape.
+     */
+    @PostMapping("/transactions/{id}/return-report-not-arrived")
+    public String reportReturnNotArrived(@AuthenticationPrincipal UserPrincipal principal,
+                                         @PathVariable Long id,
+                                         @RequestParam("returnId") Long returnId,
+                                         @RequestParam(value = "note", required = false) String note,
+                                         RedirectAttributes flash) {
+        try {
+            returnService.reportReturnNotArrived(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Not-arrived report submitted for Transaction ID: " + id
+                            + ". An admin may allow extra time for the courier before any refund "
+                            + "decision.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
      * Seller reports that the buyer never shipped the mandated return (Stage 1b,
      * report-window redesign). Non-performance report — distinct from the
      * wrong-item report above: that one contests the returned item's identity
@@ -639,6 +666,31 @@ public class SellerController {
                     "Report submitted for Transaction ID: " + id
                             + ". The buyer has been asked to ship the item back within the cure "
                             + "window; if they don't, an admin may void the return.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller contests a buyer's seller-never-accepted report (Stage 2c
+     * hardening) — asserts they did/will provide a return address, or that the
+     * buyer is the blocker. This is the ROUTE SWITCH that moves the keep-both
+     * lever from the silence route to the admin-adjudicated route; it does not
+     * decide anything (contest buys a hearing, not a veto). Service gates it to a
+     * mandated return in REQUESTED with a report pending, and is idempotent.
+     */
+    @PostMapping("/transactions/{id}/return-contest-acceptance")
+    public String contestNeverAccepted(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       @RequestParam("returnId") Long returnId,
+                                       @RequestParam(value = "note", required = false) String note,
+                                       RedirectAttributes flash) {
+        try {
+            returnService.contestNeverAccepted(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Your contest has been submitted for Transaction ID: " + id
+                            + ". An admin will review both sides and decide.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
