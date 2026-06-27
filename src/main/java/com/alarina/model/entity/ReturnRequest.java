@@ -178,6 +178,34 @@ public class ReturnRequest {
     private String sellerWontConfirmReportNote;
 
     /**
+     * notArrivedReportedAt (Stage 2c hardening) — the SELLER's "the returned item
+     * hasn't reached me" assertion, set at IN_TRANSIT. This is the TRIGGER that
+     * unlocks the admin delivery-hold lever: the hold closes the courier-delay
+     * hole (force-completing a seller who never received the item), and only the
+     * seller can signal non-arrival — the buyer's sellerWontConfirmReportedAt
+     * asserts the OPPOSITE ("you have it"). The two coexist write-once and that
+     * contradiction is the signal an admin weighs (force-complete vs hold).
+     *
+     * <p>MUTUALLY EXCLUSIVE with wrongItemReportedAt, bidirectionally: wrong-item
+     * presupposes the item ARRIVED ("what arrived is wrong"), so it cannot coexist
+     * with a non-arrival assertion. reportReturnNotArrived refuses if wrongItem is
+     * set, and reportWrongItem refuses if this is set — both halves, or a seller
+     * could assert one then the other incoherently. NOT mutually exclusive with
+     * sellerWontConfirmReportedAt (that coexistence is the core contention).
+     *
+     * <p>Serves both the proactive report (seller reports unprompted) and the
+     * response to a buyer's won't-confirm report (seller answers "it hasn't
+     * arrived") — one slot, because nothing reads one by reference to the other;
+     * the assertion is identical and the won't-confirm report is independently
+     * persisted. Nullable: only set when the seller reports non-arrival.
+     */
+    private Instant notArrivedReportedAt;
+
+    /** The seller's optional free-text note for the return-not-arrived report. */
+    @Column(name = "not_arrived_note", length = 2000)
+    private String notArrivedNote;
+
+    /**
      * sellerWontConfirmCureDeadline (Stage 2c) — the absolute, MUTABLE instant
      * at which the seller's cure window for a seller-won't-confirm report closes.
      * The return-leg analogue of Dispute.responseDeadline: a first-class deadline
@@ -224,6 +252,48 @@ public class ReturnRequest {
      * Nullable (ddl-safe); only set while a hold is active.
      */
     private Instant returnHoldUntil;
+
+    /**
+     * Seller-never-accepts channel (Stage 2c hardening) — a buyer's report that
+     * the seller never provided the return address, leaving the buyer stuck at
+     * REQUESTED (they can't ship to an address they don't have). Built as a
+     * return-side RESPONSE-GATE mirroring the #16b dispute re-judgment shape (NOT
+     * a re-entry into the dispute's obs-19 fields — the responder here is the
+     * seller, not a dispute non-raiser; reusing dispute fields would inherit a
+     * counterparty-derivation meaningless in the return frame).
+     *
+     * <p>The outcome it can reach is the system's ONLY punitive non-zero-sum
+     * terminal: ReturnStatus.SELLER_FORFEITED — buyer keeps the item AND the
+     * refund (the seller's penalty for stonewalling return logistics). Because
+     * that outcome is irreversible and unbounded, it is RESPONSE-GATED, not
+     * cure-or-elapse: the seller must get a real accept-or-contest chance first.
+     *
+     * <p>sellerNeverAcceptedReportedAt: the BUYER's report, write-once audit.
+     * sellerAcceptResponseDeadline: MUTABLE; the seller's accept-or-contest window
+     *   close (= reportedAt + responseWindowHours — the SAME config key the dispute
+     *   response-gate reads, a contested-matter response window; deliberately NOT
+     *   RETURN_CURE_WINDOW_HOURS, which is the cure clock).
+     * sellerAcceptContestedAt: set iff the seller FORMALLY CONTESTS. This is a
+     *   ROUTE DISCRIMINATOR, never a permanent gate-off: null → keep-both reachable
+     *   via Route 1 (willful silence, once the deadline elapses); non-null → keep-
+     *   both reachable via Route 2 (admin adjudicates the contest, can still impose
+     *   keep-both if meritless, or let the return proceed if the seller is believed).
+     *   Contest buys a hearing, not a veto — mirrors Dispute.reJudgmentOpenedAt
+     *   switching resolve()'s gate rather than locking it.
+     *
+     * <p>All nullable (ddl-safe); only set once the buyer reports.
+     */
+    private Instant sellerNeverAcceptedReportedAt;
+
+    /** The seller's accept-or-contest window close (mutable; reads responseWindowHours). */
+    private Instant sellerAcceptResponseDeadline;
+
+    /** When the seller formally contested the never-accepted report (route discriminator). */
+    private Instant sellerAcceptContestedAt;
+
+    /** The buyer's optional free-text note for the seller-never-accepted report. */
+    @Column(name = "seller_never_accepted_note", length = 2000)
+    private String sellerNeverAcceptedNote;
 
     /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
@@ -356,11 +426,29 @@ public class ReturnRequest {
     public String getSellerWontConfirmReportNote() { return sellerWontConfirmReportNote; }
     public void setSellerWontConfirmReportNote(String sellerWontConfirmReportNote) { this.sellerWontConfirmReportNote = sellerWontConfirmReportNote; }
 
+    public Instant getNotArrivedReportedAt() { return notArrivedReportedAt; }
+    public void setNotArrivedReportedAt(Instant notArrivedReportedAt) { this.notArrivedReportedAt = notArrivedReportedAt; }
+
+    public String getNotArrivedNote() { return notArrivedNote; }
+    public void setNotArrivedNote(String notArrivedNote) { this.notArrivedNote = notArrivedNote; }
+
     public Instant getSellerWontConfirmCureDeadline() { return sellerWontConfirmCureDeadline; }
     public void setSellerWontConfirmCureDeadline(Instant sellerWontConfirmCureDeadline) { this.sellerWontConfirmCureDeadline = sellerWontConfirmCureDeadline; }
 
     public Instant getReturnHoldUntil() { return returnHoldUntil; }
     public void setReturnHoldUntil(Instant returnHoldUntil) { this.returnHoldUntil = returnHoldUntil; }
+
+    public Instant getSellerNeverAcceptedReportedAt() { return sellerNeverAcceptedReportedAt; }
+    public void setSellerNeverAcceptedReportedAt(Instant sellerNeverAcceptedReportedAt) { this.sellerNeverAcceptedReportedAt = sellerNeverAcceptedReportedAt; }
+
+    public Instant getSellerAcceptResponseDeadline() { return sellerAcceptResponseDeadline; }
+    public void setSellerAcceptResponseDeadline(Instant sellerAcceptResponseDeadline) { this.sellerAcceptResponseDeadline = sellerAcceptResponseDeadline; }
+
+    public Instant getSellerAcceptContestedAt() { return sellerAcceptContestedAt; }
+    public void setSellerAcceptContestedAt(Instant sellerAcceptContestedAt) { this.sellerAcceptContestedAt = sellerAcceptContestedAt; }
+
+    public String getSellerNeverAcceptedNote() { return sellerNeverAcceptedNote; }
+    public void setSellerNeverAcceptedNote(String sellerNeverAcceptedNote) { this.sellerNeverAcceptedNote = sellerNeverAcceptedNote; }
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
