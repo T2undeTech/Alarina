@@ -639,6 +639,32 @@ public class BuyerController {
         return "redirect:/buyer/transactions/" + id;
     }
 
+    /**
+     * Buyer reports that the seller never accepted the mandated return — never
+     * provided a return address, leaving the buyer stuck at REQUESTED (Stage 2c
+     * hardening). Opens the seller's accept-or-contest response window. If the
+     * seller stays silent past it (or contests without merit), an admin may rule
+     * a seller forfeiture — the buyer keeps the item AND the refund. Service
+     * gates it to a mandated return in REQUESTED with no prior report.
+     */
+    @PostMapping("/transactions/{id}/return-report-not-accepted")
+    public String reportSellerNeverAccepted(@AuthenticationPrincipal UserPrincipal principal,
+                                            @PathVariable Long id,
+                                            @RequestParam("returnId") Long returnId,
+                                            @RequestParam(value = "note", required = false) String note,
+                                            RedirectAttributes flash) {
+        try {
+            returnService.reportSellerNeverAccepted(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Report submitted for Transaction ID: " + id
+                            + ". The seller has been asked to accept or contest within the response "
+                            + "window; if they don't, an admin may rule in your favour.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
 
 
     // ── Helpers ──────────────────────────────────────────────────────────
