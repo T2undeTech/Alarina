@@ -763,6 +763,62 @@
 
         <div th:switch="${returnRequest.status.name()}">
             <div th:case="'REQUESTED'">
+                <!-- Stage 2c hardening: the buyer reported you never provided a
+                     return address (seller-never-accepted). Shown only once that
+                     report exists and you haven't contested yet. Two ways out:
+                     accept the return below (the clean path — it moots the report),
+                     or contest if you dispute the claim. If you stay silent past the
+                     response window, an admin may rule a forfeiture: the buyer keeps
+                     the item AND gets refunded. Accepting is always available and is
+                     the simplest resolution. -->
+                <div th:if="${returnRequest.sellerNeverAcceptedReportedAt != null
+                             and returnRequest.sellerAcceptContestedAt == null}"
+                     class="alert alert-warning small mb-3">
+                    <div class="fw-semibold mb-1">
+                        <i class="bi bi-clock-history me-1"></i>Action needed — accept or contest
+                    </div>
+                    <p class="mb-2">
+                        The buyer has reported that you haven't provided a return address, so they're
+                        unable to ship the item back. Accept the return below by
+                        <strong th:if="${returnRequest.sellerAcceptResponseDeadline != null}"
+                                th:text="${#temporals.format(returnRequest.sellerAcceptResponseDeadline, 'd MMM yyyy, HH:mm')}">date</strong>
+                        (WAT) — or contest the report if you disagree. If you do neither, an admin may
+                        rule that the buyer keeps the item and is refunded.
+                    </p>
+                    <div class="mb-2" th:if="${returnRequest.sellerAcceptResponseDeadline != null}">
+                        <span class="text-muted">Time remaining: </span>
+                        <span class="font-monospace fw-semibold disputeResponseCountdown"
+                              th:attr="data-until=${returnRequest.sellerAcceptResponseDeadline.toString()}">—</span>
+                    </div>
+                    <form th:action="@{/seller/transactions/{id}/return-contest-acceptance(id=${tx.id})}"
+                          method="post" class="mb-0"
+                          data-confirm="Contest the buyer's report? An admin will review both sides. (If you simply meant to accept the return, use the Accept return form below instead.)"
+                          data-confirm-title="Contest report" data-confirm-label="Contest"
+                          data-confirm-variant="danger">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Why are you contesting?
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="note" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. I sent my address by message on the 3rd; the buyer hasn't responded."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-flag me-1"></i>Contest the report
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Stage 2c hardening: contest already lodged — the matter is now
+                     with an admin to adjudicate. Accepting the return below is still
+                     available and remains the cleanest resolution. -->
+                <div th:if="${returnRequest.sellerAcceptContestedAt != null}"
+                     class="alert alert-secondary small mb-3">
+                    <i class="bi bi-flag me-1"></i>
+                    You've contested the buyer's report that you never provided a return address. An
+                    admin will review both sides and decide. You can still accept the return below at
+                    any time — that's the simplest way to resolve this.
+                </div>
+
                 <p class="text-muted small mb-3">
                     Provide your return details to accept this return. The buyer arranges the carrier
                     and ships the item back to you; you confirm receipt once it arrives.
@@ -1176,6 +1232,57 @@
                     An admin has reopened the dispute regarding your wrong-item report and is reviewing it together with the buyer's response.
                     The outcome will be decided by the admin, so receipt cannot be confirmed while the case is under review.
 
+                </div>
+
+                <!-- Stage 2c hardening: report the returned item hasn't arrived.
+                     The proactive complement to the buyer's won't-confirm report —
+                     a courier-delay channel. This is the TRIGGER that unlocks the
+                     admin delivery-hold lever; it doesn't place a hold itself.
+                     Bidirectionally exclusive with the wrong-item report
+                     (wrong-item presupposes the item arrived), so hidden once
+                     either report exists. Coexists with the buyer's won't-confirm
+                     report — the two reports are the two sides of the same
+                     non-arrival-vs-stall contention. Hidden once it's been made,
+                     which shows the "reported" note below instead. -->
+                <div th:if="${returnFromDispute
+                             and returnRequest.wrongItemReportedAt == null
+                             and returnRequest.notArrivedReportedAt == null}">
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Item hasn't arrived?</div>
+                    <p class="text-muted small mb-2">
+                        The buyer has marked the item shipped, but it hasn't reached you yet — courier
+                        delay, or it's still in transit. Report it so an admin knows the item may still
+                        be on its way and can allow extra time before any refund decision. Use this
+                        instead of leaving a buyer's "seller hasn't confirmed" report unanswered.
+                    </p>
+                    <form th:action="@{/seller/transactions/{id}/return-report-not-arrived(id=${tx.id})}"
+                          method="post" class="mb-0"
+                          data-confirm="Report that the returned item hasn't arrived yet? An admin may allow extra time for the courier before any refund decision."
+                          data-confirm-title="Report — not arrived" data-confirm-label="Report"
+                          data-confirm-variant="danger">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Add a note
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="note" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. buyer marked shipped 5 days ago, courier tracking shows no movement, nothing delivered."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-flag me-1"></i>Report — item hasn't arrived
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Stage 2c hardening: not-arrived report already made. The admin
+                     can now place a delivery hold; nothing further is needed from
+                     the seller until the item arrives (then confirm receipt as
+                     normal) or the admin acts. -->
+                <div th:if="${returnFromDispute and returnRequest.notArrivedReportedAt != null}"
+                     class="alert alert-secondary small mb-0 mt-3">
+                    <i class="bi bi-flag me-1"></i>
+                    You've reported that the returned item hasn't arrived yet. An admin may place the
+                    return on a delivery hold to allow for courier delays. If the item arrives, confirm
+                    receipt above as normal.
                 </div>
 
                 <!-- Stage 2: buyer reported seller-won't-confirm — the cure window
