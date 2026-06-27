@@ -205,7 +205,10 @@
          th:if="${returnRequest != null and returnFromDispute
                  and returnRequest.wrongItemReportedAt == null
                  and (returnRequest.status.name() == 'IN_TRANSIT'
-                      or returnRequest.status.name() == 'ACCEPTED')}">
+                      or returnRequest.status.name() == 'ACCEPTED'
+                      or (returnRequest.status.name() == 'REQUESTED'
+                          and returnRequest.sellerNeverAcceptedReportedAt != null
+                          and (returnRequest.sellerAcceptContestedAt != null or keepBothElapsed)))}">
         <h5 class="mb-3"><i class="bi bi-tools me-2 text-danger"></i>Stalled return — admin action</h5>
 
         <!-- IN_TRANSIT → force-complete (hidden while a delivery hold is active) -->
@@ -381,6 +384,69 @@
                           placeholder="Record why this is being treated as the buyer failing to return the item — e.g. address provided 10 days ago, buyer unresponsive to all contact, no shipment recorded."></textarea>
                 <button type="submit" class="btn btn-outline-danger">
                     <i class="bi bi-x-octagon me-1"></i>Void return — funds stay with seller
+                </button>
+            </form>
+        </div>
+
+        <!-- Stage 2c hardening: REQUESTED → keep-both (seller forfeiture). The
+             seller never accepted the return (never provided a return address) and
+             the buyer reported it. The outer card guard already established that a
+             ruling is available — either the seller contested (admin adjudicates)
+             or the window elapsed in silence. This sub-block frames WHICH and
+             carries the lever. The buyer keeps the item AND is refunded — the
+             system's only punitive non-zero-sum terminal — so the note is
+             mandatory (mirrors void). contestedAt governs the framing: contested →
+             "adjudicate the dispute"; silent-elapsed → "willful non-performance".
+             The service re-validates Route 1 (now > deadline) at action time, so
+             keepBothElapsed here is a render-time hint, not the gate. -->
+        <div th:if="${returnRequest.status.name() == 'REQUESTED'
+                     and returnRequest.sellerNeverAcceptedReportedAt != null
+                     and (returnRequest.sellerAcceptContestedAt != null or keepBothElapsed)}">
+
+            <!-- Framing A — the seller CONTESTED. Admin adjudicates both sides; the
+                 response clock is moot (a contest is a hearing, not a wait-out). -->
+            <div th:if="${returnRequest.sellerAcceptContestedAt != null}"
+                 class="alert alert-warning small mb-3">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                The buyer reported that the seller never provided a return address; the seller has
+                <strong>contested</strong> this. Review both sides — the buyer's report and the
+                seller's contest (and any messages above). If you judge the seller failed to provide
+                a usable return address, rule a forfeiture below: the buyer keeps the item and is
+                refunded. If the seller was in the right, take no action here — they can still accept
+                the return, which resolves it normally.
+            </div>
+
+            <!-- Framing B — the seller stayed SILENT past the response window. No
+                 contest; the window elapsed (keepBothElapsed). -->
+            <div th:unless="${returnRequest.sellerAcceptContestedAt != null}"
+                 class="alert alert-warning small mb-3">
+                <i class="bi bi-exclamation-triangle me-1"></i>
+                The buyer reported that the seller never provided a return address, and the seller's
+                response window has <strong>elapsed without a reply</strong>. If you're satisfied the
+                seller genuinely failed to accept the return, rule a forfeiture below: the buyer keeps
+                the item and is refunded. The seller can still accept the return at any time before
+                you rule, which resolves it normally.
+            </div>
+
+            <p class="text-muted small mb-2">
+                Ruling a forfeiture refunds the buyer (escrow → refunded, transaction → refunded) AND
+                lets them keep the item — the seller forfeits both. This is irreversible and is the
+                only outcome where the buyer keeps both, so use it only for a genuine seller stonewall.
+            </p>
+            <form th:action="@{/admin/disputes/{id}/return/{returnId}/keep-both(id=${dispute.id},returnId=${returnRequest.id})}"
+                  method="post"
+                  data-confirm="Rule a seller forfeiture? The buyer is refunded AND keeps the item, and the seller forfeits both. This cannot be undone."
+                  data-confirm-title="Rule seller forfeiture?"
+                  data-confirm-label="Rule forfeiture"
+                  data-confirm-variant="danger">
+                <label class="form-label small fw-semibold" for="keepBothNote">
+                    Reason for ruling a forfeiture <span class="text-danger">— required</span>
+                </label>
+                <textarea class="form-control mb-3" id="keepBothNote" name="note" rows="2"
+                          maxlength="2000" required
+                          placeholder="Record why the seller is judged to have failed to accept the return — e.g. return mandated 12 days ago, no address provided despite reminders, contest reviewed and rejected."></textarea>
+                <button type="submit" class="btn btn-outline-danger">
+                    <i class="bi bi-x-octagon me-1"></i>Rule forfeiture — buyer keeps item &amp; refund
                 </button>
             </form>
         </div>
