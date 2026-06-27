@@ -94,6 +94,19 @@ public class ReturnService {
     private final UserRepository userRepository;
     private final ReturnService self;
 
+    /**
+     * Stage 2c hardening — the seller's accept-or-contest response window for a
+     * never-accepted report, read from the SAME config key the dispute
+     * response-gate reads (DisputeService.responseWindowHours →
+     * alarina.dispute.response-window-hours). Same concept (a contested-matter
+     * response window) → same source → they move together by construction.
+     * Deliberately NOT EscrowConstants.RETURN_CURE_WINDOW_HOURS: the cure clocks
+     * and this response window are distinct concepts that happen to share a value
+     * today and must be free to diverge.
+     */
+    @org.springframework.beans.factory.annotation.Value("${alarina.dispute.response-window-hours:48}")
+    private long responseWindowHours;
+
     public ReturnService(ReturnRequestRepository returnRequestRepository,
                          ReturnLogisticsRepository returnLogisticsRepository,
                          TransactionRepository transactionRepository,
@@ -973,6 +986,278 @@ public class ReturnService {
     }
 
     /**
+     * Stage 2c hardening — the BUYER reports that the seller never accepted the
+     * mandated return (never provided a return address), leaving the buyer stuck
+     * at REQUESTED: they can't ship to an address they don't have. This is a
+     * RESPONSE-GATE (mirroring the #16b dispute re-judgment shape, return-side),
+     * NOT a cure-or-elapse report — because the outcome it can reach
+     * (adminKeepBothForSellerNonAcceptance → buyer keeps item AND refund) is the
+     * system's only punitive, irreversible, non-zero-sum terminal, so the seller
+     * must get a real accept-or-contest chance before it. This method RECORDS the
+     * report and opens the seller's response window (sets the mutable
+     * sellerAcceptResponseDeadline = now + responseWindowHours, the SAME config
+     * the dispute response-gate reads). The seller then either accepts (existing
+     * acceptReturn → ACCEPTED, mooting this) or contests (contestNeverAccepted).
+     *
+     * <p>Gated to a mandated return (dispute != null) in REQUESTED. Buyer-only.
+     * One report per return (idempotence).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest reportSellerNeverAccepted(Long returnId, User buyer, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException(
+                    "Only the buyer can report that the seller never accepted the return.");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can have a seller-never-accepted report.");
+        }
+        if (rr.getStatus() != ReturnStatus.REQUESTED) {
+            throw new InvalidStateException(
+                    "A seller-never-accepted report can only be made while the return is "
+                            + "REQUESTED (the seller hasn't yet provided a return address). Current: "
+                            + rr.getStatus());
+        }
+        if (rr.getSellerNeverAcceptedReportedAt() != null) {
+            throw new InvalidStateException(
+                    "A seller-never-accepted report has already been made for this return.");
+        }
+
+        Instant reportNow = Instant.now();
+        rr.setSellerNeverAcceptedReportedAt(reportNow);
+        rr.setSellerAcceptResponseDeadline(
+                reportNow.plus(responseWindowHours, ChronoUnit.HOURS));
+        if (note != null && !note.isBlank()) {
+            rr.setSellerNeverAcceptedNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Buyer reported seller-never-accepted on mandated return: returnId={}, txId={}, "
+                + "buyerId={}", returnId, tx.getId(), buyer.getId());
+
+        // Seller prompt — the party who must act needs to know what cures it
+        // (accept the return / provide the address), the window, the channel to
+        // contest if the buyer is wrong, and the consequence of silence (an admin
+        // may rule they forfeit — buyer keeps item AND refund).
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Action Needed — Accept or Contest the Return",
+                "The buyer reports you haven't provided a return address for the return of \""
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + "). Within "
+                        + responseWindowHours + " hours, either accept the return (provide your "
+                        + "return address) or contest this report. If you do neither, an admin may "
+                        + "rule that you forfeit — the buyer would keep both the item and the refund.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser,
+                    "Seller-Never-Accepted Report on Mandated Return",
+                    "The buyer reports the seller never provided a return address on transaction ID: "
+                            + tx.getId() + " (\"" + tx.getItemTitle() + "\"). The seller has "
+                            + responseWindowHours + "h to accept or contest; after that, if silent, "
+                            + "the return may be ruled a seller forfeiture — buyer keeps item and "
+                            + "refund (Return ID: " + rr.getId() + ").");
+        }
+
+        return saved;
+    }
+
+    /**
+     * Stage 2c hardening — the SELLER contests a buyer's seller-never-accepted
+     * report (asserts they did/will provide the address, or that the buyer is the
+     * blocker). This is the ROUTE SWITCH, not a gate-off: setting
+     * sellerAcceptContestedAt moves keep-both from its Route-1 (willful-silence,
+     * elapse-eligible) path to its Route-2 (admin-adjudicated) path. The admin can
+     * still reach keep-both if the contest is meritless, OR let the return proceed
+     * normally if the seller is believed — contest buys a HEARING, not a veto.
+     * Mirrors Dispute.reJudgmentOpenedAt switching resolve()'s gate rather than
+     * locking it.
+     *
+     * <p>Gated to a mandated return (dispute != null) in REQUESTED with a report
+     * pending. Seller-only. One contest per return (idempotence).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest contestNeverAccepted(Long returnId, User seller, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException(
+                    "Only the seller can contest a never-accepted report.");
+        }
+        if (rr.getStatus() != ReturnStatus.REQUESTED) {
+            throw new InvalidStateException(
+                    "A never-accepted report can only be contested while the return is REQUESTED. "
+                            + "Current: " + rr.getStatus());
+        }
+        if (rr.getSellerNeverAcceptedReportedAt() == null) {
+            throw new InvalidStateException(
+                    "There is no seller-never-accepted report to contest on this return.");
+        }
+        if (rr.getSellerAcceptContestedAt() != null) {
+            throw new InvalidStateException(
+                    "You have already contested this report — an admin will review it.");
+        }
+
+        rr.setSellerAcceptContestedAt(Instant.now());
+        if (note != null && !note.isBlank()) {
+            // Reuse the never-accepted note slot for the seller's contest text only
+            // if the buyer left none; otherwise keep the buyer's report note intact
+            // and let the contest text ride in the admin notification. (Audit: the
+            // buyer's report note is the write-once record; we don't overwrite it.)
+            if (rr.getSellerNeverAcceptedNote() == null) {
+                rr.setSellerNeverAcceptedNote("Seller contest: " + note.trim());
+            }
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Seller contested never-accepted report on mandated return: returnId={}, txId={}, "
+                + "sellerId={}", returnId, tx.getId(), seller.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Your Return Report Is Contested",
+                "The seller has contested your report on the return of \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + "). An admin will review both sides and decide. "
+                        + "No action is needed from you yet.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser,
+                    "Seller Contested a Never-Accepted Report",
+                    "The seller contests the buyer's never-accepted report on transaction ID: "
+                            + tx.getId() + " (\"" + tx.getItemTitle() + "\")."
+                            + (note != null && !note.isBlank() ? " Seller's note: " + note.trim() : "")
+                            + " Review and either rule a seller forfeiture or let the return proceed "
+                            + "(Return ID: " + rr.getId() + ").");
+        }
+
+        return saved;
+    }
+
+    /**
+     * Stage 2c hardening — admin rules that the seller forfeited by never
+     * accepting the mandated return: escrow is REFUNDED to the buyer AND the buyer
+     * keeps the item (status → SELLER_FORFEITED). The system's only punitive,
+     * non-zero-sum terminal — the seller loses item value AND the sale price for
+     * stonewalling return logistics. Inverts adminVoidReturnForNonPerformance
+     * (which releases to the seller and voids the return); same shape, opposite
+     * money direction and opposite-party penalty.
+     *
+     * <p>TWO ROUTES reach this lever; sellerAcceptContestedAt is a ROUTE
+     * DISCRIMINATOR, never a permanent gate-off:
+     *   • Route 1 — willful silence (elapse-eligible): a report exists, the seller
+     *     did NOT contest, and the response window has elapsed. The penalty rests
+     *     on established willful non-response.
+     *   • Route 2 — contested (admin-adjudicated): a report exists and the seller
+     *     contested; the admin has weighed both sides and found the contest
+     *     meritless. The deadline is moot on this route (the seller responded).
+     *
+     * <p>Pin #1 — the template's "elapsed" boolean is a best-effort visibility
+     * hint computed at render; this method RE-VALIDATES now > deadline at action
+     * time on the silence route, so a lever rendered a hair early can't fire
+     * before the window truly elapses. The template gate is UX; this re-check is
+     * truth (defense-in-depth, same as the markShipped cost guard).
+     *
+     * <p>Gated to a mandated return (dispute != null) in REQUESTED. Admin-only,
+     * mandatory note. Singular reachability: REQUESTED + a never-accepted report
+     * is the only path to "buyer keeps item + refund" (escrow flips HELD→REFUNDED
+     * with the item still at the buyer) — no other lever reaches that end-state.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest adminKeepBothForSellerNonAcceptance(Long returnId, User admin, String note) {
+        requireAdminRole(admin, "rule a seller forfeiture");
+        if (note == null || note.isBlank()) {
+            throw new EntityValidationException(
+                    "A note is required when ruling a seller forfeiture — record why the seller is "
+                            + "treated as having refused to accept the return.");
+        }
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can be ruled a seller forfeiture.");
+        }
+        if (rr.getStatus() != ReturnStatus.REQUESTED) {
+            throw new InvalidStateException(
+                    "A seller forfeiture can only be ruled while the return is REQUESTED (the "
+                            + "seller never provided a return address). Current: " + rr.getStatus());
+        }
+        if (rr.getSellerNeverAcceptedReportedAt() == null) {
+            throw new InvalidStateException(
+                    "This return can't be ruled a seller forfeiture — no seller-never-accepted "
+                            + "report has been made. The buyer must report first.");
+        }
+        // Two-route gate. Route 2 (contested) — admin adjudicates now, deadline
+        // moot. Route 1 (silent) — RE-VALIDATE the window has elapsed at action
+        // time (pin #1), independent of whatever the template rendered.
+        if (rr.getSellerAcceptContestedAt() == null) {
+            Instant deadline = rr.getSellerAcceptResponseDeadline();
+            if (deadline != null && Instant.now().isBefore(deadline)) {
+                throw new InvalidStateException(
+                        "The seller's response window hasn't elapsed yet — they have until "
+                                + deadline + " to accept or contest. It can't be ruled a forfeiture "
+                                + "before then.");
+            }
+        }
+
+        Instant now = Instant.now();
+
+        rr.setStatus(ReturnStatus.SELLER_FORFEITED);
+        rr.setCompletedAt(now);
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        // Escrow flip HELD → REFUNDED (same as confirmReceived). The buyer is
+        // refunded; the item stays with the buyer (no return obligation discharged)
+        // — the punitive non-zero-sum outcome.
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "No escrow record for transaction " + tx.getId()));
+        escrow.setStatus(EscrowStatus.REFUNDED);
+        escrow.setRefundedAt(now);
+        escrowRecordRepository.save(escrow);
+
+        // Mandated return reverses the deal: tx → REFUNDED, completedAt set (the
+        // terminal-timestamp, same discipline as the other terminal flips).
+        tx.setStatus(TransactionStatus.REFUNDED);
+        tx.setCompletedAt(now);
+        transactionRepository.save(tx);
+
+        log.info("Admin ruled seller forfeiture (never accepted) — escrow REFUNDED, tx REFUNDED, "
+                        + "buyer keeps item: returnId={}, txId={}, adminId={}",
+                returnId, tx.getId(), admin.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Refund Issued — You Keep the Item",
+                "An admin has ruled in your favour on the return of \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + ") because the seller never accepted it. Your "
+                        + "refund of NGN " + tx.getAgreedAmount() + " is being processed, and you keep "
+                        + "the item. Admin note: " + note.trim());
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Return Ruled a Forfeiture",
+                "An admin has ruled that you forfeited the return of \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + ") because you did not accept it (provide a return "
+                        + "address) after the buyer's report. The buyer has been refunded and keeps "
+                        + "the item. Admin note: " + note.trim());
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser, "Mandated Return — Seller Forfeiture Ruled",
+                    "Mandated return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
+                            + " was ruled a seller forfeiture by " + admin.getFullName()
+                            + " — buyer refunded and keeps the item. Note: " + note.trim());
+        }
+
+        return saved;
+    }
+
+    /**
      * Admin voids a stalled mandated return for buyer non-performance — the
      * buyer was ordered to return the item to receive their refund, but the
      * system has no record they shipped (the return never left ACCEPTED). The
@@ -1132,6 +1417,16 @@ public class ReturnService {
         if (rr.getWrongItemReportedAt() != null) {
             throw new InvalidStateException(
                     "A wrong-item report has already been made for this return.");
+        }
+        // Bidirectional mutual-exclusion with not-arrived (Stage 2c hardening).
+        // Wrong-item presupposes the item ARRIVED ("what arrived is wrong"); it
+        // cannot coexist with a non-arrival assertion. reportReturnNotArrived has
+        // the forward half (refuses if wrong-item set); this is the reverse half,
+        // so a seller can't assert non-arrival then later claim wrong-item.
+        if (rr.getNotArrivedReportedAt() != null) {
+            throw new InvalidStateException(
+                    "You reported the returned item hasn't arrived — you can't also report it as "
+                            + "wrong or not as described. An admin will weigh the non-arrival report.");
         }
 
         rr.setWrongItemReportedAt(Instant.now());
@@ -1366,6 +1661,91 @@ public class ReturnService {
                             + "seller has " + EscrowConstants.RETURN_CURE_WINDOW_HOURS + "h to "
                             + "confirm; after that the return may be force-completed and the "
                             + "buyer's refund released (Return ID: " + rr.getId() + ").");
+        }
+
+        return saved;
+    }
+
+    /**
+     * Stage 2c hardening — the seller reports that the returned item HASN'T
+     * REACHED THEM (courier delay), the proactive complement to the buyer's
+     * seller-won't-confirm report. This is the TRIGGER that unlocks the admin
+     * delivery-hold lever: the hold closes the hole where a won't-confirm cure
+     * clock elapses and an admin force-completes a seller who never received the
+     * item — and only the seller can signal non-arrival (the buyer's
+     * sellerWontConfirmReportedAt asserts the OPPOSITE: "you have it"). The two
+     * coexist write-once and that contradiction is exactly what an admin weighs
+     * (force-complete vs hold). This method only RECORDS the report and notifies;
+     * it does NOT place a hold — the seller's assertion UNLOCKS the admin lever,
+     * the admin still decides (parties surface, admins hold the controls).
+     *
+     * <p>BIDIRECTIONALLY mutually exclusive with wrong-item: wrong-item
+     * presupposes arrival, so the two contradict. Refuses if wrongItemReportedAt
+     * is set; reportWrongItem refuses if this is set (the reverse half). NOT
+     * mutually exclusive with sellerWontConfirmReportedAt — that coexistence is
+     * the core contention the hold mediates. One report per return (idempotence).
+     *
+     * <p>Gated to a mandated return (dispute != null) in IN_TRANSIT — the only
+     * state with something shipped that could fail to arrive. Seller-only.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest reportReturnNotArrived(Long returnId, User seller, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException(
+                    "Only the seller can report that the returned item hasn't arrived.");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can have a not-arrived report.");
+        }
+        if (rr.getStatus() != ReturnStatus.IN_TRANSIT) {
+            throw new InvalidStateException(
+                    "A not-arrived report can only be made while the return is IN_TRANSIT (the "
+                            + "item is on its way back). Current: " + rr.getStatus());
+        }
+        // Bidirectional mutual-exclusion with wrong-item (the forward half).
+        if (rr.getWrongItemReportedAt() != null) {
+            throw new InvalidStateException(
+                    "You reported the returned item is wrong or not as described — that means it "
+                            + "arrived, so you can't also report it as not arrived.");
+        }
+        if (rr.getNotArrivedReportedAt() != null) {
+            throw new InvalidStateException(
+                    "A not-arrived report has already been made for this return.");
+        }
+
+        rr.setNotArrivedReportedAt(Instant.now());
+        if (note != null && !note.isBlank()) {
+            rr.setNotArrivedNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Seller reported return-not-arrived on mandated return: returnId={}, txId={}, "
+                + "sellerId={}", returnId, tx.getId(), seller.getId());
+
+        // Buyer visibility — factual and neutral. The seller asserting non-arrival
+        // is the counter to any won't-confirm report the buyer may have filed; the
+        // buyer should know an admin may allow extra delivery time before any
+        // refund is released.
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Return Delivery Update",
+                "The seller reports the returned item for \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + ") hasn't reached them yet. An admin may allow "
+                        + "extra time for the courier before any refund decision is made. No action "
+                        + "is needed from you.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser,
+                    "Return-Not-Arrived Report on Mandated Return",
+                    "The seller reports the returned item on transaction ID: " + tx.getId() + " (\""
+                            + tx.getItemTitle() + "\") hasn't arrived (possible courier delay). You can "
+                            + "place the return on a delivery hold to allow extra time before "
+                            + "force-completing (Return ID: " + rr.getId() + ").");
         }
 
         return saved;
