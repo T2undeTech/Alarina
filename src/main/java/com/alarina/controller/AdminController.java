@@ -3,6 +3,7 @@ package com.alarina.controller;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.Dispute;
+import com.alarina.model.entity.ReturnRequest;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.DisputeOutcome;
 import com.alarina.model.enums.DisputeStatus;
@@ -201,6 +202,22 @@ public class AdminController {
                                             ChronoUnit.HOURS),
                                     WAT)
                             .format(LOCAL_DT));
+
+            // Stage 2c hardening: whether the seller's accept-or-contest response
+            // window has elapsed (Route 1 to keep-both — willful silence). Computed
+            // here because Thymeleaf can't compare an Instant to "now"; this is the
+            // SAME comparison adminKeepBothForSellerNonAcceptance re-validates at
+            // action time, so the button's render-time visibility and the service
+            // gate read the same field. Best-effort UX hint only — the service is
+            // the truth (render→click gap). False when no report exists or no
+            // deadline is set.
+            ReturnRequest rr = returnSummary
+                    .map(ReturnService.ReturnSummary::request).orElse(null);
+            boolean keepBothElapsed = rr != null
+                    && rr.getSellerNeverAcceptedReportedAt() != null
+                    && rr.getSellerAcceptResponseDeadline() != null
+                    && Instant.now().isAfter(rr.getSellerAcceptResponseDeadline());
+            model.addAttribute("keepBothElapsed", keepBothElapsed);
             return "admin/dispute-detail";
         } catch (EntityValidationException ex) {
             redirectAttributes.addFlashAttribute("errorMessage",
