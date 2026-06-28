@@ -936,6 +936,64 @@
                     </div>
                 </div>
 
+                <!-- Obs 11: report a fee-handshake stall. The ACCEPTED-state sibling
+                     of the REQUESTED-branch never-accepted report. The seller accepted
+                     and gave an address, but is stalling the fee handshake — they
+                     haven't marked the fee sent — so the buyer still can't ship
+                     (return-ship hard-blocks until the fee is confirmed). The gate is
+                     feeGateClosed AND feeSentAt == null: that's the seller-blocks
+                     window (no fee agreed, or agreed-but-not-sent). Once feeSentAt is
+                     set the ball is in the BUYER's court (confirm receipt above), so
+                     this must vanish then — feeGateClosed alone wouldn't exclude that
+                     state, which is why the feeSentAt == null conjunct is explicit.
+                     Hidden once reported (shows the "reported" note below). Lighter
+                     than never-accepted (Option B): nudges the seller and flags an
+                     admin, but no response window / forfeiture — so the copy makes no
+                     ruling promise. -->
+                <div th:if="${returnFromDispute and feeGateClosed
+                             and returnRequest.feeSentAt == null
+                             and returnRequest.feeStallReportedAt == null}">
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Seller hasn't sent the shipping fee?</div>
+                    <p class="text-muted small mb-2">
+                        The seller covers return shipping for this return, but hasn't sent the fee yet —
+                        and until it's settled you can't ship the item back. If a reasonable time has
+                        passed, you can report it. The seller is nudged to send the fee, and an admin is
+                        notified to look into it.
+                    </p>
+                    <form th:action="@{/buyer/transactions/{id}/return-report-fee-stall(id=${tx.id})}"
+                          method="post" class="mb-0"
+                          data-confirm="Report that the seller hasn't sent the return shipping fee? The seller will be nudged and an admin notified."
+                          data-confirm-title="Report — fee not sent" data-confirm-label="Report"
+                          data-confirm-variant="danger">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Add a note
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="note" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. seller accepted the return days ago but hasn't agreed or sent the shipping fee, not responding."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                            <i class="bi bi-flag me-1"></i>Report — seller hasn't sent the fee
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Obs 11: report already made. Lighter than the never-accepted
+                     "reported" note — no response-window deadline to show, because
+                     Option B opens none. Just confirms the report landed and an admin
+                     is aware. Persists while feeSentAt == null; once the seller marks
+                     the fee sent the whole fee block flips to the confirm-receipt state
+                     above and this naturally drops out of view. -->
+                <div th:if="${returnFromDispute and returnRequest.feeStallReportedAt != null
+                             and returnRequest.feeSentAt == null}"
+                     class="alert alert-warning small mb-0 mt-3">
+                    <i class="bi bi-flag me-1"></i>
+                    You've reported that the seller hasn't sent the return shipping fee. The seller has
+                    been nudged to send it, and an admin has been notified to look into it. Once the fee
+                    is sent, you'll be able to confirm receipt and ship the item back.
+                </div>
+
                 <p class="text-muted small mb-3">
                     Arrange a carrier, ship the item to the address above, then record the carrier's
                     details here. The cost is for reference only — it isn't charged through escrow.
