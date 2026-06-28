@@ -912,14 +912,27 @@ public class ReturnService {
         log.info("Admin placed delivery hold on mandated return: returnId={}, txId={}, "
                 + "holdUntil={}, adminId={}", returnId, tx.getId(), until, admin.getId());
 
-        String holdBody = "The return of \"" + tx.getItemTitle() + "\" (Transaction ID: "
+        // Per-party copy — the two sides have genuinely different positions under
+        // a hold. The buyer waits (nothing to do, refund protected); the seller is
+        // NOT frozen (the hold only blocks the admin's force-complete lever, not
+        // the seller's own confirmReceived/reportWrongItem), so telling the seller
+        // "no action needed" would be false. Split rather than send one body.
+        String holdBuyerBody = "The return of \"" + tx.getItemTitle() + "\" (Transaction ID: "
                 + tx.getId() + ") has been placed on a delivery hold until " + HOLD_FMT.format(until)
-                + " to allow for courier delays. No action is needed until the hold is lifted; "
-                + "the seller's window to confirm receipt will restart fresh at that point.";
+                + " to allow for courier delays — the item may still be reaching the seller. No "
+                + "action is needed from you; your refund is protected and will be released once the "
+                + "return completes.";
+        String holdSellerBody = "The return of \"" + tx.getItemTitle() + "\" (Transaction ID: "
+                + tx.getId() + ") has been placed on a delivery hold until " + HOLD_FMT.format(until)
+                + " to allow for courier delays. The hold only pauses an admin from completing the "
+                + "return on your behalf — it does not stop you acting. If the item arrives, you can "
+                + "still confirm receipt (if it's in good condition) or report a wrong item (if it "
+                + "isn't). If you've been asked to confirm receipt, that window restarts fresh when "
+                + "the hold is lifted.";
         notificationService.createInAppAndEmailNotification(
-                tx.getBuyer(), "Return On Delivery Hold", holdBody);
+                tx.getBuyer(), "Return On Delivery Hold", holdBuyerBody);
         notificationService.createInAppAndEmailNotification(
-                tx.getSeller(), "Return On Delivery Hold", holdBody);
+                tx.getSeller(), "Return On Delivery Hold", holdSellerBody);
 
         return saved;
     }
