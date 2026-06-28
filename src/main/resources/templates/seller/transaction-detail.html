@@ -1295,7 +1295,8 @@
                      .disputeResponseCountdown ticker (already on this page for the
                      dispute window); on expiry it reads "Time is up". -->
                 <div th:if="${returnRequest.sellerWontConfirmReportedAt != null
-                             and sellerWontConfirmCureDeadline != null}"
+                             and sellerWontConfirmCureDeadline != null
+                             and returnRequest.wrongItemReportedAt == null}"
                      class="alert alert-warning small mb-0 mt-3">
                     <div class="fw-semibold mb-1">
                         <i class="bi bi-clock-history me-1"></i>Action needed — confirm receipt
