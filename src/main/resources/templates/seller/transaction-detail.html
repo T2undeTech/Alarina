@@ -1113,9 +1113,11 @@
                     <span>
                         An admin has placed this return on a delivery hold until
                         <strong th:text="${#temporals.format(returnHoldUntil, 'd MMM yyyy, HH:mm')}">date</strong>
-                        (WAT) to allow for courier delays. No action is needed until the hold is
-                        lifted; if a report was made, your window to confirm receipt restarts fresh
-                        at that point.
+                        (WAT) to allow for courier delays. The hold only pauses the admin from
+                        completing the return on your behalf — it does not stop you acting. If the
+                        item arrives, you can still confirm receipt as normal (if it's in good
+                        condition) or report a wrong item (if it isn't). If you've been asked to
+                        confirm, that window restarts fresh when the hold is lifted.
                     </span>
                 </div>
 
@@ -1278,11 +1280,12 @@
                      the seller until the item arrives (then confirm receipt as
                      normal) or the admin acts. -->
                 <div th:if="${returnFromDispute and returnRequest.notArrivedReportedAt != null}"
-                     class="alert alert-secondary small mb-0 mt-3">
+                     class="alert alert-warning small mb-0 mt-3">
                     <i class="bi bi-flag me-1"></i>
                     You've reported that the returned item hasn't arrived yet. An admin may place the
-                    return on a delivery hold to allow for courier delays. If the item arrives, confirm
-                    receipt above as normal.
+                    return on a delivery hold to allow for courier delays. If the item arrives, you can
+                    still confirm receipt above as normal (if it's in good condition), or report a wrong
+                    item (if what arrived isn't what should have been returned).
                 </div>
 
                 <!-- Stage 2: buyer reported seller-won't-confirm — the cure window
