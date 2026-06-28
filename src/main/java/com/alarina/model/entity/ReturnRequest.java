@@ -296,6 +296,39 @@ public class ReturnRequest {
     private String sellerNeverAcceptedNote;
 
     /**
+     * Fee-handshake stall report (Obs 11 — Stage 2c hardening follow-on). The
+     * BUYER's report that the seller accepted the return (provided an address)
+     * but is stalling the out-of-band return-fee handshake — so the buyer STILL
+     * can't ship (markShipped hard-blocks on feeConfirmedAt for a fee-owed
+     * return). The ACCEPTED-state sibling of sellerNeverAcceptedReportedAt's
+     * REQUESTED-state "no address" report: both are buyer-raised "the seller is
+     * blocking my return" assertions, in the two different states where a seller
+     * can strand the buyer.
+     *
+     * <p>Deliberately a LIGHTER mechanism than the never-accepted channel (Obs 11
+     * design, Option B): an admin-attention TRIGGER only — it records the report
+     * and notifies, but does NOT open a response window, support a contest, or arm
+     * the keep-both forfeiture terminal. The fee world has murkier fault than the
+     * clean "no address" case (a fee stall could be the seller never sending, OR
+     * the buyer not confirming a fee that did arrive, OR an out-of-band payment
+     * failure neither controls), so it must NOT auto-arm an irreversible
+     * double-loss terminal. The admin weighs it on evidence — this report is the
+     * signal that feeds the (parked) proof-upload stage's resolution path.
+     *
+     * <p>GATED to the seller-blocks sub-states only: shown/valid when the return
+     * is ACCEPTED, the seller owes a fee, and feeSentAt IS NULL (i.e. the seller
+     * hasn't even marked the fee sent). Once feeSentAt is set the ball is in the
+     * BUYER's court (they must confirm receipt), so a stall there is the buyer's,
+     * not the seller's — the report must not appear then (unfairness guard).
+     * Write-once audit; nullable (ddl-safe), only set when the buyer reports.
+     */
+    private Instant feeStallReportedAt;
+
+    /** The buyer's optional free-text note for the fee-handshake-stall report. */
+    @Column(name = "fee_stall_note", length = 2000)
+    private String feeStallNote;
+
+    /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
      * analogue of the forward PICKUP collection code. Generated when the buyer
      * marks the return shipped; the buyer conveys it to the seller, who enters
@@ -449,6 +482,12 @@ public class ReturnRequest {
 
     public String getSellerNeverAcceptedNote() { return sellerNeverAcceptedNote; }
     public void setSellerNeverAcceptedNote(String sellerNeverAcceptedNote) { this.sellerNeverAcceptedNote = sellerNeverAcceptedNote; }
+
+    public Instant getFeeStallReportedAt() { return feeStallReportedAt; }
+    public void setFeeStallReportedAt(Instant feeStallReportedAt) { this.feeStallReportedAt = feeStallReportedAt; }
+
+    public String getFeeStallNote() { return feeStallNote; }
+    public void setFeeStallNote(String feeStallNote) { this.feeStallNote = feeStallNote; }
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
