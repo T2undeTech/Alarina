@@ -1418,15 +1418,25 @@ public class ReturnService {
             throw new InvalidStateException(
                     "A wrong-item report has already been made for this return.");
         }
-        // Bidirectional mutual-exclusion with not-arrived (Stage 2c hardening).
-        // Wrong-item presupposes the item ARRIVED ("what arrived is wrong"); it
-        // cannot coexist with a non-arrival assertion. reportReturnNotArrived has
-        // the forward half (refuses if wrong-item set); this is the reverse half,
-        // so a seller can't assert non-arrival then later claim wrong-item.
-        if (rr.getNotArrivedReportedAt() != null) {
-            throw new InvalidStateException(
-                    "You reported the returned item hasn't arrived — you can't also report it as "
-                            + "wrong or not as described. An admin will weigh the non-arrival report.");
+        // Not-arrived → wrong-item is a SUPERSESSION, not a contradiction (Stage 2c
+        // hardening fix). The exclusion is only symmetric at a single instant: "it
+        // hasn't arrived" and "it arrived and is wrong" can't both be true NOW. But
+        // a return is a process over time — a seller may report not-arrived (true
+        // then), the item arrives later, and it's wrong. The earlier not-arrival is
+        // stale history, not a live contradiction. So this direction is ALLOWED, and
+        // recording wrong-item CLEARS the now-superseded not-arrival assertion (the
+        // item demonstrably arrived). The reverse guard in reportReturnNotArrived
+        // stays a hard refusal — wrong-item genuinely presupposes arrival, so you
+        // can't claim non-arrival after conceding the item is wrong. The exclusion
+        // was never actually symmetric; it only looked so under snapshot reasoning.
+        // NOTE: any admin-placed delivery hold (returnHoldUntil) is deliberately
+        // NOT cleared here — the hold is the admin's lever; they lift it themselves
+        // when processing the superseding wrong-item report (the admin notification
+        // below surfaces it). Clearing only the stale TRIGGER, not the admin's control.
+        boolean supersededNotArrived = rr.getNotArrivedReportedAt() != null;
+        if (supersededNotArrived) {
+            rr.setNotArrivedReportedAt(null);
+            rr.setNotArrivedNote(null);
         }
 
         rr.setWrongItemReportedAt(Instant.now());
@@ -1434,6 +1444,11 @@ public class ReturnService {
             rr.setWrongItemNote(note.trim());
         }
         ReturnRequest saved = returnRequestRepository.save(rr);
+
+        if (supersededNotArrived) {
+            log.info("Wrong-item report superseded a prior not-arrived report (item arrived): "
+                    + "returnId={}, txId={}", returnId, tx.getId());
+        }
 
         log.info("Seller reported wrong item on mandated return: returnId={}, txId={}, sellerId={}",
                 returnId, tx.getId(), seller.getId());
