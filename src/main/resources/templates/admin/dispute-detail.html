@@ -152,6 +152,10 @@
                 </div>
             </div>
             <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Return ID</div>
+                <div class="font-monospace" th:text="${returnRequest.id}">0</div>
+            </div>
+            <div class="col-sm-6">
                 <div class="text-muted small text-uppercase fw-semibold">Opened</div>
                 <div th:text="${fmt.format(returnRequest.createdAt)}">date</div>
             </div>
