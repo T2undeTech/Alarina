@@ -665,6 +665,34 @@ public class BuyerController {
         return "redirect:/buyer/transactions/" + id;
     }
 
+    /**
+     * Buyer reports that the seller accepted the return but is stalling the
+     * return-fee handshake — they provided an address but haven't sent the
+     * shipping fee, so the buyer still can't ship (Obs 11). The ACCEPTED-state
+     * sibling of the never-accepted report above. Lighter mechanism (Option B):
+     * it flags for admin attention and nudges the seller, but opens no response
+     * window and arms no forfeiture — the success copy reflects that (no
+     * "rule in your favour" promise). Service gates it to a mandated return in
+     * ACCEPTED with a seller-owed fee not yet marked sent, and no prior report.
+     */
+    @PostMapping("/transactions/{id}/return-report-fee-stall")
+    public String reportFeeStall(@AuthenticationPrincipal UserPrincipal principal,
+                                 @PathVariable Long id,
+                                 @RequestParam("returnId") Long returnId,
+                                 @RequestParam(value = "note", required = false) String note,
+                                 RedirectAttributes flash) {
+        try {
+            returnService.reportFeeStall(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Report submitted for Transaction ID: " + id
+                            + ". The seller has been asked to send the return shipping fee, and an "
+                            + "admin has been notified.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
 
 
     // ── Helpers ──────────────────────────────────────────────────────────
