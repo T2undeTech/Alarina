@@ -1079,6 +1079,102 @@ public class ReturnService {
     }
 
     /**
+     * Obs 11 (Stage 2c hardening follow-on) — the BUYER reports that the seller
+     * accepted the return (provided an address) but is STALLING the out-of-band
+     * return-fee handshake, so the buyer still can't ship: markShipped hard-blocks
+     * on feeConfirmedAt for a fee-owed return, and the seller hasn't even marked
+     * the fee sent. The ACCEPTED-state sibling of reportSellerNeverAccepted's
+     * REQUESTED "no address" report — both are buyer-raised "the seller is blocking
+     * my return" assertions, in the two states where a seller can strand the buyer.
+     *
+     * <p>DELIBERATELY LIGHTER than the never-accepted channel (Obs 11 design,
+     * Option B): an admin-attention TRIGGER only. It records the report and
+     * notifies — it does NOT open a response window, support a contest, or arm the
+     * keep-both forfeiture terminal. Fee-stall fault is murkier than the clean
+     * "no address" case (seller never sent? buyer not confirming a fee that
+     * arrived? out-of-band payment failure?), too murky to auto-arm an
+     * irreversible double-loss terminal. The admin weighs it on evidence; this
+     * report is the signal that the (parked) proof-upload stage's resolution path
+     * will consume. No new lever is created here.
+     *
+     * <p>GATED: mandated return (dispute != null), ACCEPTED, the seller owes a fee
+     * (sellerOwesReturnFee — SELLER_FAULT/SHARED), and feeSentAt IS NULL. The
+     * feeSentAt == null gate is the UNFAIRNESS GUARD: once the seller has marked
+     * the fee sent, the ball is in the BUYER's court (they must confirm receipt),
+     * so a stall there is the buyer's, not the seller's — this report must not be
+     * available then. Buyer-only. One report per return (idempotence).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest reportFeeStall(Long returnId, User buyer, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException(
+                    "Only the buyer can report a return-fee stall.");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can have a return-fee-stall report.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "A return-fee-stall report can only be made while the return is ACCEPTED (the "
+                            + "seller provided an address but the fee handshake hasn't completed). "
+                            + "Current: " + rr.getStatus());
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee, so there is no fee stall to report — the "
+                            + "buyer ships directly.");
+        }
+        if (rr.getFeeSentAt() != null) {
+            throw new InvalidStateException(
+                    "The seller has already marked the return fee sent — confirm whether you've "
+                            + "received it. There is no seller fee stall to report at this point.");
+        }
+        if (rr.getFeeStallReportedAt() != null) {
+            throw new InvalidStateException(
+                    "A return-fee-stall report has already been made for this return.");
+        }
+
+        rr.setFeeStallReportedAt(Instant.now());
+        if (note != null && !note.isBlank()) {
+            rr.setFeeStallNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Buyer reported return-fee-stall on mandated return: returnId={}, txId={}, "
+                + "buyerId={}", returnId, tx.getId(), buyer.getId());
+
+        // Seller prompt — names what unblocks the buyer (agree + send the fee, or
+        // mark it sent if already transferred) so the seller can self-cure before
+        // an admin intervenes. No deadline/consequence language: Option B arms no
+        // automatic terminal, so promising one would be false.
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Action Needed — Send the Return Shipping Fee",
+                "The buyer reports they're waiting on the return shipping fee for \""
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ") and can't ship the item "
+                        + "back until it's settled. Please agree the fee and transfer it, then mark "
+                        + "it sent — or, if you've already sent it, mark it sent now so the buyer can "
+                        + "confirm and ship. An admin has been notified.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser,
+                    "Return-Fee-Stall Report on Mandated Return",
+                    "The buyer reports the seller is stalling the return shipping fee on transaction "
+                            + "ID: " + tx.getId() + " (\"" + tx.getItemTitle() + "\") — the return is ACCEPTED but "
+                            + "the fee handshake hasn't completed, so the buyer can't ship. No "
+                            + "automatic action follows; review and intervene if warranted "
+                            + "(Return ID: " + rr.getId() + ").");
+        }
+
+        return saved;
+    }
+
+    /**
      * Stage 2c hardening — the SELLER contests a buyer's seller-never-accepted
      * report (asserts they did/will provide the address, or that the buyer is the
      * blocker). This is the ROUTE SWITCH, not a gate-off: setting
