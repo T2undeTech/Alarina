@@ -17,6 +17,7 @@ import com.alarina.repository.TransactionRepository;
 import com.alarina.repository.UserRepository;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
@@ -1037,6 +1038,13 @@ public class ReturnService {
         if (rr.getSellerNeverAcceptedReportedAt() != null) {
             throw new InvalidStateException(
                     "A seller-never-accepted report has already been made for this return.");
+        }
+        if (Instant.now().isBefore(rr.getCreatedAt()
+                .plus(Duration.ofMinutes(EscrowConstants.RETURN_REPORT_GRACE_MINUTES)))) {
+            throw new InvalidStateException(
+                    "Please give the seller at least "
+                            + EscrowConstants.RETURN_REPORT_GRACE_MINUTES
+                            + " minutes to provide a return address before reporting.");
         }
 
         Instant reportNow = Instant.now();
