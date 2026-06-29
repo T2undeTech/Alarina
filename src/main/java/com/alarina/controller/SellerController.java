@@ -203,6 +203,22 @@ public class SellerController {
                     .orElse(null);
             model.addAttribute("returnHoldUntil", returnHoldUntil);
 
+            // Obs 11 follow-on (15-min grace gate): mirror of the buyer-side
+            // passthrough so the seller sees the same countdown. reportEligibleAt =
+            // return createdAt + grace (only for a REQUESTED return; null otherwise);
+            // reportGraceElapsed = has it passed. The seller has no report button —
+            // only the countdown alert, nudging them to accept before the window
+            // opens for the buyer.
+            java.time.Instant reportEligibleAt = returnSummary
+                    .map(ReturnService.ReturnSummary::request)
+                    .filter(r -> r.getStatus() == com.alarina.model.enums.ReturnStatus.REQUESTED)
+                    .map(r -> r.getCreatedAt().plus(java.time.Duration.ofMinutes(
+                            com.alarina.config.EscrowConstants.RETURN_REPORT_GRACE_MINUTES)))
+                    .orElse(null);
+            model.addAttribute("reportEligibleAt", reportEligibleAt);
+            model.addAttribute("reportGraceElapsed",
+                    reportEligibleAt != null && !java.time.Instant.now().isBefore(reportEligibleAt));
+
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", "That transaction could not be found.");
