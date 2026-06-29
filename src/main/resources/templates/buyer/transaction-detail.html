@@ -1013,7 +1013,7 @@
                     is sent, you'll be able to confirm receipt and ship the item back.
                 </div>
 
-                <p class="text-muted small mb-3">
+                <p class="text-muted small mb-3" th:unless="${feeGateClosed}">
                     Arrange a carrier, ship the item to the address above, then record the carrier's
                     details here. The cost is for reference only — it isn't charged through escrow.
                 </p>
