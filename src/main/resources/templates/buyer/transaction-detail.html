@@ -992,7 +992,7 @@
                             <textarea name="note" class="form-control" rows="2" maxlength="2000"
                                       placeholder="e.g. seller accepted the return days ago but hasn't agreed or sent the shipping fee, not responding."></textarea>
                         </div>
-                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                        <button type="submit" class="btn btn-outline-danger btn-sm mt-2">
                             <i class="bi bi-flag me-1"></i>Report — seller hasn't sent the fee
                         </button>
                     </form>
@@ -1030,7 +1030,7 @@
                     <input type="hidden" name="returnId" th:value="${returnRequest.id}">
 
                     <!-- STANDARD_COURIER: courier + tracking number -->
-                    <div th:if="${method == 'STANDARD_COURIER'}" class="row g-3">
+                    <div th:if="${method == 'STANDARD_COURIER'}" class="row g-3 mt-3">
                         <div class="col-sm-6">
                             <label for="shipCarrierName" class="form-label small fw-semibold">Courier</label>
                             <input type="text" id="shipCarrierName" name="carrierName" class="form-control"

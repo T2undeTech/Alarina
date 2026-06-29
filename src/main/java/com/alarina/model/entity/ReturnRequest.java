@@ -329,6 +329,41 @@ public class ReturnRequest {
     private String feeStallNote;
 
     /**
+     * Fee-confirm stall report (Obs 11 follow-on / item C) — the mirror of
+     * feeStallReportedAt. The SELLER's report that they've sent the return fee
+     * (feeSentAt set) but the buyer won't confirm receiving it (feeConfirmedAt
+     * still null), so the return can't progress: the buyer's confirm is the gate
+     * that unlocks markShipped, and the seller is now stuck having transferred
+     * money with nothing moving.
+     *
+     * <p>The exact inverse of feeStallReportedAt's gating: that one is valid only
+     * while feeSentAt IS NULL (seller hasn't sent — buyer's grievance); this one
+     * only while feeSentAt IS NOT NULL and feeConfirmedAt IS NULL (seller has sent,
+     * buyer hasn't confirmed — seller's grievance). The two are gated on mutually
+     * exclusive fee sub-states and can never both be validly raisable at once.
+     *
+     * <p>A SEPARATE field from feeStallReportedAt, deliberately — NOT because the
+     * two coexist (they can't), but because each is a distinct party's distinct
+     * assertion gating a distinct admin view, and each idempotence guard must read
+     * ONLY its own field. A shared field would let the buyer's earlier fee-stall
+     * report (set while feeSentAt was null) linger and collide with the seller's
+     * later fee-confirm report — a stale-report-blocks-new-report bug. Two fields,
+     * each gated on its own sub-state, each idempotent against itself.
+     *
+     * <p>Lighter mechanism (Option B), exactly like feeStallReportedAt: an
+     * admin-attention trigger only — no response window, no contest, no terminal.
+     * Fee-world fault is murky (buyer genuinely didn't receive it? received it but
+     * won't confirm? out-of-band failure?), too murky to auto-arm anything; the
+     * admin weighs it on evidence (the proof-upload stage's resolution path).
+     * Write-once audit; nullable (ddl-safe), only set when the seller reports.
+     */
+    private Instant feeNotConfirmedReportedAt;
+
+    /** The seller's optional free-text note for the fee-confirm-stall report. */
+    @Column(name = "fee_not_confirmed_note", length = 2000)
+    private String feeNotConfirmedNote;
+
+    /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
      * analogue of the forward PICKUP collection code. Generated when the buyer
      * marks the return shipped; the buyer conveys it to the seller, who enters
@@ -488,6 +523,12 @@ public class ReturnRequest {
 
     public String getFeeStallNote() { return feeStallNote; }
     public void setFeeStallNote(String feeStallNote) { this.feeStallNote = feeStallNote; }
+
+    public Instant getFeeNotConfirmedReportedAt() { return feeNotConfirmedReportedAt; }
+    public void setFeeNotConfirmedReportedAt(Instant feeNotConfirmedReportedAt) { this.feeNotConfirmedReportedAt = feeNotConfirmedReportedAt; }
+
+    public String getFeeNotConfirmedNote() { return feeNotConfirmedNote; }
+    public void setFeeNotConfirmedNote(String feeNotConfirmedNote) { this.feeNotConfirmedNote = feeNotConfirmedNote; }
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
