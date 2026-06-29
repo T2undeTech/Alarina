@@ -1183,6 +1183,98 @@ public class ReturnService {
     }
 
     /**
+     * Item C (Obs 11 follow-on) — the SELLER reports that they've sent the return
+     * fee (feeSentAt set) but the buyer won't confirm receiving it (feeConfirmedAt
+     * still null), so the return can't progress: the buyer's confirm is the gate
+     * that unlocks markShipped, and the seller is stuck having transferred money
+     * with nothing moving. The exact mirror of reportFeeStall — same Option B
+     * lighter shape (admin-attention trigger only; no response window, no contest,
+     * no terminal), inverted fee-state gate.
+     *
+     * <p>GATED: mandated return (dispute != null), ACCEPTED, the seller owes a fee
+     * (sellerOwesReturnFee), feeSentAt IS NOT NULL (the seller has actually sent —
+     * the inverse of reportFeeStall's feeSentAt == null), and feeConfirmedAt IS
+     * NULL (the buyer hasn't confirmed). The feeSentAt != null gate is the fairness
+     * mirror: a seller can only report buyer-won't-confirm once they've genuinely
+     * sent, exactly as the buyer can only report seller-won't-send while it's
+     * unsent. Seller-only. One report per return (idempotent on its OWN field —
+     * feeNotConfirmedReportedAt, NOT feeStallReportedAt: the two are mutually
+     * exclusive sub-states and each guard reads only its own field, so a spent
+     * fee-stall report can't block this one).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest reportFeeNotConfirmed(Long returnId, User seller, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException(
+                    "Only the seller can report that the buyer hasn't confirmed the return fee.");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can have a fee-confirm report.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "A fee-confirm report can only be made while the return is ACCEPTED (you've sent "
+                            + "the fee but the buyer hasn't confirmed it). Current: " + rr.getStatus());
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee, so there is no fee confirmation to wait on.");
+        }
+        if (rr.getFeeSentAt() == null) {
+            throw new InvalidStateException(
+                    "You haven't marked the return fee as sent yet — there is nothing for the buyer "
+                            + "to confirm. Send the fee and mark it sent first.");
+        }
+        if (rr.getFeeConfirmedAt() != null) {
+            throw new InvalidStateException(
+                    "The buyer has already confirmed the return fee — there is nothing to report.");
+        }
+        if (rr.getFeeNotConfirmedReportedAt() != null) {
+            throw new InvalidStateException(
+                    "A fee-confirm report has already been made for this return.");
+        }
+
+        rr.setFeeNotConfirmedReportedAt(Instant.now());
+        if (note != null && !note.isBlank()) {
+            rr.setFeeNotConfirmedNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Seller reported buyer-won't-confirm-fee on mandated return: returnId={}, txId={}, "
+                + "sellerId={}", returnId, tx.getId(), seller.getId());
+
+        // Buyer prompt — names what unblocks the return (confirm the fee they were
+        // sent) so they can self-cure before an admin intervenes. No deadline or
+        // consequence: Option B arms no automatic terminal, so promising one would
+        // be false.
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Action Needed — Confirm the Return Shipping Fee",
+                "The seller reports they've sent you the return shipping fee for \""
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ") but it hasn't been "
+                        + "confirmed yet. If you've received it, please confirm receipt so you can ship "
+                        + "the item back. If you haven't received it, check with the seller. An admin "
+                        + "has been notified.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser,
+                    "Fee-Confirm Report on Mandated Return",
+                    "The seller reports the buyer hasn't confirmed the return shipping fee on "
+                            + "transaction ID: " + tx.getId() + " (\"" + tx.getItemTitle() + "\") — the seller "
+                            + "marked it sent but the buyer hasn't confirmed, so the return can't "
+                            + "progress. No automatic action follows; review and intervene if warranted "
+                            + "(Return ID: " + rr.getId() + ").");
+        }
+
+        return saved;
+    }
+
+    /**
      * Stage 2c hardening — the SELLER contests a buyer's seller-never-accepted
      * report (asserts they did/will provide the address, or that the buyer is the
      * blocker). This is the ROUTE SWITCH, not a gate-off: setting
