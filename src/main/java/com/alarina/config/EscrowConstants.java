@@ -87,6 +87,18 @@ public class EscrowConstants {
     /** Default delivery-hold horizon for a reverse-logistics return hold (Stage 2c). */
     public static final long RETURN_HOLD_DEFAULT_HOURS = 48;
 
+    /**
+     * Grace period after a mandated return is created before the buyer may report
+     * the seller never accepted it (Obs 11 follow-on). A short anti-spam guard,
+     * not a policy knob — it gives the seller a minimum window to provide a return
+     * address before the buyer can escalate, preventing instant reports the moment
+     * a return is minted. Fixed (static final, no @Value): unlike the response
+     * window, this isn't an operator-tunable business rule. Measured from
+     * ReturnRequest.createdAt.
+     */
+    public static final long RETURN_REPORT_GRACE_MINUTES = 15;
+
+
     /** Scheduled monitor execution interval in milliseconds (30 minutes). */
     public static final long MONITOR_INTERVAL_MS = 1_800_000L;
 
