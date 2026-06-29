@@ -830,7 +830,26 @@
                      admin may rule a seller forfeiture — you keep the item AND get
                      refunded. Shown only on a mandated return with no prior report;
                      hidden once made, which shows the "reported" note below. -->
-                <div th:if="${returnFromDispute and returnRequest.sellerNeverAcceptedReportedAt == null}">
+                <!-- Obs 11 follow-on: 15-min grace countdown. Before the buyer is
+                     eligible to report, show a live countdown instead of the button —
+                     gives the seller a quiet window to accept first. data-until is the
+                     controller-computed reportEligibleAt; reuses the .disputeResponse-
+                     Countdown ticker already on this page. Hidden once a report exists
+                     or once the grace elapses (then the report card below shows). -->
+                <div th:if="${returnFromDispute and reportEligibleAt != null
+                             and !reportGraceElapsed
+                             and returnRequest.sellerNeverAcceptedReportedAt == null}"
+                     class="alert alert-light border small mb-0 mt-3">
+                    <i class="bi bi-hourglass-split me-1"></i>
+                    Giving the seller a little time to provide a return address. If they still
+                    haven't after
+                    <span class="font-monospace fw-semibold disputeResponseCountdown"
+                          th:attr="data-until=${reportEligibleAt.toString()}">—</span>,
+                    you'll be able to report that they haven't accepted the return.
+                </div>
+
+                <div th:if="${returnFromDispute and reportGraceElapsed
+                             and returnRequest.sellerNeverAcceptedReportedAt == null}">
                     <hr class="my-3">
                     <div class="text-muted small text-uppercase fw-semibold mb-2">Seller hasn't accepted the return?</div>
                     <p class="text-muted small mb-2">
