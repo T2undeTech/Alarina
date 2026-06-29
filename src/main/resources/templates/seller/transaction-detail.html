@@ -763,6 +763,24 @@
 
         <div th:switch="${returnRequest.status.name()}">
             <div th:case="'REQUESTED'">
+                <!-- Obs 11 follow-on: 15-min grace countdown (seller side). Shown
+                     before any report exists, during the grace window — nudges the
+                     seller to accept before the buyer can report. No button here;
+                     the seller's action is the Accept-return form below. Same
+                     data-until / ticker as the buyer side; vanishes once grace
+                     elapses or a report is made. -->
+                <div th:if="${returnFromDispute and reportEligibleAt != null
+                             and !reportGraceElapsed
+                             and returnRequest.sellerNeverAcceptedReportedAt == null}"
+                     class="alert alert-warning small mb-3">
+                    <i class="bi bi-clock-history me-1"></i>
+                    The buyer is waiting for you to accept this return and provide a return address.
+                    Please accept below within
+                    <span class="font-monospace fw-semibold disputeResponseCountdown"
+                          th:attr="data-until=${reportEligibleAt.toString()}">—</span>
+                    — after that, the buyer can report that you haven't accepted.
+                </div>
+
                 <!-- Stage 2c hardening: the buyer reported you never provided a
                      return address (seller-never-accepted). Shown only once that
                      report exists and you haven't contested yet. Two ways out:
