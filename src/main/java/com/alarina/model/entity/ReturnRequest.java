@@ -359,8 +359,14 @@ public class ReturnRequest {
      */
     private Instant feeNotConfirmedReportedAt;
 
-    /** The seller's optional free-text note for the fee-confirm-stall report. */
-    @Column(name = "fee_not_confirmed_note", length = 2000)
+    /**
+     * The seller's optional free-text note for the fee-confirm-stall report.
+     * Mapped TEXT (not varchar) because return_requests has accumulated enough
+     * varchar(2000) note columns to hit InnoDB's 65,535-byte inline row-size
+     * limit — a plain varchar add for this column fails at DDL time. TEXT is
+     * stored off-page, so it doesn't count against the inline budget.
+     */
+    @Column(name = "fee_not_confirmed_note", columnDefinition = "TEXT")
     private String feeNotConfirmedNote;
 
     /**
