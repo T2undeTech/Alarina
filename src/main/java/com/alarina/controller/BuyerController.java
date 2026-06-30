@@ -710,6 +710,39 @@ public class BuyerController {
         return "redirect:/buyer/transactions/" + id;
     }
 
+    /**
+     * Buyer reports that the return fee the seller marked sent doesn't match what
+     * actually arrived (fee-shortfall stuck-state fix). The buyer's voice in the
+     * feeSentAt != null, feeConfirmedAt == null window — where previously they
+     * had only "confirm fee received," which they can't honestly press if the
+     * amount is short or absent. Closes the dead-end where a seller marks the fee
+     * sent but transfers less than agreed and files feeNotConfirmedReportedAt
+     * against the buyer, who had no counter-channel. Lighter mechanism (Option B):
+     * it nudges the seller to check the transfer and flags an admin, but opens no
+     * response window and arms no terminal — the success copy makes no ruling
+     * promise. Coexists with the seller's fee-confirm report (both can be true at
+     * once — that is the contested stuck-state). Service gates it to a mandated
+     * return in ACCEPTED with a seller-owed fee marked sent, not yet confirmed,
+     * and no prior dispute on this return.
+     */
+    @PostMapping("/transactions/{id}/return-report-fee-amount-disputed")
+    public String reportFeeAmountDisputed(@AuthenticationPrincipal UserPrincipal principal,
+                                          @PathVariable Long id,
+                                          @RequestParam("returnId") Long returnId,
+                                          @RequestParam(value = "note", required = false) String note,
+                                          RedirectAttributes flash) {
+        try {
+            returnService.reportFeeAmountDisputed(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Report submitted for Transaction ID: " + id
+                            + ". The seller has been asked to check the transfer, and an admin has "
+                            + "been notified.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
 
 
     // ── Helpers ──────────────────────────────────────────────────────────
