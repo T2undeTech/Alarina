@@ -1275,6 +1275,109 @@ public class ReturnService {
     }
 
     /**
+     * Fee-amount dispute (fee-shortfall stuck-state fix) — the BUYER reports that
+     * the amount that actually arrived doesn't match the agreed fee the seller
+     * marked sent. The buyer's voice in the feeSentAt != null, feeConfirmedAt ==
+     * null window, where previously they had only "confirm" — which they can't
+     * honestly press if the amount is short or absent. Closes the dead-end where
+     * a seller marks the fee sent, transfers less than agreed, and the buyer is
+     * stuck (can't confirm a false amount, couldn't report) while the seller can
+     * file feeNotConfirmedReportedAt against them.
+     *
+     * <p>GENUINELY COEXISTS with reportFeeNotConfirmed — unlike the
+     * feeStall/feeNotConfirmed pair (mutually exclusive sub-states), the seller's
+     * "buyer won't confirm" and the buyer's "the amount is wrong" are both true at
+     * once in the contested stuck-state; that simultaneity IS the contention the
+     * admin weighs, so both must persist. Writes its OWN field
+     * (feeAmountDisputedReportedAt); the idempotence guard reads only it. Does NOT
+     * require the seller's report to exist — the buyer may flag a short transfer
+     * immediately, before the seller files anything.
+     *
+     * <p>GATED: mandated return (dispute != null), ACCEPTED, the seller owes a fee
+     * (sellerOwesReturnFee), feeSentAt IS NOT NULL (there is a marked-sent transfer
+     * to dispute the amount of), and feeConfirmedAt IS NULL (the buyer hasn't
+     * confirmed — confirming asserts the amount was right, so it would be
+     * incoherent to confirm AND dispute). Buyer-only. One report per return
+     * (idempotent on its own field).
+     *
+     * <p>Lighter mechanism (Option B): an admin-attention trigger only — no
+     * response window, no contest, no terminal. The shortfall is irreducibly
+     * testimonial (no sent-amount captured, no payment rail), so an admin weighs
+     * it on evidence; the copy promises no automatic consequence.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest reportFeeAmountDisputed(Long returnId, User buyer, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException(
+                    "Only the buyer can report that the return fee amount doesn't match.");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can have a fee-amount dispute.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "A fee-amount dispute can only be made while the return is ACCEPTED (the seller "
+                            + "marked the fee sent but you haven't confirmed it). Current: " + rr.getStatus());
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee, so there is no fee amount to dispute.");
+        }
+        if (rr.getFeeSentAt() == null) {
+            throw new InvalidStateException(
+                    "The seller hasn't marked the return fee as sent yet — there is no transfer to "
+                            + "dispute. If they're stalling, report that instead.");
+        }
+        if (rr.getFeeConfirmedAt() != null) {
+            throw new InvalidStateException(
+                    "You've already confirmed the return fee — there is no amount left to dispute.");
+        }
+        if (rr.getFeeAmountDisputedReportedAt() != null) {
+            throw new InvalidStateException(
+                    "A fee-amount dispute has already been made for this return.");
+        }
+
+        rr.setFeeAmountDisputedReportedAt(Instant.now());
+        if (note != null && !note.isBlank()) {
+            rr.setFeeAmountDisputedNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Buyer reported fee-amount-dispute on mandated return: returnId={}, txId={}, "
+                + "buyerId={}", returnId, tx.getId(), buyer.getId());
+
+        // Seller prompt — names the discrepancy so they can self-cure (send the
+        // balance, or re-transfer) before an admin intervenes. No deadline or
+        // consequence: Option B arms no automatic terminal, so promising one would
+        // be false.
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Action Needed — Return Fee Amount Disputed",
+                "The buyer reports that the return shipping fee you marked sent for \""
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ") doesn't match what "
+                        + "reached them. Check the transfer and send any balance owed, or sort it out "
+                        + "with the buyer so they can confirm and ship the item back. An admin has been "
+                        + "notified.");
+
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser,
+                    "Fee-Amount Dispute on Mandated Return",
+                    "The buyer reports the return shipping fee that the seller marked sent on "
+                            + "transaction ID: " + tx.getId() + " (\"" + tx.getItemTitle() + "\") doesn't match "
+                            + "the amount that arrived. The seller marked it sent; the buyer disputes the "
+                            + "amount, so the return can't progress. No automatic action follows; review "
+                            + "and intervene if warranted (Return ID: " + rr.getId() + ").");
+        }
+
+        return saved;
+    }
+
+    /**
      * Stage 2c hardening — the SELLER contests a buyer's seller-never-accepted
      * report (asserts they did/will provide the address, or that the buyer is the
      * blocker). This is the ROUTE SWITCH, not a gate-off: setting
