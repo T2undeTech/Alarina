@@ -764,6 +764,34 @@ public class SellerController {
     }
 
     /**
+     * Seller reports that the buyer hasn't confirmed the return fee (item C, Obs 11
+     * follow-on). The mirror of the buyer's fee-stall report: there the buyer
+     * reports the seller hasn't SENT the fee; here the seller reports they've sent
+     * it but the buyer won't CONFIRM, leaving the return stuck. Lighter mechanism
+     * (Option B): it nudges the buyer and flags an admin, but opens no response
+     * window and arms no terminal — the success copy makes no ruling promise.
+     * Service gates it to a mandated return in ACCEPTED with a seller-owed fee
+     * already marked sent, not yet confirmed, and no prior report.
+     */
+    @PostMapping("/transactions/{id}/return-report-fee-not-confirmed")
+    public String reportFeeNotConfirmed(@AuthenticationPrincipal UserPrincipal principal,
+                                        @PathVariable Long id,
+                                        @RequestParam("returnId") Long returnId,
+                                        @RequestParam(value = "note", required = false) String note,
+                                        RedirectAttributes flash) {
+        try {
+            returnService.reportFeeNotConfirmed(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Report submitted for Transaction ID: " + id
+                            + ". The buyer has been asked to confirm the return fee, and an admin "
+                            + "has been notified.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
      * Builds the dispute/return overlay badge map (obs 2/3) for a user's
      * dashboard in two batch queries — txId → BadgeOverlay. Mirrors the buyer
      * dashboard; the booleans use the same shared status sets, so a row badges

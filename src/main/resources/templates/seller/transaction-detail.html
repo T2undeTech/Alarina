@@ -1053,6 +1053,55 @@
                                 <span class="fw-semibold"
                                       th:text="'NGN ' + ${#numbers.formatDecimal(returnRequest.agreedFee, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span>
                                 fee before they ship the item back.</span>
+
+                            <!-- Item C: report buyer-hasn't-confirmed-fee. The mirror of the
+                                 buyer's fee-stall report — shown once you've sent the fee but
+                                 the buyer hasn't confirmed it, leaving the return stuck. Lighter
+                                 (Option B): nudges the buyer and flags an admin, no deadline or
+                                 forfeiture. Gated on its own idempotence field; the surrounding
+                                 fee block already enforces feeSentAt != null and feeConfirmedAt
+                                 == null, but the conjuncts are stated for clarity. Hidden once
+                                 reported (shows the note below). -->
+                            <div th:if="${returnRequest.feeSentAt != null
+                                         and returnRequest.feeConfirmedAt == null
+                                         and returnRequest.feeNotConfirmedReportedAt == null}">
+                                <hr class="my-3">
+                                <div class="text-muted small text-uppercase fw-semibold mb-2">Buyer hasn't confirmed the fee?</div>
+                                <p class="text-muted small mb-2">
+                                    If you've sent the fee but the buyer hasn't confirmed receiving it — and a
+                                    reasonable time has passed — you can report it. The buyer is nudged to
+                                    confirm, and an admin is notified to look into it.
+                                </p>
+                                <form th:action="@{/seller/transactions/{id}/return-report-fee-not-confirmed(id=${tx.id})}"
+                                      method="post" class="mb-0"
+                                      data-confirm="Report that the buyer hasn't confirmed the return fee? The buyer will be nudged and an admin notified."
+                                      data-confirm-title="Report — fee not confirmed" data-confirm-label="Report"
+                                      data-confirm-variant="danger">
+                                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-semibold">Add a note
+                                            <span class="text-muted fw-normal">— optional</span></label>
+                                        <textarea name="note" class="form-control" rows="2" maxlength="2000"
+                                                  placeholder="e.g. transferred the fee 3 days ago with the reference shown, buyer hasn't confirmed or responded."></textarea>
+                                    </div>
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                                        <i class="bi bi-flag me-1"></i>Report — buyer hasn't confirmed the fee
+                                    </button>
+                                </form>
+                            </div>
+
+                            <!-- Item C: report already made. No deadline (Option B opens none);
+                                 just confirms it landed and an admin is aware. Persists while the
+                                 buyer hasn't confirmed; once they do, the whole fee block flips to
+                                 the "waiting for buyer to ship" alert and this drops out. -->
+                            <div th:if="${returnRequest.feeNotConfirmedReportedAt != null
+                                         and returnRequest.feeConfirmedAt == null}"
+                                 class="alert alert-warning small mb-0 mt-3">
+                                <i class="bi bi-flag me-1"></i>
+                                You've reported that the buyer hasn't confirmed the return fee. The buyer has
+                                been nudged to confirm it, and an admin has been notified to look into it.
+                                Once they confirm, they can ship the item back.
+                            </div>
                         </div>
                     </div>
                 </th:block>

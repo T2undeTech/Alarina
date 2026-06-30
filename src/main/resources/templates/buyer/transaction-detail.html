@@ -841,8 +841,7 @@
                              and returnRequest.sellerNeverAcceptedReportedAt == null}"
                      class="alert alert-info small mb-0 mt-3">
                     <i class="bi bi-hourglass-split me-1"></i>
-                    Giving the seller a little time to provide a return address. If they still
-                    haven't after
+                    The seller still has time to provide their return address. If they haven't done so after
                     <span class="font-monospace fw-semibold disputeResponseCountdown"
                           th:attr="data-until=${reportEligibleAt.toString()}">—</span>,
                     you'll be able to report that they haven't accepted the return.
@@ -930,6 +929,32 @@
 
                     <!-- Sent: show amount + reference, offer confirm -->
                     <div th:if="${returnRequest.feeSentAt != null}">
+                        <!-- Item C parity (C-fix-1): the seller has reported that you
+                             haven't confirmed the fee. The seller sees a "you've reported
+                             this" note on their side; without this, the buyer would have
+                             no idea a report was filed against them or that an admin is
+                             now involved. Shown once the seller reports and while the fee
+                             isn't yet confirmed (vanishes on confirm — the whole fee block
+                             closes then). Honest copy: states the report and that an admin
+                             is aware, and points to the confirm action below — NO deadline
+                             or consequence, because Item C is Option B and arms no
+                             automatic terminal, so promising escalation "within X" would
+                             be inventing a mechanism that doesn't exist. -->
+                        <div th:if="${returnRequest.feeNotConfirmedReportedAt != null
+                                     and returnRequest.feeConfirmedAt == null}"
+                             class="alert alert-warning small mb-3">
+                            <div class="fw-semibold mb-1">
+                                <i class="bi bi-flag me-1"></i>The seller reports you haven't confirmed the fee
+                            </div>
+                            <p class="mb-0">
+                                The seller has reported that they've sent the return shipping fee but you
+                                haven't confirmed receiving it, and an admin has been notified. If you've
+                                received the agreed amount shown below, confirm it so you can ship the item
+                                back. If you haven't received it — or what arrived doesn't match the agreed
+                                amount — check with the seller before confirming.
+                            </p>
+                        </div>
+
                         <p class="small text-muted mb-2">
                             The seller has transferred the return fee to you. Check it against your bank
                             using the reference below, then confirm — this unlocks shipping.
@@ -992,7 +1017,7 @@
                             <textarea name="note" class="form-control" rows="2" maxlength="2000"
                                       placeholder="e.g. seller accepted the return days ago but hasn't agreed or sent the shipping fee, not responding."></textarea>
                         </div>
-                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                        <button type="submit" class="btn btn-outline-danger btn-sm mt-2">
                             <i class="bi bi-flag me-1"></i>Report — seller hasn't sent the fee
                         </button>
                     </form>
@@ -1030,7 +1055,7 @@
                     <input type="hidden" name="returnId" th:value="${returnRequest.id}">
 
                     <!-- STANDARD_COURIER: courier + tracking number -->
-                    <div th:if="${method == 'STANDARD_COURIER'}" class="row g-3">
+                    <div th:if="${method == 'STANDARD_COURIER'}" class="row g-3 mt-3">
                         <div class="col-sm-6">
                             <label for="shipCarrierName" class="form-label small fw-semibold">Courier</label>
                             <input type="text" id="shipCarrierName" name="carrierName" class="form-control"
