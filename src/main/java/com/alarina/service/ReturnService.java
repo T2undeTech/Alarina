@@ -359,6 +359,24 @@ public class ReturnService {
             throw new EntityValidationException(
                     "A transfer reference is required when marking the fee sent.");
         }
+        // Write-once guard (fee-shortfall fix). markFeeSent predates the Stage 2c
+        // write-once-audit discipline and had no idempotence check — a re-call
+        // silently overwrote feeSentAt/feeReference. That is an audit-erasure hole:
+        // once the buyer disputes the amount (feeAmountDisputedReportedAt), the
+        // original feeReference IS the contested evidence — the record of the
+        // transfer the buyer says was short. A re-mark must not destroy it. There
+        // is no legitimate pre-dispute re-mark flow (the UI form vanishes once
+        // feeSentAt is set; the controller is one-shot; nothing internal re-calls),
+        // so this strands no one — it only blocks a crafted re-POST. The seller's
+        // cure for a shortfall is out-of-band (send the balance); the buyer's
+        // confirm then attests the amount is correct. The fee is never re-marked.
+        if (rr.getFeeSentAt() != null) {
+            throw new InvalidStateException(
+                    "The return fee has already been marked sent. If the amount was wrong, the "
+                            + "buyer can report it — the record of this transfer is kept. Send any "
+                            + "balance owed directly; the buyer confirms once they've received the "
+                            + "full agreed amount.");
+        }
 
         rr.setFeeSentAt(Instant.now());
         rr.setFeeReference(reference.trim());

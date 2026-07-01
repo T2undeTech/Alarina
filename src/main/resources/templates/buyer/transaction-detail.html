@@ -947,11 +947,10 @@
                                 <i class="bi bi-flag me-1"></i>The seller reports you haven't confirmed the fee
                             </div>
                             <p class="mb-0">
-                                The seller has reported that they've sent the return shipping fee but you
-                                haven't confirmed receiving it, and an admin has been notified. If you've
-                                received the agreed amount shown below, confirm it so you can ship the item
-                                back. If you haven't received it — or what arrived doesn't match the agreed
-                                amount — check with the seller before confirming.
+                                The seller has reported that they've sent the return shipping fee, but you haven't confirmed receiving it. An admin has been notified.
+                                If you've received the full agreed amount shown below, confirm receipt to proceed with returning the item.
+                                If you haven't received the payment, or the amount received is less than the agreed amount, do not confirm receipt. Instead, report the issue using the <span class="fw-semibold">Report – Amount Doesn't Match</span>  button below.
+
                             </p>
                         </div>
 
@@ -997,9 +996,8 @@
                             <hr class="my-3">
                             <div class="text-muted small text-uppercase fw-semibold mb-2">Amount doesn't match?</div>
                             <p class="text-muted small mb-2">
-                                If what reached you is short, wrong, or hasn't arrived at all, don't confirm —
-                                report it instead. The seller is asked to check the transfer and send any
-                                balance owed, and an admin is notified to look into it.
+                                If the payment you received is less than the agreed amount, incorrect, or hasn’t arrived at all, don’t confirm receipt, report the issue instead.
+                                The seller will be asked to check the transfer and send any outstanding balance, and an admin will be notified to review the case.
                             </p>
                             <form th:action="@{/buyer/transactions/{id}/return-report-fee-amount-disputed(id=${tx.id})}"
                                   method="post" class="mb-0"
