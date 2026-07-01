@@ -1332,6 +1332,7 @@
                      shows the "reported" note below. -->
                 <div th:if="${returnFromDispute
                              and returnRequest.wrongItemReportedAt == null
+                             and returnRequest.notArrivedReportedAt == null
                              and returnRequest.sellerWontConfirmReportedAt == null
                              and returnHoldUntil == null}">
                     <hr class="my-3">
