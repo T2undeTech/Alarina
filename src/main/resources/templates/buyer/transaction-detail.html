@@ -947,11 +947,10 @@
                                 <i class="bi bi-flag me-1"></i>The seller reports you haven't confirmed the fee
                             </div>
                             <p class="mb-0">
-                                The seller has reported that they've sent the return shipping fee but you
-                                haven't confirmed receiving it, and an admin has been notified. If you've
-                                received the agreed amount shown below, confirm it so you can ship the item
-                                back. If you haven't received it — or what arrived doesn't match the agreed
-                                amount — check with the seller before confirming.
+                                The seller has reported that they've sent the return shipping fee, but you haven't confirmed receiving it. An admin has been notified.
+                                If you've received the full agreed amount shown below, confirm receipt to proceed with returning the item.
+                                If you haven't received the payment, or the amount received is less than the agreed amount, do not confirm receipt. Instead, report the issue using the <span class="fw-semibold">Report – Amount Doesn't Match</span>  button below.
+
                             </p>
                         </div>
 
@@ -977,6 +976,60 @@
                                 <i class="bi bi-check2-circle me-1"></i>Confirm fee received
                             </button>
                         </form>
+
+                        <!-- Piece 2 (fee-shortfall fix): the buyer's "the amount doesn't
+                             match" action. The honest second option alongside Confirm —
+                             if what arrived is short, wrong, or absent, the buyer can't
+                             truthfully confirm (confirming asserts they got the agreed
+                             amount), and previously had no other move while the seller
+                             could file a fee-confirm report against them. Available
+                             whenever the fee is marked sent and not yet confirmed,
+                             independent of whether the seller has filed their own report
+                             (the buyer may notice a short transfer first). Coexists with
+                             the seller's report — both true at once is the contested
+                             stuck-state. Lighter (Option B): nudges the seller and flags
+                             an admin, no deadline or forfeiture, so the copy promises no
+                             ruling. Hidden once filed (shows the note below). -->
+                        <div th:if="${returnRequest.feeSentAt != null
+                                     and returnRequest.feeConfirmedAt == null
+                                     and returnRequest.feeAmountDisputedReportedAt == null}">
+                            <hr class="my-3">
+                            <div class="text-muted small text-uppercase fw-semibold mb-2">Amount doesn't match?</div>
+                            <p class="text-muted small mb-2">
+                                If the payment you received is less than the agreed amount, incorrect, or hasn’t arrived at all, don’t confirm receipt, report the issue instead.
+                                The seller will be asked to check the transfer and send any outstanding balance, and an admin will be notified to review the case.
+                            </p>
+                            <form th:action="@{/buyer/transactions/{id}/return-report-fee-amount-disputed(id=${tx.id})}"
+                                  method="post" class="mb-0"
+                                  data-confirm="Report that the return fee amount doesn't match what arrived? The seller will be asked to check the transfer and an admin notified."
+                                  data-confirm-title="Report — amount doesn't match" data-confirm-label="Report"
+                                  data-confirm-variant="danger">
+                                <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                                <div class="mb-2">
+                                    <label class="form-label small fw-semibold">Add a note
+                                        <span class="text-muted fw-normal">— optional</span></label>
+                                    <textarea name="note" class="form-control" rows="2" maxlength="2000"
+                                              placeholder="e.g. agreed NGN 5,000 but only NGN 3,000 arrived, or nothing has come through despite the reference shown."></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-outline-danger btn-sm">
+                                    <i class="bi bi-flag me-1"></i>Report — amount doesn't match
+                                </button>
+                            </form>
+                        </div>
+
+                        <!-- Piece 2: dispute already filed. No deadline (Option B opens
+                             none); confirms it landed and an admin is aware. Persists
+                             while unconfirmed; once the buyer confirms the fee, the whole
+                             fee block closes and this drops out. -->
+                        <div th:if="${returnRequest.feeAmountDisputedReportedAt != null
+                                     and returnRequest.feeConfirmedAt == null}"
+                             class="alert alert-warning small mb-0 mt-3">
+                            <i class="bi bi-flag me-1"></i>
+                            You've reported that the return fee amount doesn't match what arrived. The seller
+                            has been asked to check the transfer and send any balance owed, and an admin has
+                            been notified to look into it. Once it's sorted and you've received the agreed
+                            amount, confirm it above to ship the item back.
+                        </div>
                     </div>
                 </div>
 

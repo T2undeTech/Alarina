@@ -370,6 +370,49 @@ public class ReturnRequest {
     private String feeNotConfirmedNote;
 
     /**
+     * Fee-amount dispute (fee-shortfall stuck-state fix) -- the BUYER reports that
+     * the amount that actually arrived doesn't match the agreed fee the seller
+     * marked sent. The buyer's counterpart to the seller's feeNotConfirmedReportedAt,
+     * in the same feeSentAt != null, feeConfirmedAt == null window.
+     *
+     * <p>Closes a real dead-end: when a seller marks the fee sent but transfers
+     * less than agreed (or nothing), the buyer can't honestly confirm (confirming
+     * asserts the agreed amount was received) and previously had no other action,
+     * while the seller could file feeNotConfirmedReportedAt against them. This flag
+     * is the buyer's voice in that window.
+     *
+     * <p>The handshake captures no sent-amount (markFeeSent records only feeSentAt
+     * plus a free-text feeReference, no figure), and there is no payment rail, so a
+     * shortfall is irreducibly the buyer's claim against the seller's: testimony
+     * an admin weighs, not a discrepancy the system can compute. Hence a report
+     * flag, not an automatic check.
+     *
+     * <p>A SEPARATE field from feeNotConfirmedReportedAt, and here the separation
+     * is at its strongest: the two GENUINELY COEXIST. "Seller says buyer won't
+     * confirm" and "buyer says the amount is wrong" are both true at once in the
+     * contested stuck-state -- that is the contention itself -- so the admin must
+     * see both halves. Each idempotence guard reads only its own field.
+     *
+     * <p>Does NOT require the seller's report to exist: the buyer may notice a
+     * short transfer and flag it immediately, before the seller files anything. It
+     * stands alone on feeSentAt != null and feeConfirmedAt == null, and composes
+     * with the seller's report when both are present.
+     *
+     * <p>Lighter mechanism (Option B), like the sibling fee reports: an
+     * admin-attention trigger only, with no response window, no contest, no
+     * terminal. Write-once audit; nullable (ddl-safe).
+     */
+    private Instant feeAmountDisputedReportedAt;
+
+    /**
+     * The buyer's optional free-text note for the fee-amount dispute. TEXT (not
+     * varchar) per the return_requests row-size rule -- the table is at InnoDB's
+     * inline 65,535-byte ceiling, so all note columns here are off-page TEXT.
+     */
+    @Column(name = "fee_amount_disputed_note", columnDefinition = "TEXT")
+    private String feeAmountDisputedNote;
+
+    /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
      * analogue of the forward PICKUP collection code. Generated when the buyer
      * marks the return shipped; the buyer conveys it to the seller, who enters
@@ -535,6 +578,12 @@ public class ReturnRequest {
 
     public String getFeeNotConfirmedNote() { return feeNotConfirmedNote; }
     public void setFeeNotConfirmedNote(String feeNotConfirmedNote) { this.feeNotConfirmedNote = feeNotConfirmedNote; }
+
+    public Instant getFeeAmountDisputedReportedAt() { return feeAmountDisputedReportedAt; }
+    public void setFeeAmountDisputedReportedAt(Instant feeAmountDisputedReportedAt) { this.feeAmountDisputedReportedAt = feeAmountDisputedReportedAt; }
+
+    public String getFeeAmountDisputedNote() { return feeAmountDisputedNote; }
+    public void setFeeAmountDisputedNote(String feeAmountDisputedNote) { this.feeAmountDisputedNote = feeAmountDisputedNote; }
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }

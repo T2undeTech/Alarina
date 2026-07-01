@@ -1102,6 +1102,33 @@
                                 been nudged to confirm it, and an admin has been notified to look into it.
                                 Once they confirm, they can ship the item back.
                             </div>
+
+                            <!-- Fee-shortfall fix (seller visibility of the buyer's amount
+                                 dispute). The buyer says the amount that reached them doesn't
+                                 match what was marked sent. Shown so the seller knows the buyer
+                                 is actively contesting the amount, not merely silent, and what
+                                 to do. Coexists with the seller's own "buyer won't confirm" note
+                                 above (both true at once is the contested stuck-state). Gated
+                                 independently of the seller's own report; vanishes on confirm
+                                 with the rest of the block. Option B: points at the out-of-band
+                                 cure, no ruling promise. Shows the buyer's note if present. -->
+                            <div th:if="${returnRequest.feeAmountDisputedReportedAt != null
+                                         and returnRequest.feeConfirmedAt == null}"
+                                 class="alert alert-warning small mb-0 mt-3">
+                                <div class="fw-semibold mb-1">
+                                    <i class="bi bi-flag me-1"></i>The buyer says the fee amount doesn't match
+                                </div>
+                                <p class="mb-0">
+                                    The buyer reports that the return shipping fee that reached them doesn't
+                                    match the agreed amount: short, wrong, or not arrived. Check the transfer
+                                    and send any balance owed directly to the buyer, then they can confirm the
+                                    fee and ship the item back. An admin has been notified.
+                                </p>
+                                <p th:if="${returnRequest.feeAmountDisputedNote != null
+                                           and !returnRequest.feeAmountDisputedNote.isBlank()}"
+                                   class="mb-0 mt-2 fst-italic"
+                                   th:text="'Buyer note: ' + ${returnRequest.feeAmountDisputedNote}">Buyer note: ...</p>
+                            </div>
                         </div>
                     </div>
                 </th:block>
