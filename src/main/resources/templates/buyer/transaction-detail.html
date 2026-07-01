@@ -1282,6 +1282,46 @@
             </div>
 
             <div th:case="'IN_TRANSIT'">
+                <!-- 2a (not-arrived coherence): the seller has reported that the
+                     returned item hasn't reached them. Placed INSIDE the IN_TRANSIT
+                     case, not the shared header, deliberately: notArrivedReportedAt is
+                     write-once (persists as audit, never cleared), and the service
+                     only sets it while status == IN_TRANSIT. Gating the panel on the
+                     IN_TRANSIT case scopes its visibility to the report's live state,
+                     so it vanishes structurally when the return moves to COMPLETED/
+                     REJECTED — without the flag clearing. A shared-header placement
+                     gated only on notArrivedReportedAt != null would keep rendering on
+                     a completed return (stale-panel trap).
+                     Copy is honest to what reportReturnNotArrived actually does: it is
+                     an Option-B trigger — sets the timestamp/note and notifies the
+                     buyer + admins, and arms NO automatic consequence. It does NOT
+                     pause the refund, set a hold, open a deadline, or re-open the
+                     dispute (unlike the wrong-item panel, whose "refund paused" copy
+                     reflects a different mechanism). So this must NOT claim any of
+                     those. The buyer's real recourse is the dispute thread above (add
+                     evidence, e.g. tracking showing delivery) and the notified admin;
+                     the "Seller hasn't confirmed?" card is hidden once this report
+                     exists (2b), so it is deliberately not offered as recourse here. -->
+                <div th:if="${returnRequest.notArrivedReportedAt != null}"
+                     class="border border-warning rounded p-3 mb-3" style="background:#fff8ec;">
+                    <div class="fw-semibold mb-1 text-dark">
+                        <i class="bi bi-exclamation-triangle me-1 text-warning"></i>The seller reports the item hasn't arrived
+                    </div>
+                    <p class="small text-muted mb-2">
+                        The seller has reported that the returned item has not yet been received. An admin has been notified.
+                        If you have evidence that the item was delivered, such as a tracking update,
+                        delivery confirmation, photo, or video, please add it to the dispute conversation above
+                        so the admin can consider it during the review.
+
+                    </p>
+                    <div class="border rounded p-2 bg-white" th:if="${returnRequest.notArrivedNote != null}">
+                        <div class="text-muted small text-uppercase fw-semibold">What the seller reported</div>
+                        <div th:text="${returnRequest.notArrivedNote}">Note</div>
+                    </div>
+                    <div class="small text-muted mt-2 mb-0"
+                         th:text="'Reported ' + ${#temporals.format(returnRequest.notArrivedReportedAt, 'd MMM yyyy, HH:mm')}">when</div>
+                </div>
+
                 <!-- Stage 2c: delivery hold notice. An admin has paused this return
                      because the item may still be in transit (courier delay). Shown
                      first in the branch; both parties see the same notice. While held,
@@ -1332,6 +1372,7 @@
                      shows the "reported" note below. -->
                 <div th:if="${returnFromDispute
                              and returnRequest.wrongItemReportedAt == null
+                             and returnRequest.notArrivedReportedAt == null
                              and returnRequest.sellerWontConfirmReportedAt == null
                              and returnHoldUntil == null}">
                     <hr class="my-3">
