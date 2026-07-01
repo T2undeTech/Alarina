@@ -787,32 +787,15 @@
 
         </div>
 
-        <!-- Seller's wrong-item report (report-window redesign): when the seller
+        <!-- Seller's wrong-item report (report-window redesign). NOTE: the panel
+             itself has MOVED inside the IN_TRANSIT th:case below (staleness fix,
+             sibling of 2a; rationale at the panel). Original note: when the seller
              reports the returned item doesn't match what was expected, the buyer's
              refund is paused while it's reviewed. The buyer MUST see the claim —
              the harm here is a silent stall on their refund, so this is shown the
              moment the report exists, with neutral (non-accusatory) copy. The
              admin gates whether it escalates to re-judgment; if it does, the
              dispute card's "your response is needed" prompt is the second beat. -->
-        <div th:if="${returnRequest.wrongItemReportedAt != null}"
-             class="border border-warning rounded p-3 mb-3" style="background:#fff8ec;">
-            <div class="fw-semibold mb-1 text-dark">
-                <i class="bi bi-exclamation-triangle me-1 text-warning"></i>The seller has reported a problem with your return
-            </div>
-            <p class="small text-muted mb-2">
-                The seller has reported that the returned item does not match what was expected.
-                While this issue is being reviewed, your refund has been paused.
-                An admin will investigate the report. If the review proceeds, you will be asked to respond to the dispute above, where you can provide your side of the story.
-
-            </p>
-            <div class="border rounded p-2 bg-white" th:if="${returnRequest.wrongItemNote != null}">
-                <div class="text-muted small text-uppercase fw-semibold">What the seller reported</div>
-                <div th:text="${returnRequest.wrongItemNote}">Note</div>
-            </div>
-            <div class="small text-muted mt-2 mb-0"
-                 th:text="'Reported ' + ${#temporals.format(returnRequest.wrongItemReportedAt, 'd MMM yyyy, HH:mm')}">when</div>
-        </div>
-
         <div th:switch="${returnRequest.status.name()}">
             <div th:case="'REQUESTED'">
                 <div class="alert alert-light border small mb-0">
@@ -1282,6 +1265,37 @@
             </div>
 
             <div th:case="'IN_TRANSIT'">
+                <!-- Seller's wrong-item report, MOVED here from the shared Return
+                     header (staleness fix, sibling of 2a). wrongItemReportedAt is
+                     write-once and its live window is exactly IN_TRANSIT:
+                     reportWrongItem only fires in IN_TRANSIT, re-judgment requires
+                     IN_TRANSIT, and both exits leave the case (seller-withdrawal
+                     confirm goes to COMPLETED, where "refund paused" would be false
+                     while the refund is actually processing; a bad-return
+                     re-judgment goes to VOIDED, where the dispute Outcome card
+                     carries the context). Scoping to the case makes the panel
+                     vanish structurally on exit, same placement discipline as 2a.
+                     Cannot co-render with the not-arrived panel below: filing
+                     wrong-item clears a prior not-arrived report (supersession),
+                     and not-arrived refuses while wrong-item is set. -->
+                <div th:if="${returnRequest.wrongItemReportedAt != null}"
+                     class="border border-warning rounded p-3 mb-3" style="background:#fff8ec;">
+                    <div class="fw-semibold mb-1 text-dark">
+                        <i class="bi bi-exclamation-triangle me-1 text-warning"></i>The seller has reported a problem with your return
+                    </div>
+                    <p class="small text-muted mb-2">
+                        The seller has reported that the returned item does not match what was expected.
+                        While this issue is being reviewed, your refund has been paused.
+                        An admin will investigate the report. If the review proceeds, you will be asked to respond to the dispute above, where you can provide your side of the story.
+                    </p>
+                    <div class="border rounded p-2 bg-white" th:if="${returnRequest.wrongItemNote != null}">
+                        <div class="text-muted small text-uppercase fw-semibold">What the seller reported</div>
+                        <div th:text="${returnRequest.wrongItemNote}">Note</div>
+                    </div>
+                    <div class="small text-muted mt-2 mb-0"
+                         th:text="'Reported ' + ${#temporals.format(returnRequest.wrongItemReportedAt, 'd MMM yyyy, HH:mm')}">when</div>
+                </div>
+
                 <!-- 2a (not-arrived coherence): the seller has reported that the
                      returned item hasn't reached them. Placed INSIDE the IN_TRANSIT
                      case, not the shared header, deliberately: notArrivedReportedAt is
