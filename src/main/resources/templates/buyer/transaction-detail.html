@@ -1013,6 +1013,44 @@
                             been notified to look into it. Once it's sorted and you've received the agreed
                             amount, confirm it above to ship the item back.
                         </div>
+
+                        <!-- Proof-upload: buyer's fee-transfer evidence channel
+                             (FEE_TRANSFER_PROOF). CONTESTED-ONLY: shown when the fee
+                             was marked sent, is unconfirmed, and at least one
+                             contested-fee report exists (seller's won't-confirm or
+                             buyer's amount-dispute). Never offered for a never-sent
+                             stall — there is no transfer to prove. Matches the
+                             EvidenceService gate exactly. -->
+                        <div th:if="${returnRequest.feeNotConfirmedReportedAt != null
+                                     or returnRequest.feeAmountDisputedReportedAt != null}">
+                            <hr class="my-3">
+                            <div class="text-muted small text-uppercase fw-semibold mb-2">Add proof of what arrived</div>
+                            <p class="small text-muted mb-2">
+                                Since the fee is in question, you can upload evidence of what
+                                actually reached your account — a bank statement screenshot or
+                                transaction receipt. The admin reviewing the case will see it.
+                            </p>
+                            <form th:action="@{/buyer/transactions/{id}/return-evidence(id=${tx.id})}"
+                                  method="post" enctype="multipart/form-data" class="mb-0"
+                                  data-confirm="Upload this file as evidence? It becomes a permanent part of the return's record."
+                                  data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                                <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                                <div class="mb-2">
+                                    <input type="file" name="file" class="form-control form-control-sm"
+                                           accept=".pdf,.jpg,.jpeg,.png" required>
+                                    <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label small fw-semibold">Caption
+                                        <span class="text-muted fw-normal">— optional</span></label>
+                                    <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                                              placeholder="e.g. bank alert showing NGN 3,000 received, not the agreed NGN 5,000."></textarea>
+                                </div>
+                                <button type="submit" class="btn btn-outline-secondary btn-sm">
+                                    <i class="bi bi-paperclip me-1"></i>Upload evidence
+                                </button>
+                            </form>
+                        </div>
                     </div>
                 </div>
 
@@ -1294,6 +1332,38 @@
                     </div>
                     <div class="small text-muted mt-2 mb-0"
                          th:text="'Reported ' + ${#temporals.format(returnRequest.wrongItemReportedAt, 'd MMM yyyy, HH:mm')}">when</div>
+
+                    <!-- Proof-upload: buyer's return-contents channel
+                         (RETURN_CONTENTS_PROOF) — proof of what was actually sent
+                         back, answering the seller's wrong-item claim. Purpose is
+                         derived server-side; write-once. -->
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Add proof of what you sent</div>
+                    <p class="small text-muted mb-2">
+                        If you have evidence of what you shipped back — photos of the item
+                        packed, a video still, the courier receipt — upload it here so the
+                        admin can weigh it against the seller's report.
+                    </p>
+                    <form th:action="@{/buyer/transactions/{id}/return-evidence(id=${tx.id})}"
+                          method="post" enctype="multipart/form-data" class="mb-0"
+                          data-confirm="Upload this file as evidence? It becomes a permanent part of the return's record."
+                          data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <input type="file" name="file" class="form-control form-control-sm"
+                                   accept=".pdf,.jpg,.jpeg,.png" required>
+                            <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Caption
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. the item photographed and boxed before shipping."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-paperclip me-1"></i>Upload evidence
+                        </button>
+                    </form>
                 </div>
 
                 <!-- 2a (not-arrived coherence): the seller has reported that the
@@ -1334,6 +1404,37 @@
                     </div>
                     <div class="small text-muted mt-2 mb-0"
                          th:text="'Reported ' + ${#temporals.format(returnRequest.notArrivedReportedAt, 'd MMM yyyy, HH:mm')}">when</div>
+
+                    <!-- Proof-upload: buyer's delivery-proof channel (DELIVERY_PROOF).
+                         Purpose is derived server-side from this exact state; the form
+                         only offers the action. PDF/JPG/PNG, max 10MB, write-once. -->
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Add proof of delivery</div>
+                    <p class="small text-muted mb-2">
+                        If you have evidence the item was delivered — a tracking screenshot, a
+                        delivery confirmation, a photo — upload it here. It becomes part of the
+                        return's record and the admin reviewing the case will see it.
+                    </p>
+                    <form th:action="@{/buyer/transactions/{id}/return-evidence(id=${tx.id})}"
+                          method="post" enctype="multipart/form-data" class="mb-0"
+                          data-confirm="Upload this file as evidence? It becomes a permanent part of the return's record."
+                          data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <input type="file" name="file" class="form-control form-control-sm"
+                                   accept=".pdf,.jpg,.jpeg,.png" required>
+                            <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Caption
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. courier tracking page showing Delivered on 28 Jun."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-paperclip me-1"></i>Upload evidence
+                        </button>
+                    </form>
                 </div>
 
                 <!-- Stage 2c: delivery hold notice. An admin has paused this return
