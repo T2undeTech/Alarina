@@ -1,0 +1,157 @@
+package com.alarina.service;
+
+import com.alarina.exception.EntityValidationException;
+import com.alarina.exception.InvalidStateException;
+import com.alarina.model.entity.EvidenceFile;
+import com.alarina.model.entity.ReturnRequest;
+import com.alarina.model.entity.Transaction;
+import com.alarina.model.entity.User;
+import com.alarina.model.enums.EvidencePurpose;
+import com.alarina.model.enums.ReturnStatus;
+import com.alarina.repository.EvidenceFileRepository;
+import com.alarina.repository.ReturnRequestRepository;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+/**
+ * Evidence upload for the mandated-return report cluster (proof-upload stage).
+ * The PURPOSE of each file is derived SERVER-SIDE from who is uploading and
+ * what state the return is in — never trusted from the form. Rows are
+ * write-once audit records: no party-facing delete or replace.
+ *
+ * <p>Channels (all mandated-return only):
+ * <ul>
+ *   <li>Buyer, IN_TRANSIT, not-arrived report live  -> DELIVERY_PROOF</li>
+ *   <li>Buyer, IN_TRANSIT, wrong-item report live   -> RETURN_CONTENTS_PROOF</li>
+ *   <li>Seller, IN_TRANSIT, wrong-item report live  -> WRONG_ITEM_PROOF</li>
+ *   <li>Either party, ACCEPTED, CONTESTED fee state -> FEE_TRANSFER_PROOF</li>
+ * </ul>
+ *
+ * <p>The FEE_TRANSFER_PROOF gate is CONTESTED-ONLY: the fee was marked sent
+ * (feeSentAt != null), not yet confirmed, and at least one of the two
+ * contested-fee reports exists (seller's won't-confirm or buyer's
+ * amount-dispute). A never-sent fee stall is deliberately EXCLUDED — there is
+ * no transfer to prove, and feeSentAt == null is already dispositive
+ * non-performance (contested vs non-performance distinction).
+ */
+@Service
+public class EvidenceService {
+
+    private static final Logger log = LoggerFactory.getLogger(EvidenceService.class);
+
+    /** Max files one party may attach to one return. */
+    private static final int MAX_FILES_PER_PARTY = 5;
+
+    private final EvidenceFileRepository evidenceFileRepository;
+    private final ReturnRequestRepository returnRequestRepository;
+    private final CloudinaryStorageService storageService;
+    private final ReturnService returnService;
+
+    public EvidenceService(EvidenceFileRepository evidenceFileRepository,
+                           ReturnRequestRepository returnRequestRepository,
+                           CloudinaryStorageService storageService,
+                           ReturnService returnService) {
+        this.evidenceFileRepository = evidenceFileRepository;
+        this.returnRequestRepository = returnRequestRepository;
+        this.storageService = storageService;
+        this.returnService = returnService;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public EvidenceFile uploadEvidence(Long returnId, User actor,
+                                       MultipartFile file, String caption) {
+        ReturnRequest rr = returnRequestRepository.findById(returnId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Return not found: " + returnId));
+        Transaction tx = rr.getTransaction();
+
+        boolean isBuyer = tx.getBuyer().getId().equals(actor.getId());
+        boolean isSeller = tx.getSeller().getId().equals(actor.getId());
+        if (!isBuyer && !isSeller) {
+            throw new AccessDeniedException(
+                    "Only the buyer or seller can upload evidence on this return.");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Evidence can only be uploaded on a dispute-mandated return.");
+        }
+
+        EvidencePurpose purpose = derivePurpose(rr, isBuyer);
+        if (purpose == null) {
+            throw new InvalidStateException(
+                    "There is no open evidence request for you on this return right now. "
+                            + "Evidence can be added while a report that concerns you is "
+                            + "under review.");
+        }
+
+        long already = evidenceFileRepository
+                .countByReturnRequestIdAndUploadedById(returnId, actor.getId());
+        if (already >= MAX_FILES_PER_PARTY) {
+            throw new InvalidStateException(
+                    "You have reached the limit of " + MAX_FILES_PER_PARTY
+                            + " evidence files on this return.");
+        }
+
+        CloudinaryStorageService.StoredFile stored =
+                storageService.upload(file, "evidence/return-" + returnId);
+
+        EvidenceFile ev = new EvidenceFile();
+        ev.setReturnRequest(rr);
+        ev.setUploadedBy(actor);
+        ev.setPurpose(purpose);
+        ev.setPublicId(stored.publicId());
+        ev.setResourceType(stored.resourceType());
+        ev.setFormat(stored.format());
+        ev.setDetectedMime(stored.detectedMime());
+        if (caption != null && !caption.isBlank()) {
+            ev.setCaption(caption.trim());
+        }
+        EvidenceFile saved = evidenceFileRepository.save(ev);
+
+        log.info("Evidence uploaded: evidenceId={}, returnId={}, txId={}, userId={}, purpose={}",
+                saved.getId(), returnId, tx.getId(), actor.getId(), purpose);
+
+        return saved;
+    }
+
+    /**
+     * The single source of "which evidence channel is open for this party
+     * right now." Returns null when none is — the caller turns that into a
+     * refusal. Wrong-item and not-arrived cannot both be set at one instant
+     * (supersession one way, hard refusal the other), so the buyer branch
+     * cannot be ambiguous.
+     */
+    private EvidencePurpose derivePurpose(ReturnRequest rr, boolean isBuyer) {
+        if (rr.getStatus() == ReturnStatus.IN_TRANSIT) {
+            if (isBuyer && rr.getNotArrivedReportedAt() != null) {
+                return EvidencePurpose.DELIVERY_PROOF;
+            }
+            if (isBuyer && rr.getWrongItemReportedAt() != null) {
+                return EvidencePurpose.RETURN_CONTENTS_PROOF;
+            }
+            if (!isBuyer && rr.getWrongItemReportedAt() != null) {
+                return EvidencePurpose.WRONG_ITEM_PROOF;
+            }
+        }
+        if (rr.getStatus() == ReturnStatus.ACCEPTED
+                && returnService.sellerOwesReturnFee(rr)
+                && rr.getFeeSentAt() != null
+                && rr.getFeeConfirmedAt() == null
+                && (rr.getFeeNotConfirmedReportedAt() != null
+                || rr.getFeeAmountDisputedReportedAt() != null)) {
+            return EvidencePurpose.FEE_TRANSFER_PROOF;
+        }
+        return null;
+    }
+
+    /** All evidence on a return, oldest first (party pages + admin display). */
+    @Transactional(readOnly = true)
+    public List<EvidenceFile> listForReturn(Long returnId) {
+        return evidenceFileRepository.findByReturnRequestIdOrderByUploadedAtAsc(returnId);
+    }
+}
