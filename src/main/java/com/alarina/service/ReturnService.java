@@ -2303,7 +2303,7 @@ public class ReturnService {
      * buyer ships directly. PICKUP is handled separately in the gate (no
      * logistics, no fee regardless of fault).
      */
-    private boolean sellerOwesReturnFee(ReturnRequest rr) {
+    public boolean sellerOwesReturnFee(ReturnRequest rr) {
         FaultType fault = rr.getFaultType();
         return fault == FaultType.SELLER_FAULT || fault == FaultType.SHARED;
     }
