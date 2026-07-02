@@ -1129,6 +1129,46 @@
                                    class="mb-0 mt-2 fst-italic"
                                    th:text="'Buyer note: ' + ${returnRequest.feeAmountDisputedNote}">Buyer note: ...</p>
                             </div>
+
+                            <!-- Proof-upload: seller's fee-transfer evidence channel
+                                 (FEE_TRANSFER_PROOF). CONTESTED-ONLY: this sits inside
+                                 the feeSentAt != null step and the unconfirmed block,
+                                 and additionally requires a contested-fee report
+                                 (your won't-confirm report or the buyer's amount
+                                 dispute). Never shown for a never-sent stall — there
+                                 is no transfer to prove. Matches the EvidenceService
+                                 gate exactly. -->
+                            <div th:if="${returnRequest.feeNotConfirmedReportedAt != null
+                                         or returnRequest.feeAmountDisputedReportedAt != null}">
+                                <hr class="my-3">
+                                <div class="text-muted small text-uppercase fw-semibold mb-2">Add proof of your transfer</div>
+                                <p class="text-muted small mb-2">
+                                    Since the fee is in question, you can upload evidence of the
+                                    transfer you made — a bank receipt, debit alert, or transfer
+                                    confirmation showing the amount and reference. The admin
+                                    reviewing the case will see it.
+                                </p>
+                                <form th:action="@{/seller/transactions/{id}/return-evidence(id=${tx.id})}"
+                                      method="post" enctype="multipart/form-data" class="mb-0"
+                                      data-confirm="Upload this file as evidence? It becomes a permanent part of the return's record."
+                                      data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                                    <div class="mb-2">
+                                        <input type="file" name="file" class="form-control form-control-sm"
+                                               accept=".pdf,.jpg,.jpeg,.png" required>
+                                        <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-semibold">Caption
+                                            <span class="text-muted fw-normal">— optional</span></label>
+                                        <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                                                  placeholder="e.g. bank receipt showing NGN 5,000 sent with the reference above."></textarea>
+                                    </div>
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm">
+                                        <i class="bi bi-paperclip me-1"></i>Upload evidence
+                                    </button>
+                                </form>
+                            </div>
                         </div>
                     </div>
                 </th:block>
@@ -1348,6 +1388,41 @@
                     An admin has reopened the dispute regarding your wrong-item report and is reviewing it together with the buyer's response.
                     The outcome will be decided by the admin, so receipt cannot be confirmed while the case is under review.
 
+                </div>
+
+                <!-- Proof-upload: seller's wrong-item evidence channel
+                     (WRONG_ITEM_PROOF). Shown while a wrong-item report exists,
+                     both pending AND during re-judgment (the admin weighing the
+                     claim is exactly who needs the photos). Purpose is derived
+                     server-side by EvidenceService from this state; write-once. -->
+                <div th:if="${returnRequest.wrongItemReportedAt != null}">
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Add proof of what arrived</div>
+                    <p class="text-muted small mb-2">
+                        Upload evidence of what was actually in the package — photos of the item
+                        received, the packaging, or the empty box. The admin reviewing your
+                        wrong-item report will see it alongside the buyer's evidence.
+                    </p>
+                    <form th:action="@{/seller/transactions/{id}/return-evidence(id=${tx.id})}"
+                          method="post" enctype="multipart/form-data" class="mb-3"
+                          data-confirm="Upload this file as evidence? It becomes a permanent part of the return's record."
+                          data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <input type="file" name="file" class="form-control form-control-sm"
+                                   accept=".pdf,.jpg,.jpeg,.png" required>
+                            <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Caption
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. photo of the item that arrived — not the phone that was sold."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-paperclip me-1"></i>Upload evidence
+                        </button>
+                    </form>
                 </div>
 
                 <!-- Stage 2c hardening: report the returned item hasn't arrived.
