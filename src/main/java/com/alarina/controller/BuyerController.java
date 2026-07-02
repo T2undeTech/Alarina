@@ -66,6 +66,7 @@ public class BuyerController {
                            DisputeService disputeService,
                            CancellationService cancellationService,
                            ReturnService returnService,
+                           com.alarina.service.EvidenceService evidenceService,
                            com.alarina.web.TransactionBadgeHelper txBadge) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
@@ -74,6 +75,7 @@ public class BuyerController {
         this.disputeService = disputeService;
         this.cancellationService = cancellationService;
         this.returnService = returnService;
+        this.evidenceService = evidenceService;
         this.txBadge = txBadge;
     }
 
@@ -738,6 +740,33 @@ public class BuyerController {
                     "Report submitted for Transaction ID: " + id
                             + ". The seller has been asked to check the transfer, and an admin has "
                             + "been notified.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer uploads an evidence file on a mandated return (proof-upload stage).
+     * The evidence PURPOSE is derived server-side by EvidenceService from the
+     * return's report state (delivery proof for a not-arrived report; return-
+     * contents proof for a wrong-item report; fee-transfer proof in a contested
+     * fee state) — never trusted from the form. Tika-validated, stored on
+     * Cloudinary as an authenticated asset; write-once (no delete endpoint).
+     */
+    @PostMapping("/transactions/{id}/return-evidence")
+    public String uploadReturnEvidence(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       @RequestParam("returnId") Long returnId,
+                                       @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                                       @RequestParam(value = "caption", required = false) String caption,
+                                       RedirectAttributes flash) {
+        try {
+            evidenceService.uploadEvidence(returnId, principal.getUser(), file, caption);
+            flash.addFlashAttribute("successMessage",
+                    "Evidence uploaded for Transaction ID: " + id
+                            + ". It is now part of the return's record and visible to the admin "
+                            + "reviewing the case.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
