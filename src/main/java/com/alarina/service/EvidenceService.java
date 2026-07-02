@@ -152,6 +152,37 @@ public class EvidenceService {
     /** All evidence on a return, oldest first (party pages + admin display). */
     @Transactional(readOnly = true)
     public List<EvidenceFile> listForReturn(Long returnId) {
-        return evidenceFileRepository.findByReturnRequestIdOrderByUploadedAtAsc(returnId);
+        return evidenceFileRepository.findWithUploaderByReturnRequestId(returnId);
+    }
+
+    /**
+     * A fresh TIME-LIMITED view link for one evidence file, for an authorized
+     * viewer. Authorization: the transaction's buyer, seller, or an admin —
+     * the same party-or-admin shape as fetchForViewer. The evidence must
+     * belong to the transaction named in the URL (txId), so a link can't be
+     * replayed across transactions. The link itself expires ~10 minutes after
+     * generation; nothing is persisted.
+     */
+    @Transactional(readOnly = true)
+    public String timedViewUrlFor(Long evidenceId, Long txId, User viewer) {
+        EvidenceFile ev = evidenceFileRepository.findById(evidenceId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Evidence not found: " + evidenceId));
+        ReturnRequest rr = ev.getReturnRequest();
+        Transaction tx = rr.getTransaction();
+        if (!tx.getId().equals(txId)) {
+            throw new EntityValidationException(
+                    "That evidence does not belong to this transaction.");
+        }
+        boolean isParty = tx.getBuyer().getId().equals(viewer.getId())
+                || tx.getSeller().getId().equals(viewer.getId());
+        boolean isAdmin = viewer.getRole() != null
+                && viewer.getRole().name().equals("ADMIN");
+        if (!isParty && !isAdmin) {
+            throw new AccessDeniedException(
+                    "You don't have access to this evidence.");
+        }
+        return storageService.timedViewUrl(
+                ev.getPublicId(), ev.getFormat(), ev.getResourceType());
     }
 }
