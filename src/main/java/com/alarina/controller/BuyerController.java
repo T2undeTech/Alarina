@@ -246,6 +246,12 @@ public class BuyerController {
             model.addAttribute("returnFeeOwed",
                     returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
 
+            // Proof-upload: evidence on the return (empty list when none). The
+            // uploader is join-fetched so the template can name them.
+            model.addAttribute("evidenceFiles",
+                    returnSummary.map(s -> evidenceService.listForReturn(s.request().getId()))
+                            .orElse(List.of()));
+
             // obs 2/3: complete the overlay — return leg uses the in-progress set.
             boolean overlayAwaitingReturn = returnSummary
                     .map(s -> ReturnService.IN_PROGRESS_RETURN_STATUSES.contains(
@@ -771,6 +777,27 @@ public class BuyerController {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
         return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer views one evidence file: authorization checked (party-or-admin,
+     * evidence-belongs-to-transaction), then redirect to a freshly generated
+     * time-limited Cloudinary link (~10 min). Nothing is persisted; the
+     * Cloudinary URL never appears in a template.
+     */
+    @GetMapping("/transactions/{id}/evidence/{evidenceId}")
+    public String viewReturnEvidence(@AuthenticationPrincipal UserPrincipal principal,
+                                     @PathVariable Long id,
+                                     @PathVariable Long evidenceId,
+                                     RedirectAttributes flash) {
+        try {
+            return "redirect:" + evidenceService.timedViewUrlFor(
+                    evidenceId, id, principal.getUser());
+        } catch (EntityValidationException | AccessDeniedException | IllegalStateException e) {
+            flash.addFlashAttribute("errorMessage",
+                    "That evidence file could not be opened.");
+            return "redirect:/buyer/transactions/" + id;
+        }
     }
 
 
