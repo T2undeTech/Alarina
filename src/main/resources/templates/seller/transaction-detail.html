@@ -761,6 +761,36 @@
             favour. Accept it, receive the item back, then confirm receipt to release the refund.
         </div>
 
+        <!-- Proof-upload: the evidence record on this return (see buyer-side note:
+             shared header on purpose — write-once record, true in every state). -->
+        <div th:if="${evidenceFiles != null and !evidenceFiles.isEmpty()}"
+             class="border rounded p-3 bg-light mb-3">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">
+                <i class="bi bi-paperclip me-1"></i>Evidence on this return
+            </div>
+            <ul class="list-unstyled mb-0">
+                <li th:each="ev : ${evidenceFiles}" class="small mb-2">
+                    <a th:href="@{/seller/transactions/{id}/evidence/{evId}(id=${tx.id},evId=${ev.id})}"
+                       target="_blank" rel="noopener">
+                        <i class="bi bi-file-earmark me-1"></i>View file
+                    </a>
+                    <span class="text-muted"> · </span>
+                    <span th:switch="${ev.purpose != null ? ev.purpose.name() : ''}">
+                        <span th:case="'DELIVERY_PROOF'">Proof of delivery</span>
+                        <span th:case="'WRONG_ITEM_PROOF'">Proof of what arrived</span>
+                        <span th:case="'RETURN_CONTENTS_PROOF'">Proof of what was sent back</span>
+                        <span th:case="'FEE_TRANSFER_PROOF'">Proof of fee transfer</span>
+                        <span th:case="*">Evidence</span>
+                    </span>
+                    <span class="text-muted"
+                          th:text="' · by ' + ${ev.uploadedBy.id == user.id ? 'you' : ev.uploadedBy.fullName}
+                                   + ' · ' + ${#temporals.format(ev.uploadedAt, 'd MMM yyyy, HH:mm')}"> · by · date</span>
+                    <div th:if="${ev.caption != null}" class="text-muted fst-italic"
+                         th:text="${ev.caption}">caption</div>
+                </li>
+            </ul>
+        </div>
+
         <div th:switch="${returnRequest.status.name()}">
             <div th:case="'REQUESTED'">
                 <!-- Obs 11 follow-on: 15-min grace countdown (seller side). Shown
