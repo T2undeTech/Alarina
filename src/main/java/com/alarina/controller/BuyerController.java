@@ -56,6 +56,7 @@ public class BuyerController {
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
     private final ReturnService returnService;
+    private final com.alarina.service.EvidenceService evidenceService;
     private final com.alarina.web.TransactionBadgeHelper txBadge;
 
     public BuyerController(TransactionService transactionService,
