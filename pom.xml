@@ -126,6 +126,15 @@
             <version>2.9.1</version>
         </dependency>
 
+        <!-- Cloudinary (proof-upload evidence storage): authenticated uploads
+             plus time-limited private-download view links. Configured via the
+             CLOUDINARY_URL environment variable only. -->
+        <dependency>
+            <groupId>com.cloudinary</groupId>
+            <artifactId>cloudinary-http5</artifactId>
+            <version>2.4.0</version>
+        </dependency>
+
         <!-- H2 In-Memory Database: used ONLY in integration tests -->
         <dependency>
             <groupId>com.h2database</groupId>
