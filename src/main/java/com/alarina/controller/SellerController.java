@@ -58,6 +58,7 @@ public class SellerController {
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
     private final ReturnService returnService;
+    private final com.alarina.service.EvidenceService evidenceService;
     private final com.alarina.web.TransactionBadgeHelper txBadge;
 
     public SellerController(TransactionService transactionService,
@@ -66,6 +67,7 @@ public class SellerController {
                             DisputeService disputeService,
                             CancellationService cancellationService,
                             ReturnService returnService,
+                            com.alarina.service.EvidenceService evidenceService,
                             com.alarina.web.TransactionBadgeHelper txBadge) {
         this.transactionService = transactionService;
         this.feeService = feeService;
@@ -73,6 +75,7 @@ public class SellerController {
         this.disputeService = disputeService;
         this.cancellationService = cancellationService;
         this.returnService = returnService;
+        this.evidenceService = evidenceService;
         this.txBadge = txBadge;
     }
 
@@ -785,6 +788,32 @@ public class SellerController {
                     "Report submitted for Transaction ID: " + id
                             + ". The buyer has been asked to confirm the return fee, and an admin "
                             + "has been notified.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller uploads an evidence file on a mandated return (proof-upload stage).
+     * The evidence PURPOSE is derived server-side by EvidenceService (wrong-item
+     * proof while their wrong-item report is live; fee-transfer proof in a
+     * contested fee state) — never trusted from the form. Tika-validated, stored
+     * on Cloudinary as an authenticated asset; write-once (no delete endpoint).
+     */
+    @PostMapping("/transactions/{id}/return-evidence")
+    public String uploadReturnEvidence(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       @RequestParam("returnId") Long returnId,
+                                       @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                                       @RequestParam(value = "caption", required = false) String caption,
+                                       RedirectAttributes flash) {
+        try {
+            evidenceService.uploadEvidence(returnId, principal.getUser(), file, caption);
+            flash.addFlashAttribute("successMessage",
+                    "Evidence uploaded for Transaction ID: " + id
+                            + ". It is now part of the return's record and visible to the admin "
+                            + "reviewing the case.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
