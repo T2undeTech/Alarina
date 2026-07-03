@@ -11,6 +11,7 @@ import com.alarina.model.enums.FaultType;
 import com.alarina.model.enums.KycStatus;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.DisputeService;
+import com.alarina.service.EvidenceService;
 import com.alarina.service.KycService;
 import com.alarina.service.ReturnService;
 import java.math.BigDecimal;
@@ -59,16 +60,19 @@ public class AdminController {
     private final KycService kycService;
     private final DisputeService disputeService;
     private final ReturnService returnService;
+    private final EvidenceService evidenceService;
 
     private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter LOCAL_DT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
 
     public AdminController(KycService kycService, DisputeService disputeService,
-                           ReturnService returnService) {
+                           ReturnService returnService,
+                           EvidenceService evidenceService) {
         this.kycService = kycService;
         this.disputeService = disputeService;
         this.returnService = returnService;
+        this.evidenceService = evidenceService;
     }
 
     /** Bare /admin → canonical dashboard URL. */
@@ -190,6 +194,12 @@ public class AdminController {
                     returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
             model.addAttribute("returnLogistics",
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
+
+            // Proof-upload: all evidence on the return, oldest first, uploader
+            // join-fetched. Empty list when there is no return or no evidence.
+            model.addAttribute("evidenceFiles",
+                    returnSummary.map(s -> evidenceService.listForReturn(s.request().getId()))
+                            .orElse(List.of()));
 
             // Stage 2c: default hold-until for the delivery-hold form's datetime
             // picker — now + the default horizon, in WAT local form, mirroring
@@ -453,5 +463,28 @@ public class AdminController {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
         return "redirect:/admin/disputes/" + id;
+    }
+
+    /**
+     * Proof-upload: admin views one evidence file on this dispute's return.
+     * The dispute is fetched first (admin authorization via fetchForViewer),
+     * then EvidenceService re-checks that the evidence belongs to the
+     * dispute's transaction and generates a fresh time-limited Cloudinary
+     * link (~10 min). Nothing is persisted; no URL appears in templates.
+     */
+    @GetMapping("/disputes/{id}/evidence/{evidenceId}")
+    public String viewReturnEvidence(@PathVariable Long id,
+                                     @PathVariable Long evidenceId,
+                                     @AuthenticationPrincipal UserPrincipal principal,
+                                     RedirectAttributes redirectAttributes) {
+        try {
+            Dispute dispute = disputeService.fetchForViewer(id, principal.getUser());
+            return "redirect:" + evidenceService.timedViewUrlFor(
+                    evidenceId, dispute.getTransaction().getId(), principal.getUser());
+        } catch (EntityValidationException | IllegalStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "That evidence file could not be opened.");
+            return "redirect:/admin/disputes/" + id;
+        }
     }
 }
