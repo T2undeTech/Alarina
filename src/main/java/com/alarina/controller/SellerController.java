@@ -143,6 +143,11 @@ public class SellerController {
             model.addAttribute("disputeMessages",
                     latestDispute.map(disputeService::messagesForDispute).orElse(List.of()));
 
+            // Proof-upload (forward leg): evidence on the dispute (empty when none).
+            model.addAttribute("disputeEvidenceFiles",
+                    latestDispute.map(d -> evidenceService.listForDispute(d.getId()))
+                            .orElse(List.of()));
+
             // obs 2/3: status-badge overlay, same predicates as the dashboard.
             boolean overlayDisputed = disputeService.activeDisputeForTransaction(tx).isPresent();
 
