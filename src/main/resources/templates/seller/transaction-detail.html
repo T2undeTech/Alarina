@@ -1640,6 +1640,21 @@
                 <i class="bi bi-x-circle me-1"></i>You rejected this return request.
             </div>
 
+            <!-- SELLER_FORFEITED: flavor discriminated by which ruling audit field
+                 is set — fee route (feeForfeitureRuledAt) vs never-accepted route. -->
+            <div th:case="'SELLER_FORFEITED'" class="alert alert-danger small mb-0">
+                <i class="bi bi-x-octagon me-1"></i>
+                <span th:if="${returnRequest.feeForfeitureRuledAt != null}">
+                    An admin has ruled that you forfeited this return: the return shipping fee you
+                    were required to pay was not settled, even after a final notice. The buyer has
+                    been refunded and keeps the item.
+                </span>
+                <span th:if="${returnRequest.feeForfeitureRuledAt == null}">
+                    An admin has ruled that you forfeited this return: it was never accepted (no
+                    return address was provided). The buyer has been refunded and keeps the item.
+                </span>
+            </div>
+
             <div th:case="*" class="small text-muted mb-0"
                  th:text="'Return status: ' + ${returnRequest.status.name()}">Status</div>
         </div>
