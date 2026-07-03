@@ -93,6 +93,7 @@ public class ReturnService {
     private final NotificationService notificationService;
     private final DisputeService disputeService;
     private final UserRepository userRepository;
+    private final com.alarina.repository.EvidenceFileRepository evidenceFileRepository;
     private final ReturnService self;
 
     /**
@@ -115,6 +116,7 @@ public class ReturnService {
                          NotificationService notificationService,
                          DisputeService disputeService,
                          UserRepository userRepository,
+                         com.alarina.repository.EvidenceFileRepository evidenceFileRepository,
                          @Lazy ReturnService self) {
         this.returnRequestRepository = returnRequestRepository;
         this.returnLogisticsRepository = returnLogisticsRepository;
@@ -123,6 +125,7 @@ public class ReturnService {
         this.notificationService = notificationService;
         this.disputeService = disputeService;
         this.userRepository = userRepository;
+        this.evidenceFileRepository = evidenceFileRepository;
         this.self = self;
     }
 
@@ -1585,6 +1588,283 @@ public class ReturnService {
         }
 
         return saved;
+    }
+
+    /**
+     * Contested-fee terminal, RULING A — admin rules the return fee SETTLED:
+     * having weighed the FEE_TRANSFER_PROOF evidence and both parties' reports,
+     * the admin finds the transfer was made in full and the buyer is withholding
+     * confirmation. Opens the fee gate exactly as a buyer confirm would — sets
+     * feeConfirmedAt (verified: confirmFeeReceived sets ONLY that field, so every
+     * existing gate reads through unchanged) — plus the feeSettledByAdminAt/Note
+     * audit pair so displays can say "an admin ruled the fee settled" rather than
+     * falsely implying the buyer confirmed. If the buyer then refuses to ship,
+     * the EXISTING never-shipped → cure → void path takes over; no new machinery.
+     *
+     * <p>Gated: admin-only, mandatory note, mandated return, ACCEPTED, non-PICKUP
+     * (PICKUP settles no fee), seller owes the fee, feeSentAt set, feeConfirmedAt
+     * null, and the matter is CONTESTED (a won't-confirm or amount-dispute report
+     * exists). Recoverable in substance (the buyer's protections downstream
+     * remain), so no evidence-existence gate — unlike Ruling B.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest adminSettleFee(Long returnId, User admin, String note) {
+        requireAdminRole(admin, "rule the return fee settled");
+        if (note == null || note.isBlank()) {
+            throw new EntityValidationException(
+                    "A note is required when ruling the fee settled — record what the evidence "
+                            + "showed.");
+        }
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        requireContestedFeeState(rr, tx);
+
+        Instant now = Instant.now();
+        rr.setFeeConfirmedAt(now);
+        rr.setFeeSettledByAdminAt(now);
+        rr.setFeeSettledByAdminNote(note.trim());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Admin ruled return fee SETTLED: returnId={}, txId={}, adminId={}",
+                returnId, tx.getId(), admin.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Return Fee Ruled Settled",
+                "An admin has reviewed the contested return fee for \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + ") and ruled it settled based on the "
+                        + "evidence. You can now ship the item back — your refund is released once "
+                        + "the seller confirms receipt. If you don't ship, the return may be voided "
+                        + "and the refund not issued. Admin note: " + note.trim());
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Return Fee Ruled Settled",
+                "An admin has reviewed the contested return fee for \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + ") and ruled it settled. The buyer can now "
+                        + "ship the item back; confirm receipt when it arrives. Admin note: "
+                        + note.trim());
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser, "Contested Return Fee Ruled Settled",
+                    "Return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
+                            + " — fee ruled settled by " + admin.getFullName() + ".");
+        }
+        return saved;
+    }
+
+    /**
+     * Contested-fee terminal, RULING B — admin rules the seller DEFAULTED on the
+     * return fee they were ordered to pay: SELLER_FORFEITED via the fee route
+     * (buyer keeps item and is refunded). Reuses adminKeepBothForSellerNonAcceptance's
+     * verified mechanics (return terminal + escrow HELD→REFUNDED + tx REFUNDED),
+     * which carry no REQUESTED-only assumption — escrow is HELD at ACCEPTED too
+     * (verified against the void lever's corrected escrow comment).
+     *
+     * <p>ITEM-LOCATION INVARIANT — what makes keep-both coherent here is NOT
+     * "same kind of stonewall" but "the item is still with the buyer," and the
+     * ACCEPTED status gate enforces it: markShipped is the only exit to
+     * IN_TRANSIT and hard-blocks on feeConfirmedAt == null for fee-owed non-PICKUP
+     * returns, so in the contested-fee state the shipped state is structurally
+     * unreachable. PICKUP is exempt from that fee gate, so PICKUP is refused
+     * here (and the fee gates nothing there anyway).
+     *
+     * <p>EVIDENCE GATE: irreversible forfeiture on a no-ground-truth money claim
+     * must not be adjudicated blind — this ruling is only available when at least
+     * one FEE_TRANSFER_PROOF evidence file exists on the return to adjudicate
+     * against. (Reads the repository directly; EvidenceService depends on this
+     * service, so the reverse would be a bean cycle.)
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest adminRuleFeeForfeiture(Long returnId, User admin, String note) {
+        requireAdminRole(admin, "rule a fee forfeiture");
+        if (note == null || note.isBlank()) {
+            throw new EntityValidationException(
+                    "A note is required when ruling a fee forfeiture — record why the seller is "
+                            + "treated as having defaulted on the return fee.");
+        }
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        requireContestedFeeState(rr, tx);
+        if (!evidenceFileRepository.existsByReturnRequestIdAndPurpose(
+                returnId, EvidencePurpose.FEE_TRANSFER_PROOF)) {
+            throw new InvalidStateException(
+                    "A fee forfeiture can't be ruled without evidence — no fee-transfer proof has "
+                            + "been uploaded on this return. Ask the parties to upload their bank "
+                            + "evidence first.");
+        }
+        // Cure-before-forfeiture gate: the seller must have been formally noticed
+        // (consequence named) AND the cure window must have elapsed uncured. The
+        // cure is feeConfirmedAt — if it were set, requireContestedFeeState above
+        // would already have refused, so reaching here past the deadline means
+        // the seller did not cure. Same report-cure-elapse shape as the void and
+        // force-complete levers; re-validated at action time (render is UX,
+        // service is truth).
+        if (rr.getFeeCureNoticeAt() == null) {
+            throw new InvalidStateException(
+                    "A fee forfeiture can't be ruled yet — issue the final fee notice first, so "
+                            + "the seller gets a formal window to settle with the consequence named.");
+        }
+        if (rr.getFeeCureDeadline() != null && Instant.now().isBefore(rr.getFeeCureDeadline())) {
+            throw new InvalidStateException(
+                    "The seller's cure window hasn't elapsed yet — they have until "
+                            + rr.getFeeCureDeadline() + " to settle the fee. It can't be ruled a "
+                            + "forfeiture before then.");
+        }
+
+        Instant now = Instant.now();
+        rr.setStatus(ReturnStatus.SELLER_FORFEITED);
+        rr.setCompletedAt(now);
+        rr.setFeeForfeitureRuledAt(now);
+        rr.setFeeForfeitureRuledNote(note.trim());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "No escrow record for transaction " + tx.getId()));
+        escrow.setStatus(EscrowStatus.REFUNDED);
+        escrow.setRefundedAt(now);
+        escrowRecordRepository.save(escrow);
+
+        tx.setStatus(TransactionStatus.REFUNDED);
+        tx.setCompletedAt(now);
+        transactionRepository.save(tx);
+
+        log.info("Admin ruled fee forfeiture — escrow REFUNDED, tx REFUNDED, buyer keeps item: "
+                + "returnId={}, txId={}, adminId={}", returnId, tx.getId(), admin.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Refund Issued — You Keep the Item",
+                "An admin has ruled in your favour on the return of \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + ") because the seller did not settle the "
+                        + "return shipping fee they were required to pay. Your refund of NGN "
+                        + tx.getAgreedAmount() + " is being processed, and you keep the item. "
+                        + "Admin note: " + note.trim());
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Return Ruled a Forfeiture",
+                "An admin has ruled that you forfeited the return of \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + ") because the return shipping fee you were "
+                        + "required to pay was not settled. The buyer has been refunded and keeps the "
+                        + "item. Admin note: " + note.trim());
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser, "Mandated Return — Fee Forfeiture Ruled",
+                    "Return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
+                            + " was ruled a fee forfeiture by " + admin.getFullName()
+                            + " — buyer refunded and keeps the item. Note: " + note.trim());
+        }
+        return saved;
+    }
+
+    /**
+     * Contested-fee terminal — admin issues the FINAL FEE NOTICE: a formal order
+     * to the seller to settle the contested return fee within the cure window,
+     * with the forfeiture consequence named. This is the cure-before-forfeiture
+     * step that brings Ruling B in line with the codebase's other irreversible
+     * levers (report + chance to cure + elapse). It changes no money state —
+     * it starts the clock and tells both parties where they stand. The cure is
+     * the observable feeConfirmedAt transition (buyer confirms once made whole,
+     * or an admin rules settled), which dissolves the contested state and moots
+     * both the notice and the forfeiture.
+     *
+     * <p>Gated to the same contested-fee state as the rulings. Admin-only.
+     * One notice per return (write-once). Note optional (the mechanism speaks
+     * for itself; the ruling that may follow carries the mandatory note).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest adminIssueFeeCureNotice(Long returnId, User admin, String note) {
+        requireAdminRole(admin, "issue a fee cure notice");
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        requireContestedFeeState(rr, tx);
+        if (rr.getFeeCureNoticeAt() != null) {
+            throw new InvalidStateException(
+                    "A final fee notice has already been issued for this return — the seller has "
+                            + "until " + rr.getFeeCureDeadline() + " to settle.");
+        }
+
+        Instant now = Instant.now();
+        rr.setFeeCureNoticeAt(now);
+        rr.setFeeCureDeadline(
+                now.plus(EscrowConstants.RETURN_CURE_WINDOW_HOURS, ChronoUnit.HOURS));
+        if (note != null && !note.isBlank()) {
+            rr.setFeeCureNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Admin issued final fee notice: returnId={}, txId={}, deadline={}, adminId={}",
+                returnId, tx.getId(), rr.getFeeCureDeadline(), admin.getId());
+
+        // Seller: the party who must act — what cures it, the window, the named
+        // consequence. This notice is exactly what makes a later forfeiture fair.
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Final Notice — Settle the Return Fee",
+                "An admin has reviewed the contested return fee for \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + "). You have "
+                        + EscrowConstants.RETURN_CURE_WINDOW_HOURS + " hours to settle it — send "
+                        + "any outstanding balance to the buyer so they can confirm receipt, and "
+                        + "upload your transfer evidence. If the fee remains unsettled when the "
+                        + "window ends, an admin may rule a forfeiture: the buyer would be refunded "
+                        + "AND keep the item."
+                        + (note != null && !note.isBlank() ? " Admin note: " + note.trim() : ""));
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Return Fee — Final Notice Issued",
+                "An admin has given the seller a final window to settle the contested return fee "
+                        + "for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
+                        + "). If they make you whole, confirm the fee so you can ship the item "
+                        + "back. If it stays unsettled, an admin may rule in your favour.");
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser, "Final Fee Notice Issued",
+                    "Return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
+                            + " — final fee notice issued by " + admin.getFullName()
+                            + "; seller has until " + rr.getFeeCureDeadline() + " to settle.");
+        }
+        return saved;
+    }
+
+    /**
+     * Shared gate for the two contested-fee rulings: mandated return, ACCEPTED,
+     * non-PICKUP, seller owes the fee, fee marked sent but unconfirmed, and at
+     * least one contested-fee report exists. A never-sent stall (feeSentAt null)
+     * is deliberately excluded — that is non-performance with nothing to prove,
+     * a different lever.
+     */
+    private void requireContestedFeeState(ReturnRequest rr, Transaction tx) {
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can have a contested-fee ruling.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "A contested-fee ruling is only available while the return is ACCEPTED. "
+                            + "Current: " + rr.getStatus());
+        }
+        if (tx.getDeliveryMode() == DeliveryMode.PICKUP) {
+            throw new InvalidStateException(
+                    "PICKUP returns settle no shipping fee — there is nothing to rule on.");
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee — there is nothing to rule on.");
+        }
+        if (rr.getFeeSentAt() == null) {
+            throw new InvalidStateException(
+                    "The seller hasn't marked the fee sent — this is a fee stall (non-performance), "
+                            + "not a contested transfer.");
+        }
+        if (rr.getFeeConfirmedAt() != null) {
+            throw new InvalidStateException(
+                    "The fee is already settled — there is nothing to rule on.");
+        }
+        if (rr.getFeeNotConfirmedReportedAt() == null
+                && rr.getFeeAmountDisputedReportedAt() == null) {
+            throw new InvalidStateException(
+                    "The fee isn't contested — neither party has filed a fee report.");
+        }
     }
 
     /**

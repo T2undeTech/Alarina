@@ -1221,6 +1221,32 @@
                                    th:text="'Buyer note: ' + ${returnRequest.feeAmountDisputedNote}">Buyer note: ...</p>
                             </div>
 
+                            <!-- Contested-fee terminal: FINAL FEE NOTICE (seller view).
+                                 An admin has formally ordered the fee settled within the
+                                 cure window, consequence named. Reuses the page's
+                                 .disputeResponseCountdown ticker. Collapses with the
+                                 whole fee block once feeConfirmedAt is set. -->
+                            <div th:if="${returnRequest.feeCureNoticeAt != null
+                                         and returnRequest.feeConfirmedAt == null}"
+                                 class="alert alert-danger small mb-0 mt-3">
+                                <div class="fw-semibold mb-1">
+                                    <i class="bi bi-exclamation-octagon me-1"></i>Final notice — settle the return fee
+                                </div>
+                                <p class="mb-2">
+                                    An admin has reviewed the contested return fee and issued a final
+                                    notice. Send any outstanding balance to the buyer by
+                                    <strong th:text="${#temporals.format(returnRequest.feeCureDeadline, 'd MMM yyyy, HH:mm')}">date</strong>
+                                    (WAT) so they can confirm receipt, and upload your transfer evidence
+                                    below. If the fee is still unsettled when this window ends, an admin
+                                    may rule a forfeiture — the buyer would be refunded AND keep the item.
+                                </p>
+                                <div class="mb-0">
+                                    <span>Time remaining: </span>
+                                    <span class="font-monospace fw-semibold disputeResponseCountdown"
+                                          th:attr="data-until=${returnRequest.feeCureDeadline.toString()}">—</span>
+                                </div>
+                            </div>
+
                             <!-- Proof-upload: seller's fee-transfer evidence channel
                                  (FEE_TRANSFER_PROOF). CONTESTED-ONLY: this sits inside
                                  the feeSentAt != null step and the unconfirmed block,
@@ -1612,6 +1638,21 @@
 
             <div th:case="'REJECTED'" class="alert alert-secondary small mb-0">
                 <i class="bi bi-x-circle me-1"></i>You rejected this return request.
+            </div>
+
+            <!-- SELLER_FORFEITED: flavor discriminated by which ruling audit field
+                 is set — fee route (feeForfeitureRuledAt) vs never-accepted route. -->
+            <div th:case="'SELLER_FORFEITED'" class="alert alert-danger small mb-0">
+                <i class="bi bi-x-octagon me-1"></i>
+                <span th:if="${returnRequest.feeForfeitureRuledAt != null}">
+                    An admin has ruled that you forfeited this return: the return shipping fee you
+                    were required to pay was not settled, even after a final notice. The buyer has
+                    been refunded and keeps the item.
+                </span>
+                <span th:if="${returnRequest.feeForfeitureRuledAt == null}">
+                    An admin has ruled that you forfeited this return: it was never accepted (no
+                    return address was provided). The buyer has been refunded and keeps the item.
+                </span>
             </div>
 
             <div th:case="*" class="small text-muted mb-0"

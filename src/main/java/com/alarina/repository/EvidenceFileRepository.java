@@ -29,4 +29,12 @@ public interface EvidenceFileRepository extends JpaRepository<EvidenceFile, Long
 
     /** Per-party cap check on a dispute. */
     long countByDisputeIdAndUploadedById(Long disputeId, Long userId);
+
+    /**
+     * Contested-fee terminal evidence gate: whether any evidence with the given
+     * purpose exists on a return. Ruling B (fee forfeiture) is only available
+     * when FEE_TRANSFER_PROOF exists to adjudicate against.
+     */
+    boolean existsByReturnRequestIdAndPurpose(
+            Long returnRequestId, com.alarina.model.enums.EvidencePurpose purpose);
 }

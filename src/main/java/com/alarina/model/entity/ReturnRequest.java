@@ -413,6 +413,66 @@ public class ReturnRequest {
     private String feeAmountDisputedNote;
 
     /**
+     * Contested-fee terminal, Ruling A audit: an ADMIN ruled the fee settled
+     * (weighing the evidence), rather than the buyer confirming. feeConfirmedAt
+     * is ALSO set (so every existing gate reads through unchanged); this pair
+     * distinguishes the admin ruling from a genuine buyer confirm for display
+     * and audit. Write-once. TEXT note (return_requests row-size ceiling).
+     */
+    @jakarta.persistence.Column(name = "fee_settled_by_admin_at")
+    private Instant feeSettledByAdminAt;
+
+    @jakarta.persistence.Column(name = "fee_settled_by_admin_note", columnDefinition = "TEXT")
+    private String feeSettledByAdminNote;
+
+    /**
+     * Contested-fee terminal, Ruling B audit: an ADMIN ruled the seller
+     * defaulted on the return fee — SELLER_FORFEITED via the fee route.
+     * Discriminates this forfeiture flavor from the never-accepted route for
+     * party-facing copy. Write-once. TEXT note.
+     */
+    @jakarta.persistence.Column(name = "fee_forfeiture_ruled_at")
+    private Instant feeForfeitureRuledAt;
+
+    @jakarta.persistence.Column(name = "fee_forfeiture_ruled_note", columnDefinition = "TEXT")
+    private String feeForfeitureRuledNote;
+
+    public Instant getFeeSettledByAdminAt() { return feeSettledByAdminAt; }
+    public void setFeeSettledByAdminAt(Instant v) { this.feeSettledByAdminAt = v; }
+    public String getFeeSettledByAdminNote() { return feeSettledByAdminNote; }
+    public void setFeeSettledByAdminNote(String v) { this.feeSettledByAdminNote = v; }
+    public Instant getFeeForfeitureRuledAt() { return feeForfeitureRuledAt; }
+    public void setFeeForfeitureRuledAt(Instant v) { this.feeForfeitureRuledAt = v; }
+    public String getFeeForfeitureRuledNote() { return feeForfeitureRuledNote; }
+    public void setFeeForfeitureRuledNote(String v) { this.feeForfeitureRuledNote = v; }
+
+    /**
+     * Contested-fee terminal, cure-before-forfeiture: an ADMIN formally ordered
+     * the seller to settle the contested fee within the cure window, naming the
+     * forfeiture consequence. Ruling B (fee forfeiture) is gated on this notice
+     * existing AND its deadline elapsing uncured — bringing the fee terminal in
+     * line with every other irreversible lever (report + chance to cure +
+     * elapse). The cure is observable: feeConfirmedAt set (buyer confirms after
+     * the balance arrives, or an admin rules settled). noticeAt is write-once
+     * audit; the deadline is the gate's single source. TEXT note.
+     */
+    @jakarta.persistence.Column(name = "fee_cure_notice_at")
+    private Instant feeCureNoticeAt;
+
+    @jakarta.persistence.Column(name = "fee_cure_deadline")
+    private Instant feeCureDeadline;
+
+    @jakarta.persistence.Column(name = "fee_cure_note", columnDefinition = "TEXT")
+    private String feeCureNote;
+
+    public Instant getFeeCureNoticeAt() { return feeCureNoticeAt; }
+    public void setFeeCureNoticeAt(Instant v) { this.feeCureNoticeAt = v; }
+    public Instant getFeeCureDeadline() { return feeCureDeadline; }
+    public void setFeeCureDeadline(Instant v) { this.feeCureDeadline = v; }
+    public String getFeeCureNote() { return feeCureNote; }
+    public void setFeeCureNote(String v) { this.feeCureNote = v; }
+
+    /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
      * analogue of the forward PICKUP collection code. Generated when the buyer
      * marks the return shipped; the buyer conveys it to the seller, who enters
