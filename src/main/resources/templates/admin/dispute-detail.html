@@ -193,6 +193,42 @@
                           th:text="' · NGN ' + ${#numbers.formatDecimal(returnLogistics.cost, 1, 'COMMA', 2, 'POINT')} + ' (reference)'"></span>
                 </div>
             </div>
+
+            <!-- Proof-upload: the evidence record on this return. Write-once
+                 rows, shown in every state (it's the record, not a live claim).
+                 Each file names its purpose and which party uploaded it; links
+                 route through the authorized admin endpoint, which generates a
+                 fresh time-limited Cloudinary URL. -->
+            <div class="col-12" th:if="${evidenceFiles != null and !evidenceFiles.isEmpty()}">
+                <div class="text-muted small text-uppercase fw-semibold mb-2">
+                    <i class="bi bi-paperclip me-1"></i>Evidence on this return
+                </div>
+                <div class="border rounded p-3 bg-light">
+                    <ul class="list-unstyled mb-0">
+                        <li th:each="ev : ${evidenceFiles}" class="small mb-2">
+                            <a th:href="@{/admin/disputes/{id}/evidence/{evId}(id=${dispute.id},evId=${ev.id})}"
+                               target="_blank" rel="noopener">
+                                <i class="bi bi-file-earmark me-1"></i>View file
+                            </a>
+                            <span class="text-muted"> · </span>
+                            <span th:switch="${ev.purpose != null ? ev.purpose.name() : ''}">
+                                <span th:case="'DELIVERY_PROOF'">Proof of delivery</span>
+                                <span th:case="'WRONG_ITEM_PROOF'">Proof of what arrived</span>
+                                <span th:case="'RETURN_CONTENTS_PROOF'">Proof of what was sent back</span>
+                                <span th:case="'FEE_TRANSFER_PROOF'">Proof of fee transfer</span>
+                                <span th:case="*">Evidence</span>
+                            </span>
+                            <span class="text-muted"
+                                  th:text="' · by ' + ${ev.uploadedBy.fullName}
+                                           + ${ev.uploadedBy.id == dispute.transaction.buyer.id ? ' (buyer)'
+                                             : (ev.uploadedBy.id == dispute.transaction.seller.id ? ' (seller)' : '')}
+                                           + ' · ' + ${fmt.format(ev.uploadedAt)}"> · by · date</span>
+                            <div th:if="${ev.caption != null}" class="text-muted fst-italic"
+                                 th:text="${ev.caption}">caption</div>
+                        </li>
+                    </ul>
+                </div>
+            </div>
         </div>
     </div>
 
