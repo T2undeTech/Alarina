@@ -30,6 +30,15 @@ public class EvidenceFile {
     @JoinColumn(name = "return_request_id")
     private ReturnRequest returnRequest;
 
+    /**
+     * Forward-leg parent (spec Feature 8: dispute-raise evidence). Exactly one
+     * of returnRequest / dispute is set per row; both columns are nullable
+     * because of ddl-auto=update, and the service sets exactly one.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "dispute_id")
+    private Dispute dispute;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "uploaded_by")
     private User uploadedBy;
@@ -70,6 +79,8 @@ public class EvidenceFile {
     public Long getId() { return id; }
     public ReturnRequest getReturnRequest() { return returnRequest; }
     public void setReturnRequest(ReturnRequest returnRequest) { this.returnRequest = returnRequest; }
+    public Dispute getDispute() { return dispute; }
+    public void setDispute(Dispute dispute) { this.dispute = dispute; }
     public User getUploadedBy() { return uploadedBy; }
     public void setUploadedBy(User uploadedBy) { this.uploadedBy = uploadedBy; }
     public EvidencePurpose getPurpose() { return purpose; }
