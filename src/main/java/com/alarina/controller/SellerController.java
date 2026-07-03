@@ -848,6 +848,30 @@ public class SellerController {
     }
 
     /**
+     * Seller uploads forward-leg dispute evidence (what was actually sent).
+     * Purpose is derived server-side (DISPATCH_CONDITION_PROOF); gate is
+     * dispute OPEN/UNDER_REVIEW. Write-once, Cloudinary, Tika-validated.
+     */
+    @PostMapping("/transactions/{id}/dispute-evidence")
+    public String uploadDisputeEvidence(@AuthenticationPrincipal UserPrincipal principal,
+                                        @PathVariable Long id,
+                                        @RequestParam("disputeId") Long disputeId,
+                                        @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                                        @RequestParam(value = "caption", required = false) String caption,
+                                        RedirectAttributes flash) {
+        try {
+            evidenceService.uploadDisputeEvidence(disputeId, principal.getUser(), file, caption);
+            flash.addFlashAttribute("successMessage",
+                    "Evidence uploaded for Transaction ID: " + id
+                            + ". It is now part of the dispute's record and visible to the admin "
+                            + "reviewing the case.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
      * Builds the dispute/return overlay badge map (obs 2/3) for a user's
      * dashboard in two batch queries — txId → BadgeOverlay. Mirrors the buyer
      * dashboard; the booleans use the same shared status sets, so a row badges
