@@ -182,6 +182,10 @@ public class AdminController {
             model.addAttribute("disputeMessages",
                     disputeService.messagesForDispute(dispute));
 
+            // Proof-upload (forward leg): evidence on the dispute itself.
+            model.addAttribute("disputeEvidenceFiles",
+                    evidenceService.listForDispute(dispute.getId()));
+
             // Return context (Section 4.2 Stage 3c): the latest return on this
             // dispute's transaction, read-only. One active dispute and one open
             // mandated return per transaction are both enforced, so the latest
