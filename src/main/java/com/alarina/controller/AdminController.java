@@ -203,9 +203,18 @@ public class AdminController {
 
             // Proof-upload: all evidence on the return, oldest first, uploader
             // join-fetched. Empty list when there is no return or no evidence.
-            model.addAttribute("evidenceFiles",
+            List<com.alarina.model.entity.EvidenceFile> returnEvidence =
                     returnSummary.map(s -> evidenceService.listForReturn(s.request().getId()))
-                            .orElse(List.of()));
+                            .orElse(List.of());
+            model.addAttribute("evidenceFiles", returnEvidence);
+
+            // Contested-fee terminal: whether FEE_TRANSFER_PROOF exists — the
+            // template's render-time hint for the Ruling B button (the service
+            // re-validates via existsByReturnRequestIdAndPurpose at action time;
+            // this reuses the fetched list rather than querying again).
+            model.addAttribute("feeTransferProofExists",
+                    returnEvidence.stream().anyMatch(e ->
+                            e.getPurpose() == com.alarina.model.enums.EvidencePurpose.FEE_TRANSFER_PROOF));
 
             // Stage 2c: default hold-until for the delivery-hold form's datetime
             // picker — now + the default horizon, in WAT local form, mirroring
@@ -393,6 +402,49 @@ public class AdminController {
             returnService.adminKeepBothForSellerNonAcceptance(returnId, principal.getUser(), note);
             redirectAttributes.addFlashAttribute("successMessage",
                     "Seller forfeiture ruled — the buyer has been refunded and keeps the item.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    /**
+     * Contested-fee terminal, Ruling A — admin rules the contested return fee
+     * SETTLED. Opens the fee gate as a buyer confirm would (service sets
+     * feeConfirmedAt + the settled-by-admin audit pair). Note mandatory.
+     */
+    @PostMapping("/disputes/{id}/return/{returnId}/settle-fee")
+    public String settleFee(@PathVariable Long id,
+                            @PathVariable Long returnId,
+                            @AuthenticationPrincipal UserPrincipal principal,
+                            @RequestParam(required = false) String note,
+                            RedirectAttributes redirectAttributes) {
+        try {
+            returnService.adminSettleFee(returnId, principal.getUser(), note);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Fee ruled settled — the buyer can now ship the item back.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    /**
+     * Contested-fee terminal, Ruling B — admin rules the seller DEFAULTED on
+     * the return fee: SELLER_FORFEITED via the fee route (buyer refunded and
+     * keeps the item). Evidence-gated in the service (FEE_TRANSFER_PROOF must
+     * exist). Note mandatory.
+     */
+    @PostMapping("/disputes/{id}/return/{returnId}/fee-forfeiture")
+    public String ruleFeeForfeiture(@PathVariable Long id,
+                                    @PathVariable Long returnId,
+                                    @AuthenticationPrincipal UserPrincipal principal,
+                                    @RequestParam(required = false) String note,
+                                    RedirectAttributes redirectAttributes) {
+        try {
+            returnService.adminRuleFeeForfeiture(returnId, principal.getUser(), note);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Fee forfeiture ruled — the buyer has been refunded and keeps the item.");
         } catch (EntityValidationException | InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
