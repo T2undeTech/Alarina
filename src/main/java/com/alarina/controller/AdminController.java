@@ -452,6 +452,28 @@ public class AdminController {
     }
 
     /**
+     * Contested-fee terminal — admin issues the final fee notice: orders the
+     * seller to settle the contested fee within the cure window, consequence
+     * named. Forfeiture is gated on this notice existing and elapsing uncured.
+     */
+    @PostMapping("/disputes/{id}/return/{returnId}/fee-cure-notice")
+    public String issueFeeCureNotice(@PathVariable Long id,
+                                     @PathVariable Long returnId,
+                                     @AuthenticationPrincipal UserPrincipal principal,
+                                     @RequestParam(required = false) String note,
+                                     RedirectAttributes redirectAttributes) {
+        try {
+            returnService.adminIssueFeeCureNotice(returnId, principal.getUser(), note);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Final fee notice issued — the seller has a cure window to settle before a "
+                            + "forfeiture can be ruled.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    /**
      * Stage 2c — admin places a reverse-logistics delivery hold on an IN_TRANSIT
      * mandated return (blocks force-complete while the returned item may still be
      * in transit). The return-leg analogue of the dispute defer endpoint; the
