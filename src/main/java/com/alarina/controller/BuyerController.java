@@ -192,6 +192,11 @@ public class BuyerController {
             model.addAttribute("disputeMessages",
                     latestDispute.map(disputeService::messagesForDispute).orElse(List.of()));
 
+            // Proof-upload (forward leg): evidence on the dispute (empty when none).
+            model.addAttribute("disputeEvidenceFiles",
+                    latestDispute.map(d -> evidenceService.listForDispute(d.getId()))
+                            .orElse(List.of()));
+
             // obs 2/3: the status-badge overlay, computed from the SAME predicates
             // the dashboard uses so a row badges identically on both surfaces.
             // disputed = an active dispute EXISTS (not "the latest is active") —
