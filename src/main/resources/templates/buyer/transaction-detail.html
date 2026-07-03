@@ -1741,6 +1741,65 @@
 
 </main>
 
+<!-- Proof-upload (Batch 7): live file-size feedback on every evidence upload
+     form on this page. On picking a file, the hint line under the input shows
+     the file's actual size — green when within the 10MB limit, red when over —
+     and an oversize file BLOCKS submission via setCustomValidity, so the user
+     gets a clear message instead of the raw server error Spring returns when
+     the multipart limit is exceeded. Client-side convenience only: the server
+     (Spring's multipart limit + Tika) still enforces independently. -->
+<script>
+    (function () {
+        var MAX_BYTES = 10 * 1024 * 1024;
+        var DEFAULT_HINT = 'PDF, JPG, or PNG. Max 10MB.';
+        function fmt(bytes) {
+            if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+            if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+            return bytes + ' B';
+        }
+        function wire() {
+            document.querySelectorAll('input[type="file"][name="file"]').forEach(function (input) {
+                input.addEventListener('change', function () {
+                    var hint = input.parentElement
+                        ? input.parentElement.querySelector('.form-text') : null;
+                    if (!input.files || !input.files.length) {
+                        input.setCustomValidity('');
+                        if (hint) {
+                            hint.textContent = DEFAULT_HINT;
+                            hint.classList.remove('text-danger', 'text-success', 'fw-semibold');
+                        }
+                        return;
+                    }
+                    var size = input.files[0].size;
+                    if (size > MAX_BYTES) {
+                        input.setCustomValidity('This file is ' + fmt(size)
+                            + ' — too large. The maximum size is 10MB. Please choose a smaller file.');
+                        if (hint) {
+                            hint.textContent = 'Selected file is ' + fmt(size)
+                                + ' — too big. Max 10MB. Please choose a smaller file.';
+                            hint.classList.add('text-danger', 'fw-semibold');
+                            hint.classList.remove('text-success');
+                        }
+                    } else {
+                        input.setCustomValidity('');
+                        if (hint) {
+                            hint.textContent = 'Selected: ' + fmt(size)
+                                + ' — within the 10MB limit.';
+                            hint.classList.add('text-success');
+                            hint.classList.remove('text-danger', 'fw-semibold');
+                        }
+                    }
+                });
+            });
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', wire);
+        } else {
+            wire();
+        }
+    })();
+</script>
+
 <footer th:replace="~{common/layout :: footer}"></footer>
 <div th:replace="~{common/layout :: scripts}"></div>
 
