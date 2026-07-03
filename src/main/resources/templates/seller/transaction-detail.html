@@ -684,6 +684,38 @@
                     <i class="bi bi-send me-1"></i>Add message
                 </button>
             </form>
+
+            <!-- Proof-upload (forward leg, spec Feature 8): seller's dispute
+                 evidence channel (DISPATCH_CONDITION_PROOF) — what was actually
+                 dispatched. Purpose derived server-side; gate is dispute
+                 OPEN/UNDER_REVIEW (disputeActive approximates it here; the
+                 service enforces it exactly). Write-once. -->
+            <hr class="my-3">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">Add evidence</div>
+            <p class="text-muted small mb-2">
+                You can attach proof to this dispute — photos of the item before dispatch, its
+                packaging, or the dispatch receipt. The admin reviewing the case will see it.
+            </p>
+            <form th:action="@{/seller/transactions/{id}/dispute-evidence(id=${tx.id})}"
+                  method="post" enctype="multipart/form-data" class="mb-0"
+                  data-confirm="Upload this file as evidence? It becomes a permanent part of the dispute's record."
+                  data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                <input type="hidden" name="disputeId" th:value="${dispute.id}">
+                <div class="mb-2">
+                    <input type="file" name="file" class="form-control form-control-sm"
+                           accept=".pdf,.jpg,.jpeg,.png" required>
+                    <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Caption
+                        <span class="text-muted fw-normal">— optional</span></label>
+                    <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                              placeholder="e.g. the item photographed complete and boxed before dispatch."></textarea>
+                </div>
+                <button type="submit" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-paperclip me-1"></i>Upload evidence
+                </button>
+            </form>
         </div>
 
         <!-- Resolution — shown once an admin has decided -->
