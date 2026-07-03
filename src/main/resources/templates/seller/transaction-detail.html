@@ -684,6 +684,67 @@
                     <i class="bi bi-send me-1"></i>Add message
                 </button>
             </form>
+
+            <!-- Proof-upload (forward leg, spec Feature 8): seller's dispute
+                 evidence channel (DISPATCH_CONDITION_PROOF) — what was actually
+                 dispatched. Purpose derived server-side; gate is dispute
+                 OPEN/UNDER_REVIEW (disputeActive approximates it here; the
+                 service enforces it exactly). Write-once. -->
+            <hr class="my-3">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">Add evidence</div>
+            <p class="text-muted small mb-2">
+                You can attach proof to this dispute — photos of the item before dispatch, its
+                packaging, or the dispatch receipt. The admin reviewing the case will see it.
+            </p>
+            <form th:action="@{/seller/transactions/{id}/dispute-evidence(id=${tx.id})}"
+                  method="post" enctype="multipart/form-data" class="mb-0"
+                  data-confirm="Upload this file as evidence? It becomes a permanent part of the dispute's record."
+                  data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                <input type="hidden" name="disputeId" th:value="${dispute.id}">
+                <div class="mb-2">
+                    <input type="file" name="file" class="form-control form-control-sm"
+                           accept=".pdf,.jpg,.jpeg,.png" required>
+                    <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Caption
+                        <span class="text-muted fw-normal">— optional</span></label>
+                    <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                              placeholder="e.g. the item photographed complete and boxed before dispatch."></textarea>
+                </div>
+                <button type="submit" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-paperclip me-1"></i>Upload evidence
+                </button>
+            </form>
+        </div>
+
+        <!-- Proof-upload (forward leg): the evidence record on this dispute.
+             Outside the disputeActive gate on purpose — write-once record,
+             visible in every state including after resolution. -->
+        <div th:if="${disputeEvidenceFiles != null and !disputeEvidenceFiles.isEmpty()}"
+             class="border rounded p-3 bg-light mt-3">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">
+                <i class="bi bi-paperclip me-1"></i>Evidence on this dispute
+            </div>
+            <ul class="list-unstyled mb-0">
+                <li th:each="ev : ${disputeEvidenceFiles}" class="small mb-2">
+                    <a th:href="@{/seller/transactions/{id}/evidence/{evId}(id=${tx.id},evId=${ev.id})}"
+                       target="_blank" rel="noopener">
+                        <i class="bi bi-file-earmark me-1"></i>View file
+                    </a>
+                    <span class="text-muted"> · </span>
+                    <span th:switch="${ev.purpose != null ? ev.purpose.name() : ''}">
+                        <span th:case="'ITEM_CONDITION_PROOF'">Proof of the item's condition</span>
+                        <span th:case="'DISPATCH_CONDITION_PROOF'">Proof of what was dispatched</span>
+                        <span th:case="*">Evidence</span>
+                    </span>
+                    <span class="text-muted"
+                          th:text="' · by ' + ${ev.uploadedBy.id == user.id ? 'you' : ev.uploadedBy.fullName}
+                                   + ' · ' + ${#temporals.format(ev.uploadedAt, 'd MMM yyyy, HH:mm')}"> · by · date</span>
+                    <div th:if="${ev.caption != null}" class="text-muted fst-italic"
+                         th:text="${ev.caption}">caption</div>
+                </li>
+            </ul>
         </div>
 
         <!-- Resolution — shown once an admin has decided -->
@@ -759,6 +820,36 @@
         <div class="small text-muted mb-3" th:if="${returnFromDispute}">
             <i class="bi bi-info-circle me-1"></i>This return follows a dispute resolved in the buyer's
             favour. Accept it, receive the item back, then confirm receipt to release the refund.
+        </div>
+
+        <!-- Proof-upload: the evidence record on this return (see buyer-side note:
+             shared header on purpose — write-once record, true in every state). -->
+        <div th:if="${evidenceFiles != null and !evidenceFiles.isEmpty()}"
+             class="border rounded p-3 bg-light mb-3">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">
+                <i class="bi bi-paperclip me-1"></i>Evidence on this return
+            </div>
+            <ul class="list-unstyled mb-0">
+                <li th:each="ev : ${evidenceFiles}" class="small mb-2">
+                    <a th:href="@{/seller/transactions/{id}/evidence/{evId}(id=${tx.id},evId=${ev.id})}"
+                       target="_blank" rel="noopener">
+                        <i class="bi bi-file-earmark me-1"></i>View file
+                    </a>
+                    <span class="text-muted"> · </span>
+                    <span th:switch="${ev.purpose != null ? ev.purpose.name() : ''}">
+                        <span th:case="'DELIVERY_PROOF'">Proof of delivery</span>
+                        <span th:case="'WRONG_ITEM_PROOF'">Proof of what arrived</span>
+                        <span th:case="'RETURN_CONTENTS_PROOF'">Proof of what was sent back</span>
+                        <span th:case="'FEE_TRANSFER_PROOF'">Proof of fee transfer</span>
+                        <span th:case="*">Evidence</span>
+                    </span>
+                    <span class="text-muted"
+                          th:text="' · by ' + ${ev.uploadedBy.id == user.id ? 'you' : ev.uploadedBy.fullName}
+                                   + ' · ' + ${#temporals.format(ev.uploadedAt, 'd MMM yyyy, HH:mm')}"> · by · date</span>
+                    <div th:if="${ev.caption != null}" class="text-muted fst-italic"
+                         th:text="${ev.caption}">caption</div>
+                </li>
+            </ul>
         </div>
 
         <div th:switch="${returnRequest.status.name()}">
@@ -1129,6 +1220,46 @@
                                    class="mb-0 mt-2 fst-italic"
                                    th:text="'Buyer note: ' + ${returnRequest.feeAmountDisputedNote}">Buyer note: ...</p>
                             </div>
+
+                            <!-- Proof-upload: seller's fee-transfer evidence channel
+                                 (FEE_TRANSFER_PROOF). CONTESTED-ONLY: this sits inside
+                                 the feeSentAt != null step and the unconfirmed block,
+                                 and additionally requires a contested-fee report
+                                 (your won't-confirm report or the buyer's amount
+                                 dispute). Never shown for a never-sent stall — there
+                                 is no transfer to prove. Matches the EvidenceService
+                                 gate exactly. -->
+                            <div th:if="${returnRequest.feeNotConfirmedReportedAt != null
+                                         or returnRequest.feeAmountDisputedReportedAt != null}">
+                                <hr class="my-3">
+                                <div class="text-muted small text-uppercase fw-semibold mb-2">Add proof of your transfer</div>
+                                <p class="text-muted small mb-2">
+                                    Since the fee is in question, you can upload evidence of the
+                                    transfer you made — a bank receipt, debit alert, or transfer
+                                    confirmation showing the amount and reference. The admin
+                                    reviewing the case will see it.
+                                </p>
+                                <form th:action="@{/seller/transactions/{id}/return-evidence(id=${tx.id})}"
+                                      method="post" enctype="multipart/form-data" class="mb-0"
+                                      data-confirm="Upload this file as evidence? It becomes a permanent part of the return's record."
+                                      data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                                    <div class="mb-2">
+                                        <input type="file" name="file" class="form-control form-control-sm"
+                                               accept=".pdf,.jpg,.jpeg,.png" required>
+                                        <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label small fw-semibold">Caption
+                                            <span class="text-muted fw-normal">— optional</span></label>
+                                        <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                                                  placeholder="e.g. bank receipt showing NGN 5,000 sent with the reference above."></textarea>
+                                    </div>
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm">
+                                        <i class="bi bi-paperclip me-1"></i>Upload evidence
+                                    </button>
+                                </form>
+                            </div>
                         </div>
                     </div>
                 </th:block>
@@ -1350,6 +1481,41 @@
 
                 </div>
 
+                <!-- Proof-upload: seller's wrong-item evidence channel
+                     (WRONG_ITEM_PROOF). Shown while a wrong-item report exists,
+                     both pending AND during re-judgment (the admin weighing the
+                     claim is exactly who needs the photos). Purpose is derived
+                     server-side by EvidenceService from this state; write-once. -->
+                <div th:if="${returnRequest.wrongItemReportedAt != null}">
+                    <hr class="my-3">
+                    <div class="text-muted small text-uppercase fw-semibold mb-2">Add proof of what arrived</div>
+                    <p class="text-muted small mb-2">
+                        Upload evidence of what was actually in the package — photos of the item
+                        received, the packaging, or the empty box. The admin reviewing your
+                        wrong-item report will see it alongside the buyer's evidence.
+                    </p>
+                    <form th:action="@{/seller/transactions/{id}/return-evidence(id=${tx.id})}"
+                          method="post" enctype="multipart/form-data" class="mb-3"
+                          data-confirm="Upload this file as evidence? It becomes a permanent part of the return's record."
+                          data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                        <div class="mb-2">
+                            <input type="file" name="file" class="form-control form-control-sm"
+                                   accept=".pdf,.jpg,.jpeg,.png" required>
+                            <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Caption
+                                <span class="text-muted fw-normal">— optional</span></label>
+                            <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                                      placeholder="e.g. photo of the item that arrived — not the phone that was sold."></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-paperclip me-1"></i>Upload evidence
+                        </button>
+                    </form>
+                </div>
+
                 <!-- Stage 2c hardening: report the returned item hasn't arrived.
                      The proactive complement to the buyer's won't-confirm report —
                      a courier-delay channel. This is the TRIGGER that unlocks the
@@ -1547,6 +1713,65 @@
     </div>
 
 </main>
+
+<!-- Proof-upload (Batch 7): live file-size feedback on every evidence upload
+     form on this page. On picking a file, the hint line under the input shows
+     the file's actual size — green when within the 10MB limit, red when over —
+     and an oversize file BLOCKS submission via setCustomValidity, so the user
+     gets a clear message instead of the raw server error Spring returns when
+     the multipart limit is exceeded. Client-side convenience only: the server
+     (Spring's multipart limit + Tika) still enforces independently. -->
+<script>
+    (function () {
+        var MAX_BYTES = 10 * 1024 * 1024;
+        var DEFAULT_HINT = 'PDF, JPG, or PNG. Max 10MB.';
+        function fmt(bytes) {
+            if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+            if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+            return bytes + ' B';
+        }
+        function wire() {
+            document.querySelectorAll('input[type="file"][name="file"]').forEach(function (input) {
+                input.addEventListener('change', function () {
+                    var hint = input.parentElement
+                        ? input.parentElement.querySelector('.form-text') : null;
+                    if (!input.files || !input.files.length) {
+                        input.setCustomValidity('');
+                        if (hint) {
+                            hint.textContent = DEFAULT_HINT;
+                            hint.classList.remove('text-danger', 'text-success', 'fw-semibold');
+                        }
+                        return;
+                    }
+                    var size = input.files[0].size;
+                    if (size > MAX_BYTES) {
+                        input.setCustomValidity('This file is ' + fmt(size)
+                            + ' — too large. The maximum size is 10MB. Please choose a smaller file.');
+                        if (hint) {
+                            hint.textContent = 'Selected file is ' + fmt(size)
+                                + ' — too big. Max 10MB. Please choose a smaller file.';
+                            hint.classList.add('text-danger', 'fw-semibold');
+                            hint.classList.remove('text-success');
+                        }
+                    } else {
+                        input.setCustomValidity('');
+                        if (hint) {
+                            hint.textContent = 'Selected: ' + fmt(size)
+                                + ' — within the 10MB limit.';
+                            hint.classList.add('text-success');
+                            hint.classList.remove('text-danger', 'fw-semibold');
+                        }
+                    }
+                });
+            });
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', wire);
+        } else {
+            wire();
+        }
+    })();
+</script>
 
 <footer th:replace="~{common/layout :: footer}"></footer>
 <div th:replace="~{common/layout :: scripts}"></div>

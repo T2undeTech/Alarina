@@ -56,6 +56,7 @@ public class BuyerController {
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
     private final ReturnService returnService;
+    private final com.alarina.service.EvidenceService evidenceService;
     private final com.alarina.web.TransactionBadgeHelper txBadge;
 
     public BuyerController(TransactionService transactionService,
@@ -65,6 +66,7 @@ public class BuyerController {
                            DisputeService disputeService,
                            CancellationService cancellationService,
                            ReturnService returnService,
+                           com.alarina.service.EvidenceService evidenceService,
                            com.alarina.web.TransactionBadgeHelper txBadge) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
@@ -73,6 +75,7 @@ public class BuyerController {
         this.disputeService = disputeService;
         this.cancellationService = cancellationService;
         this.returnService = returnService;
+        this.evidenceService = evidenceService;
         this.txBadge = txBadge;
     }
 
@@ -189,6 +192,11 @@ public class BuyerController {
             model.addAttribute("disputeMessages",
                     latestDispute.map(disputeService::messagesForDispute).orElse(List.of()));
 
+            // Proof-upload (forward leg): evidence on the dispute (empty when none).
+            model.addAttribute("disputeEvidenceFiles",
+                    latestDispute.map(d -> evidenceService.listForDispute(d.getId()))
+                            .orElse(List.of()));
+
             // obs 2/3: the status-badge overlay, computed from the SAME predicates
             // the dashboard uses so a row badges identically on both surfaces.
             // disputed = an active dispute EXISTS (not "the latest is active") —
@@ -242,6 +250,12 @@ public class BuyerController {
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             model.addAttribute("returnFeeOwed",
                     returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
+
+            // Proof-upload: evidence on the return (empty list when none). The
+            // uploader is join-fetched so the template can name them.
+            model.addAttribute("evidenceFiles",
+                    returnSummary.map(s -> evidenceService.listForReturn(s.request().getId()))
+                            .orElse(List.of()));
 
             // obs 2/3: complete the overlay — return leg uses the in-progress set.
             boolean overlayAwaitingReturn = returnSummary
@@ -737,6 +751,78 @@ public class BuyerController {
                     "Report submitted for Transaction ID: " + id
                             + ". The seller has been asked to check the transfer, and an admin has "
                             + "been notified.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer uploads an evidence file on a mandated return (proof-upload stage).
+     * The evidence PURPOSE is derived server-side by EvidenceService from the
+     * return's report state (delivery proof for a not-arrived report; return-
+     * contents proof for a wrong-item report; fee-transfer proof in a contested
+     * fee state) — never trusted from the form. Tika-validated, stored on
+     * Cloudinary as an authenticated asset; write-once (no delete endpoint).
+     */
+    @PostMapping("/transactions/{id}/return-evidence")
+    public String uploadReturnEvidence(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       @RequestParam("returnId") Long returnId,
+                                       @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                                       @RequestParam(value = "caption", required = false) String caption,
+                                       RedirectAttributes flash) {
+        try {
+            evidenceService.uploadEvidence(returnId, principal.getUser(), file, caption);
+            flash.addFlashAttribute("successMessage",
+                    "Evidence uploaded for Transaction ID: " + id
+                            + ". It is now part of the return's record and visible to the admin "
+                            + "reviewing the case.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer views one evidence file: authorization checked (party-or-admin,
+     * evidence-belongs-to-transaction), then redirect to a freshly generated
+     * time-limited Cloudinary link (~10 min). Nothing is persisted; the
+     * Cloudinary URL never appears in a template.
+     */
+    @GetMapping("/transactions/{id}/evidence/{evidenceId}")
+    public String viewReturnEvidence(@AuthenticationPrincipal UserPrincipal principal,
+                                     @PathVariable Long id,
+                                     @PathVariable Long evidenceId,
+                                     RedirectAttributes flash) {
+        try {
+            return "redirect:" + evidenceService.timedViewUrlFor(
+                    evidenceId, id, principal.getUser());
+        } catch (EntityValidationException | AccessDeniedException | IllegalStateException e) {
+            flash.addFlashAttribute("errorMessage",
+                    "That evidence file could not be opened.");
+            return "redirect:/buyer/transactions/" + id;
+        }
+    }
+
+    /**
+     * Buyer uploads forward-leg dispute evidence (item wrong/damaged/missing
+     * parts). Purpose is derived server-side (ITEM_CONDITION_PROOF); gate is
+     * dispute OPEN/UNDER_REVIEW. Write-once, Cloudinary, Tika-validated.
+     */
+    @PostMapping("/transactions/{id}/dispute-evidence")
+    public String uploadDisputeEvidence(@AuthenticationPrincipal UserPrincipal principal,
+                                        @PathVariable Long id,
+                                        @RequestParam("disputeId") Long disputeId,
+                                        @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                                        @RequestParam(value = "caption", required = false) String caption,
+                                        RedirectAttributes flash) {
+        try {
+            evidenceService.uploadDisputeEvidence(disputeId, principal.getUser(), file, caption);
+            flash.addFlashAttribute("successMessage",
+                    "Evidence uploaded for Transaction ID: " + id
+                            + ". It is now part of the dispute's record and visible to the admin "
+                            + "reviewing the case.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
