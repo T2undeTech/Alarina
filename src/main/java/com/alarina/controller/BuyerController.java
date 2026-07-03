@@ -800,6 +800,30 @@ public class BuyerController {
         }
     }
 
+    /**
+     * Buyer uploads forward-leg dispute evidence (item wrong/damaged/missing
+     * parts). Purpose is derived server-side (ITEM_CONDITION_PROOF); gate is
+     * dispute OPEN/UNDER_REVIEW. Write-once, Cloudinary, Tika-validated.
+     */
+    @PostMapping("/transactions/{id}/dispute-evidence")
+    public String uploadDisputeEvidence(@AuthenticationPrincipal UserPrincipal principal,
+                                        @PathVariable Long id,
+                                        @RequestParam("disputeId") Long disputeId,
+                                        @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                                        @RequestParam(value = "caption", required = false) String caption,
+                                        RedirectAttributes flash) {
+        try {
+            evidenceService.uploadDisputeEvidence(disputeId, principal.getUser(), file, caption);
+            flash.addFlashAttribute("successMessage",
+                    "Evidence uploaded for Transaction ID: " + id
+                            + ". It is now part of the dispute's record and visible to the admin "
+                            + "reviewing the case.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
 
 
     // ── Helpers ──────────────────────────────────────────────────────────
