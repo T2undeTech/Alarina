@@ -596,32 +596,112 @@
 
             <hr class="my-3">
 
-            <!-- Ruling B: seller defaulted — forfeiture (evidence-gated) -->
+            <!-- Ruling B: seller defaulted — forfeiture. TRIPLE-GATED: contested
+                 state (this card's gate) + FEE_TRANSFER_PROOF evidence + a FINAL
+                 FEE NOTICE issued and elapsed uncured — the report+cure+elapse
+                 shape every other irreversible lever follows. Three render
+                 states; the service re-validates every gate at action time
+                 (render is UX, service is truth). -->
             <p class="text-muted small mb-2">
-                <strong>Rule a fee forfeiture</strong> if the evidence shows the seller did not fund
-                (or short-funded and won't cure) the fee they were ordered to pay. The buyer is
-                refunded AND keeps the item — irreversible, so it requires uploaded fee-transfer
-                evidence to adjudicate against.
+                <strong>Rule a fee forfeiture</strong> if the seller did not fund (or short-funded
+                and won't cure) the fee they were ordered to pay. The buyer is refunded AND keeps
+                the item — irreversible, so it requires uploaded fee-transfer evidence AND a final
+                notice to the seller that has elapsed unsettled.
             </p>
-            <form th:if="${feeTransferProofExists}"
-                  th:action="@{/admin/disputes/{id}/return/{returnId}/fee-forfeiture(id=${dispute.id},returnId=${returnRequest.id})}"
-                  method="post" class="mb-0"
-                  data-confirm="Rule a fee forfeiture? The buyer is refunded AND keeps the item, and the seller forfeits both. This cannot be undone."
-                  data-confirm-title="Rule fee forfeiture?" data-confirm-label="Rule forfeiture"
-                  data-confirm-variant="danger">
-                <label class="form-label small fw-semibold">Reason
-                    <span class="text-danger">— required</span></label>
-                <textarea name="note" class="form-control mb-2" rows="2" maxlength="2000" required
-                          placeholder="Record why the seller is judged to have defaulted — e.g. buyer's statement shows NGN 3,000 received against the agreed NGN 5,000; no balance sent despite reports."></textarea>
-                <button type="submit" class="btn btn-outline-danger">
-                    <i class="bi bi-x-octagon me-1"></i>Rule fee forfeiture — buyer keeps item &amp; refund
-                </button>
-            </form>
-            <div th:unless="${feeTransferProofExists}" class="alert alert-secondary small mb-0">
-                <i class="bi bi-lock me-1"></i>
-                Fee forfeiture is unavailable — no fee-transfer evidence has been uploaded on this
-                return yet. Ask the parties to upload their bank evidence first; ruling an
-                irreversible forfeiture without evidence would be adjudicating blind.
+
+            <!-- State 1: no notice yet → issue it -->
+            <div th:if="${returnRequest.feeCureNoticeAt == null}">
+                <p class="text-muted small mb-2">
+                    No final notice has been issued yet. Issuing one gives the seller a formal cure
+                    window with the consequence named — send any outstanding balance so the buyer
+                    can confirm. A forfeiture can only be ruled after the window elapses unsettled.
+                </p>
+                <form th:action="@{/admin/disputes/{id}/return/{returnId}/fee-cure-notice(id=${dispute.id},returnId=${returnRequest.id})}"
+                      method="post" class="mb-0"
+                      data-confirm="Issue the final fee notice? The seller gets a cure window to settle, with forfeiture named as the consequence."
+                      data-confirm-title="Issue final fee notice?" data-confirm-label="Issue notice"
+                      data-confirm-variant="danger">
+                    <label class="form-label small fw-semibold">Note to the parties
+                        <span class="text-muted fw-normal">— optional</span></label>
+                    <textarea name="note" class="form-control mb-2" rows="2" maxlength="2000"
+                              placeholder="e.g. the evidence shows a NGN 2,000 shortfall — send the balance within the window."></textarea>
+                    <button type="submit" class="btn btn-outline-danger">
+                        <i class="bi bi-megaphone me-1"></i>Issue final fee notice
+                    </button>
+                </form>
+            </div>
+
+            <!-- State 2: notice running → forfeiture locked, live countdown -->
+            <div th:if="${returnRequest.feeCureNoticeAt != null and !feeCureElapsed}"
+                 class="alert alert-secondary small mb-0">
+                <div class="fw-semibold mb-1">
+                    <i class="bi bi-hourglass-split me-1"></i>Final notice issued — cure window running
+                </div>
+                <p class="mb-2">
+                    The seller was noticed on
+                    <strong th:text="${fmt.format(returnRequest.feeCureNoticeAt)}">date</strong>
+                    and has until
+                    <strong th:text="${fmt.format(returnRequest.feeCureDeadline)}">date</strong>
+                    (WAT) to settle. Forfeiture is locked until the window elapses. If the buyer
+                    confirms the fee in the meantime, this resolves normally and no ruling is needed.
+                </p>
+                <div class="d-flex align-items-center gap-2 mb-0">
+                    <i class="bi bi-hourglass-split"></i>
+                    <span id="feeCureCountdown"
+                          th:attr="data-until=${returnRequest.feeCureDeadline.toEpochMilli()}">…</span>
+                </div>
+                <script>
+                    (function () {
+                        var el = document.getElementById('feeCureCountdown');
+                        if (!el) return;
+                        var until = parseInt(el.getAttribute('data-until'), 10);
+                        function tick() {
+                            var diff = until - Date.now();
+                            if (diff <= 0) {
+                                el.textContent = 'Cure window has elapsed — reload the page to rule.';
+                                el.classList.add('fw-semibold');
+                                return;
+                            }
+                            var h = Math.floor(diff / 3600000);
+                            var m = Math.floor((diff % 3600000) / 60000);
+                            var s = Math.floor((diff % 60000) / 1000);
+                            el.textContent = 'Time remaining: ' + h + 'h ' + m + 'm ' + s + 's';
+                            setTimeout(tick, 1000);
+                        }
+                        tick();
+                    })();
+                </script>
+            </div>
+
+            <!-- State 3: window elapsed unsettled → forfeiture available
+                 (still evidence-gated) -->
+            <div th:if="${returnRequest.feeCureNoticeAt != null and feeCureElapsed}">
+                <div class="alert alert-warning small mb-2">
+                    <i class="bi bi-exclamation-triangle me-1"></i>
+                    The final-notice window elapsed on
+                    <strong th:text="${fmt.format(returnRequest.feeCureDeadline)}">date</strong>
+                    (WAT) and the fee remains unsettled.
+                </div>
+                <form th:if="${feeTransferProofExists}"
+                      th:action="@{/admin/disputes/{id}/return/{returnId}/fee-forfeiture(id=${dispute.id},returnId=${returnRequest.id})}"
+                      method="post" class="mb-0"
+                      data-confirm="Rule a fee forfeiture? The buyer is refunded AND keeps the item, and the seller forfeits both. This cannot be undone."
+                      data-confirm-title="Rule fee forfeiture?" data-confirm-label="Rule forfeiture"
+                      data-confirm-variant="danger">
+                    <label class="form-label small fw-semibold">Reason
+                        <span class="text-danger">— required</span></label>
+                    <textarea name="note" class="form-control mb-2" rows="2" maxlength="2000" required
+                              placeholder="Record why the seller is judged to have defaulted — e.g. buyer's statement shows NGN 3,000 received against the agreed NGN 5,000; no balance sent despite the final notice."></textarea>
+                    <button type="submit" class="btn btn-outline-danger">
+                        <i class="bi bi-x-octagon me-1"></i>Rule fee forfeiture — buyer keeps item &amp; refund
+                    </button>
+                </form>
+                <div th:unless="${feeTransferProofExists}" class="alert alert-secondary small mb-0">
+                    <i class="bi bi-lock me-1"></i>
+                    Fee forfeiture is unavailable — no fee-transfer evidence has been uploaded on
+                    this return yet. Ask the parties to upload their bank evidence first; ruling an
+                    irreversible forfeiture without evidence would be adjudicating blind.
+                </div>
             </div>
         </div>
 
