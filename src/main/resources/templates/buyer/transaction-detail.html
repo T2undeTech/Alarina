@@ -700,6 +700,67 @@
                     <i class="bi bi-send me-1"></i>Add message
                 </button>
             </form>
+
+            <!-- Proof-upload (forward leg): buyer's dispute evidence channel
+                 (ITEM_CONDITION_PROOF) — the problem with what arrived. Purpose
+                 derived server-side; gate is dispute OPEN/UNDER_REVIEW
+                 (disputeActive approximates it here; the service enforces it
+                 exactly). Write-once. -->
+            <hr class="my-3">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">Add evidence</div>
+            <p class="text-muted small mb-2">
+                You can attach proof to this dispute — photos of the item as it arrived, the
+                damage, or what's missing. The admin reviewing the case will see it.
+            </p>
+            <form th:action="@{/buyer/transactions/{id}/dispute-evidence(id=${tx.id})}"
+                  method="post" enctype="multipart/form-data" class="mb-0"
+                  data-confirm="Upload this file as evidence? It becomes a permanent part of the dispute's record."
+                  data-confirm-title="Upload evidence" data-confirm-label="Upload">
+                <input type="hidden" name="disputeId" th:value="${dispute.id}">
+                <div class="mb-2">
+                    <input type="file" name="file" class="form-control form-control-sm"
+                           accept=".pdf,.jpg,.jpeg,.png" required>
+                    <div class="form-text">PDF, JPG, or PNG. Max 10MB.</div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-semibold">Caption
+                        <span class="text-muted fw-normal">— optional</span></label>
+                    <textarea name="caption" class="form-control" rows="2" maxlength="2000"
+                              placeholder="e.g. photo of the cracked screen as it came out of the box."></textarea>
+                </div>
+                <button type="submit" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-paperclip me-1"></i>Upload evidence
+                </button>
+            </form>
+        </div>
+
+        <!-- Proof-upload (forward leg): the evidence record on this dispute.
+             Outside the disputeActive gate on purpose — write-once record,
+             visible in every state including after resolution. -->
+        <div th:if="${disputeEvidenceFiles != null and !disputeEvidenceFiles.isEmpty()}"
+             class="border rounded p-3 bg-light mt-3">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">
+                <i class="bi bi-paperclip me-1"></i>Evidence on this dispute
+            </div>
+            <ul class="list-unstyled mb-0">
+                <li th:each="ev : ${disputeEvidenceFiles}" class="small mb-2">
+                    <a th:href="@{/buyer/transactions/{id}/evidence/{evId}(id=${tx.id},evId=${ev.id})}"
+                       target="_blank" rel="noopener">
+                        <i class="bi bi-file-earmark me-1"></i>View file
+                    </a>
+                    <span class="text-muted"> · </span>
+                    <span th:switch="${ev.purpose != null ? ev.purpose.name() : ''}">
+                        <span th:case="'ITEM_CONDITION_PROOF'">Proof of the item's condition</span>
+                        <span th:case="'DISPATCH_CONDITION_PROOF'">Proof of what was dispatched</span>
+                        <span th:case="*">Evidence</span>
+                    </span>
+                    <span class="text-muted"
+                          th:text="' · by ' + ${ev.uploadedBy.id == user.id ? 'you' : ev.uploadedBy.fullName}
+                                   + ' · ' + ${#temporals.format(ev.uploadedAt, 'd MMM yyyy, HH:mm')}"> · by · date</span>
+                    <div th:if="${ev.caption != null}" class="text-muted fst-italic"
+                         th:text="${ev.caption}">caption</div>
+                </li>
+            </ul>
         </div>
 
         <!-- Resolution — shown once an admin has decided -->
