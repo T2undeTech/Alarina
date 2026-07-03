@@ -1108,6 +1108,19 @@
                             amount, confirm it above to ship the item back.
                         </div>
 
+                        <!-- Contested-fee terminal: final fee notice (buyer view) —
+                             what the notice means for them: confirm if made whole;
+                             a ruling may follow if not. Collapses on feeConfirmedAt. -->
+                        <div th:if="${returnRequest.feeCureNoticeAt != null
+                                     and returnRequest.feeConfirmedAt == null}"
+                             class="alert alert-warning small mb-0 mt-3">
+                            <i class="bi bi-exclamation-octagon me-1"></i>
+                            An admin has issued the seller a final notice to settle the return fee by
+                            <strong th:text="${#temporals.format(returnRequest.feeCureDeadline, 'd MMM yyyy, HH:mm')}">date</strong>
+                            (WAT). If you receive the full agreed amount, confirm it above so you can
+                            ship the item back. If it stays unsettled, an admin may rule in your favour.
+                        </div>
+
                         <!-- Proof-upload: buyer's fee-transfer evidence channel
                              (FEE_TRANSFER_PROOF). CONTESTED-ONLY: shown when the fee
                              was marked sent, is unconfirmed, and at least one
@@ -1641,6 +1654,21 @@
 
             <div th:case="'REJECTED'" class="alert alert-secondary small mb-0">
                 <i class="bi bi-x-circle me-1"></i>The seller rejected this return request.
+            </div>
+
+            <!-- SELLER_FORFEITED: flavor discriminated by which ruling audit field
+                 is set — fee route (feeForfeitureRuledAt) vs never-accepted route. -->
+            <div th:case="'SELLER_FORFEITED'" class="alert alert-success small mb-0">
+                <i class="bi bi-check2-circle me-1"></i>
+                <span th:if="${returnRequest.feeForfeitureRuledAt != null}">
+                    An admin ruled this return in your favour: the seller did not settle the return
+                    shipping fee they were required to pay, even after a final notice. You keep the
+                    item, and your refund is being processed.
+                </span>
+                <span th:if="${returnRequest.feeForfeitureRuledAt == null}">
+                    An admin ruled this return in your favour: the seller never accepted the return.
+                    You keep the item, and your refund is being processed.
+                </span>
             </div>
 
             <div th:case="*" class="small text-muted mb-0"
