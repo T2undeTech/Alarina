@@ -198,6 +198,8 @@ public class AdminController {
                     returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
             model.addAttribute("returnLogistics",
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
+            model.addAttribute("returnFeeOwed",
+                    returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
 
             // Proof-upload: all evidence on the return, oldest first, uploader
             // join-fetched. Empty list when there is no return or no evidence.
