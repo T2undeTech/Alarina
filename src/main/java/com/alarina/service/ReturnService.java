@@ -1692,6 +1692,24 @@ public class ReturnService {
                             + "been uploaded on this return. Ask the parties to upload their bank "
                             + "evidence first.");
         }
+        // Cure-before-forfeiture gate: the seller must have been formally noticed
+        // (consequence named) AND the cure window must have elapsed uncured. The
+        // cure is feeConfirmedAt — if it were set, requireContestedFeeState above
+        // would already have refused, so reaching here past the deadline means
+        // the seller did not cure. Same report-cure-elapse shape as the void and
+        // force-complete levers; re-validated at action time (render is UX,
+        // service is truth).
+        if (rr.getFeeCureNoticeAt() == null) {
+            throw new InvalidStateException(
+                    "A fee forfeiture can't be ruled yet — issue the final fee notice first, so "
+                            + "the seller gets a formal window to settle with the consequence named.");
+        }
+        if (rr.getFeeCureDeadline() != null && Instant.now().isBefore(rr.getFeeCureDeadline())) {
+            throw new InvalidStateException(
+                    "The seller's cure window hasn't elapsed yet — they have until "
+                            + rr.getFeeCureDeadline() + " to settle the fee. It can't be ruled a "
+                            + "forfeiture before then.");
+        }
 
         Instant now = Instant.now();
         rr.setStatus(ReturnStatus.SELLER_FORFEITED);
@@ -1735,6 +1753,75 @@ public class ReturnService {
                     "Return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
                             + " was ruled a fee forfeiture by " + admin.getFullName()
                             + " — buyer refunded and keeps the item. Note: " + note.trim());
+        }
+        return saved;
+    }
+
+    /**
+     * Contested-fee terminal — admin issues the FINAL FEE NOTICE: a formal order
+     * to the seller to settle the contested return fee within the cure window,
+     * with the forfeiture consequence named. This is the cure-before-forfeiture
+     * step that brings Ruling B in line with the codebase's other irreversible
+     * levers (report + chance to cure + elapse). It changes no money state —
+     * it starts the clock and tells both parties where they stand. The cure is
+     * the observable feeConfirmedAt transition (buyer confirms once made whole,
+     * or an admin rules settled), which dissolves the contested state and moots
+     * both the notice and the forfeiture.
+     *
+     * <p>Gated to the same contested-fee state as the rulings. Admin-only.
+     * One notice per return (write-once). Note optional (the mechanism speaks
+     * for itself; the ruling that may follow carries the mandatory note).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest adminIssueFeeCureNotice(Long returnId, User admin, String note) {
+        requireAdminRole(admin, "issue a fee cure notice");
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        requireContestedFeeState(rr, tx);
+        if (rr.getFeeCureNoticeAt() != null) {
+            throw new InvalidStateException(
+                    "A final fee notice has already been issued for this return — the seller has "
+                            + "until " + rr.getFeeCureDeadline() + " to settle.");
+        }
+
+        Instant now = Instant.now();
+        rr.setFeeCureNoticeAt(now);
+        rr.setFeeCureDeadline(
+                now.plus(EscrowConstants.RETURN_CURE_WINDOW_HOURS, ChronoUnit.HOURS));
+        if (note != null && !note.isBlank()) {
+            rr.setFeeCureNote(note.trim());
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        log.info("Admin issued final fee notice: returnId={}, txId={}, deadline={}, adminId={}",
+                returnId, tx.getId(), rr.getFeeCureDeadline(), admin.getId());
+
+        // Seller: the party who must act — what cures it, the window, the named
+        // consequence. This notice is exactly what makes a later forfeiture fair.
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Final Notice — Settle the Return Fee",
+                "An admin has reviewed the contested return fee for \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + "). You have "
+                        + EscrowConstants.RETURN_CURE_WINDOW_HOURS + " hours to settle it — send "
+                        + "any outstanding balance to the buyer so they can confirm receipt, and "
+                        + "upload your transfer evidence. If the fee remains unsettled when the "
+                        + "window ends, an admin may rule a forfeiture: the buyer would be refunded "
+                        + "AND keep the item."
+                        + (note != null && !note.isBlank() ? " Admin note: " + note.trim() : ""));
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Return Fee — Final Notice Issued",
+                "An admin has given the seller a final window to settle the contested return fee "
+                        + "for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
+                        + "). If they make you whole, confirm the fee so you can ship the item "
+                        + "back. If it stays unsettled, an admin may rule in your favour.");
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser, "Final Fee Notice Issued",
+                    "Return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
+                            + " — final fee notice issued by " + admin.getFullName()
+                            + "; seller has until " + rr.getFeeCureDeadline() + " to settle.");
         }
         return saved;
     }
