@@ -2,10 +2,12 @@ package com.alarina.service;
 
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
+import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.EvidenceFile;
 import com.alarina.model.entity.ReturnRequest;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.EvidencePurpose;
 import com.alarina.model.enums.ReturnStatus;
 import com.alarina.repository.EvidenceFileRepository;
@@ -51,15 +53,18 @@ public class EvidenceService {
     private final ReturnRequestRepository returnRequestRepository;
     private final CloudinaryStorageService storageService;
     private final ReturnService returnService;
+    private final DisputeService disputeService;
 
     public EvidenceService(EvidenceFileRepository evidenceFileRepository,
                            ReturnRequestRepository returnRequestRepository,
                            CloudinaryStorageService storageService,
-                           ReturnService returnService) {
+                           ReturnService returnService,
+                           DisputeService disputeService) {
         this.evidenceFileRepository = evidenceFileRepository;
         this.returnRequestRepository = returnRequestRepository;
         this.storageService = storageService;
         this.returnService = returnService;
+        this.disputeService = disputeService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -168,8 +173,11 @@ public class EvidenceService {
         EvidenceFile ev = evidenceFileRepository.findById(evidenceId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Evidence not found: " + evidenceId));
-        ReturnRequest rr = ev.getReturnRequest();
-        Transaction tx = rr.getTransaction();
+        // Dual-parent: a row belongs to exactly one of return / dispute; the
+        // owning transaction comes from whichever parent is set.
+        Transaction tx = ev.getReturnRequest() != null
+                ? ev.getReturnRequest().getTransaction()
+                : ev.getDispute().getTransaction();
         if (!tx.getId().equals(txId)) {
             throw new EntityValidationException(
                     "That evidence does not belong to this transaction.");
@@ -184,5 +192,65 @@ public class EvidenceService {
         }
         return storageService.timedViewUrl(
                 ev.getPublicId(), ev.getFormat(), ev.getResourceType());
+    }
+
+    /**
+     * Forward-leg dispute evidence (spec Feature 8): while a dispute is OPEN or
+     * UNDER_REVIEW, the buyer may upload ITEM_CONDITION_PROOF (the problem with
+     * what arrived) and the seller DISPATCH_CONDITION_PROOF (what was actually
+     * sent). Purpose is derived from the party, never from the form. Rows are
+     * write-once, same as return evidence.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public EvidenceFile uploadDisputeEvidence(Long disputeId, User actor,
+                                              MultipartFile file, String caption) {
+        Dispute dispute = disputeService.fetchForViewer(disputeId, actor);
+        Transaction tx = dispute.getTransaction();
+
+        boolean isBuyer = tx.getBuyer().getId().equals(actor.getId());
+        boolean isSeller = tx.getSeller().getId().equals(actor.getId());
+        if (!isBuyer && !isSeller) {
+            throw new AccessDeniedException(
+                    "Only the buyer or seller can upload evidence on this dispute.");
+        }
+        if (dispute.getStatus() != DisputeStatus.OPEN
+                && dispute.getStatus() != DisputeStatus.UNDER_REVIEW) {
+            throw new InvalidStateException(
+                    "Evidence can be added while the dispute is open or under review.");
+        }
+
+        long already = evidenceFileRepository
+                .countByDisputeIdAndUploadedById(disputeId, actor.getId());
+        if (already >= MAX_FILES_PER_PARTY) {
+            throw new InvalidStateException(
+                    "You have reached the limit of " + MAX_FILES_PER_PARTY
+                            + " evidence files on this dispute.");
+        }
+
+        CloudinaryStorageService.StoredFile stored =
+                storageService.upload(file, "evidence/dispute-" + disputeId);
+
+        EvidenceFile ev = new EvidenceFile();
+        ev.setDispute(dispute);
+        ev.setUploadedBy(actor);
+        ev.setPurpose(isBuyer ? EvidencePurpose.ITEM_CONDITION_PROOF
+                : EvidencePurpose.DISPATCH_CONDITION_PROOF);
+        ev.setPublicId(stored.publicId());
+        ev.setResourceType(stored.resourceType());
+        ev.setFormat(stored.format());
+        ev.setDetectedMime(stored.detectedMime());
+        if (caption != null && !caption.isBlank()) {
+            ev.setCaption(caption.trim());
+        }
+        EvidenceFile saved = evidenceFileRepository.save(ev);
+        log.info("Dispute evidence uploaded: evidenceId={}, disputeId={}, txId={}, userId={}, purpose={}",
+                saved.getId(), disputeId, tx.getId(), actor.getId(), saved.getPurpose());
+        return saved;
+    }
+
+    /** All evidence on a dispute, oldest first (party pages + admin display). */
+    @Transactional(readOnly = true)
+    public List<EvidenceFile> listForDispute(Long disputeId) {
+        return evidenceFileRepository.findWithUploaderByDisputeId(disputeId);
     }
 }
