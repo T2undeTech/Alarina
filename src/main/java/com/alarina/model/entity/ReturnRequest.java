@@ -413,6 +413,40 @@ public class ReturnRequest {
     private String feeAmountDisputedNote;
 
     /**
+     * Contested-fee terminal, Ruling A audit: an ADMIN ruled the fee settled
+     * (weighing the evidence), rather than the buyer confirming. feeConfirmedAt
+     * is ALSO set (so every existing gate reads through unchanged); this pair
+     * distinguishes the admin ruling from a genuine buyer confirm for display
+     * and audit. Write-once. TEXT note (return_requests row-size ceiling).
+     */
+    @jakarta.persistence.Column(name = "fee_settled_by_admin_at")
+    private Instant feeSettledByAdminAt;
+
+    @jakarta.persistence.Column(name = "fee_settled_by_admin_note", columnDefinition = "TEXT")
+    private String feeSettledByAdminNote;
+
+    /**
+     * Contested-fee terminal, Ruling B audit: an ADMIN ruled the seller
+     * defaulted on the return fee — SELLER_FORFEITED via the fee route.
+     * Discriminates this forfeiture flavor from the never-accepted route for
+     * party-facing copy. Write-once. TEXT note.
+     */
+    @jakarta.persistence.Column(name = "fee_forfeiture_ruled_at")
+    private Instant feeForfeitureRuledAt;
+
+    @jakarta.persistence.Column(name = "fee_forfeiture_ruled_note", columnDefinition = "TEXT")
+    private String feeForfeitureRuledNote;
+
+    public Instant getFeeSettledByAdminAt() { return feeSettledByAdminAt; }
+    public void setFeeSettledByAdminAt(Instant v) { this.feeSettledByAdminAt = v; }
+    public String getFeeSettledByAdminNote() { return feeSettledByAdminNote; }
+    public void setFeeSettledByAdminNote(String v) { this.feeSettledByAdminNote = v; }
+    public Instant getFeeForfeitureRuledAt() { return feeForfeitureRuledAt; }
+    public void setFeeForfeitureRuledAt(Instant v) { this.feeForfeitureRuledAt = v; }
+    public String getFeeForfeitureRuledNote() { return feeForfeitureRuledNote; }
+    public void setFeeForfeitureRuledNote(String v) { this.feeForfeitureRuledNote = v; }
+
+    /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
      * analogue of the forward PICKUP collection code. Generated when the buyer
      * marks the return shipped; the buyer conveys it to the seller, who enters
