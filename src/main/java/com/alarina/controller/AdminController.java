@@ -216,6 +216,18 @@ public class AdminController {
                     returnEvidence.stream().anyMatch(e ->
                             e.getPurpose() == com.alarina.model.enums.EvidencePurpose.FEE_TRANSFER_PROOF));
 
+            // Contested-fee terminal: whether the final-notice cure window has
+            // elapsed. Render-time hint only (mirrors keepBothElapsed — Thymeleaf
+            // can't compare an Instant to now); adminRuleFeeForfeiture re-validates
+            // the same deadline at action time.
+            ReturnRequest rrFee = returnSummary
+                    .map(ReturnService.ReturnSummary::request).orElse(null);
+            boolean feeCureElapsed = rrFee != null
+                    && rrFee.getFeeCureNoticeAt() != null
+                    && rrFee.getFeeCureDeadline() != null
+                    && Instant.now().isAfter(rrFee.getFeeCureDeadline());
+            model.addAttribute("feeCureElapsed", feeCureElapsed);
+
             // Stage 2c: default hold-until for the delivery-hold form's datetime
             // picker — now + the default horizon, in WAT local form, mirroring
             // defaultDeferralLocal. The service applies the same default when the
