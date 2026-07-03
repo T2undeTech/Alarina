@@ -15,10 +15,16 @@ package com.alarina.model.enums;
  *                            offered for a never-sent fee stall: there is no
  *                            transfer to prove (feeSentAt == null is dispositive
  *                            non-performance, not a contested fact).
+ * <p>ITEM_CONDITION_PROOF  — buyer's forward-leg dispute evidence: the problem
+ *                            with what arrived (wrong, damaged, missing parts).
+ * <p>DISPATCH_CONDITION_PROOF — seller's forward-leg dispute evidence: what was
+ *                            actually dispatched (item condition, packing).
  */
 public enum EvidencePurpose {
     DELIVERY_PROOF,
     WRONG_ITEM_PROOF,
     RETURN_CONTENTS_PROOF,
-    FEE_TRANSFER_PROOF
+    FEE_TRANSFER_PROOF,
+    ITEM_CONDITION_PROOF,
+    DISPATCH_CONDITION_PROOF
 }
