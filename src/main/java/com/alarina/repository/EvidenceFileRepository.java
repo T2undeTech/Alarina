@@ -21,4 +21,12 @@ public interface EvidenceFileRepository extends JpaRepository<EvidenceFile, Long
 
     /** Per-party cap check (max files one user may attach to one return). */
     long countByReturnRequestIdAndUploadedById(Long returnRequestId, Long userId);
+
+    /** Forward-leg: all evidence on a dispute, oldest first, uploader fetched. */
+    @Query("select e from EvidenceFile e join fetch e.uploadedBy "
+            + "where e.dispute.id = :disputeId order by e.uploadedAt asc")
+    List<EvidenceFile> findWithUploaderByDisputeId(@Param("disputeId") Long disputeId);
+
+    /** Per-party cap check on a dispute. */
+    long countByDisputeIdAndUploadedById(Long disputeId, Long userId);
 }
