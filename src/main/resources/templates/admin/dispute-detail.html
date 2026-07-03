@@ -212,6 +212,127 @@
                          th:text="'Reported ' + ${fmt.format(returnRequest.wrongItemReportedAt)}">when</div>
                 </div>
             </div>
+
+            <!-- Admin report-visibility sweep: every OTHER report on this return,
+                 previously invisible to the admin who must adjudicate them. All
+                 copy is PAST-TENSE FACTUAL ("X reported Y on date") — true in
+                 every state — so flag-gated display can't go stale, unlike the
+                 party-side panels whose present-tense claims are status-scoped. -->
+
+            <!-- Seller: returned item hasn't arrived (the delivery-hold trigger) -->
+            <div class="col-12" th:if="${returnRequest.notArrivedReportedAt != null}">
+                <div class="text-muted small text-uppercase fw-semibold text-danger">
+                    <i class="bi bi-flag me-1"></i>Seller reported the returned item hadn't arrived
+                </div>
+                <div class="border border-danger rounded p-3 bg-light">
+                    <div th:if="${returnRequest.notArrivedNote != null}" th:text="${returnRequest.notArrivedNote}">Note</div>
+                    <div th:if="${returnRequest.notArrivedNote == null}" class="text-muted fst-italic">No note provided.</div>
+                    <div class="small text-muted mt-1"
+                         th:text="'Reported ' + ${fmt.format(returnRequest.notArrivedReportedAt)}">when</div>
+                </div>
+            </div>
+
+            <!-- Buyer: seller won't confirm receipt (cure-window report) -->
+            <div class="col-12" th:if="${returnRequest.sellerWontConfirmReportedAt != null}">
+                <div class="text-muted small text-uppercase fw-semibold text-danger">
+                    <i class="bi bi-flag me-1"></i>Buyer reported the seller hadn't confirmed receipt
+                </div>
+                <div class="border border-danger rounded p-3 bg-light">
+                    <div th:if="${returnRequest.sellerWontConfirmReportNote != null}" th:text="${returnRequest.sellerWontConfirmReportNote}">Note</div>
+                    <div th:if="${returnRequest.sellerWontConfirmReportNote == null}" class="text-muted fst-italic">No note provided.</div>
+                    <div class="small text-muted mt-1"
+                         th:text="'Reported ' + ${fmt.format(returnRequest.sellerWontConfirmReportedAt)}">when</div>
+                    <div class="small text-muted" th:if="${returnRequest.sellerWontConfirmCureDeadline != null}"
+                         th:text="'Seller cure deadline: ' + ${fmt.format(returnRequest.sellerWontConfirmCureDeadline)} + ' (WAT)'">deadline</div>
+                </div>
+            </div>
+
+            <!-- Seller: buyer never shipped the return (non-performance) -->
+            <div class="col-12" th:if="${returnRequest.nonPerformanceReportedAt != null}">
+                <div class="text-muted small text-uppercase fw-semibold text-danger">
+                    <i class="bi bi-flag me-1"></i>Seller reported the buyer hadn't shipped the return
+                </div>
+                <div class="border border-danger rounded p-3 bg-light">
+                    <div th:if="${returnRequest.nonPerformanceReportNote != null}" th:text="${returnRequest.nonPerformanceReportNote}">Note</div>
+                    <div th:if="${returnRequest.nonPerformanceReportNote == null}" class="text-muted fst-italic">No note provided.</div>
+                    <div class="small text-muted mt-1"
+                         th:text="'Reported ' + ${fmt.format(returnRequest.nonPerformanceReportedAt)}">when</div>
+                </div>
+            </div>
+
+            <!-- Buyer: seller never accepted / never gave a return address
+                 (+ the seller's contest, timestamp only — see sweep notes) -->
+            <div class="col-12" th:if="${returnRequest.sellerNeverAcceptedReportedAt != null}">
+                <div class="text-muted small text-uppercase fw-semibold text-danger">
+                    <i class="bi bi-flag me-1"></i>Buyer reported the seller never accepted the return
+                </div>
+                <div class="border border-danger rounded p-3 bg-light">
+                    <div th:if="${returnRequest.sellerNeverAcceptedNote != null}" th:text="${returnRequest.sellerNeverAcceptedNote}">Note</div>
+                    <div th:if="${returnRequest.sellerNeverAcceptedNote == null}" class="text-muted fst-italic">No note provided.</div>
+                    <div class="small text-muted mt-1"
+                         th:text="'Reported ' + ${fmt.format(returnRequest.sellerNeverAcceptedReportedAt)}">when</div>
+                    <div class="small text-muted" th:if="${returnRequest.sellerAcceptResponseDeadline != null}"
+                         th:text="'Seller response deadline: ' + ${fmt.format(returnRequest.sellerAcceptResponseDeadline)} + ' (WAT)'">deadline</div>
+                    <div class="small mt-1" th:if="${returnRequest.sellerAcceptContestedAt != null}">
+                        <i class="bi bi-flag me-1"></i>The seller contested this report
+                        <span class="text-muted" th:text="'on ' + ${fmt.format(returnRequest.sellerAcceptContestedAt)}">when</span>.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Return-fee cluster: the handshake state + all three fee reports.
+                 Gated on returnFeeOwed (a fee only exists on SELLER_FAULT/SHARED
+                 mandated returns). This is the material the contested-fee
+                 terminal will adjudicate. -->
+            <div class="col-12" th:if="${returnFeeOwed}">
+                <div class="text-muted small text-uppercase fw-semibold">
+                    <i class="bi bi-cash-coin me-1"></i>Return shipping fee (seller-owed)
+                </div>
+                <div class="border rounded p-3 bg-light">
+                    <div class="small">
+                        <span class="text-muted">Agreed fee:</span>
+                        <span class="font-monospace fw-semibold"
+                              th:text="${returnRequest.agreedFee != null}
+                                       ? 'NGN ' + ${#numbers.formatDecimal(returnRequest.agreedFee, 1, 'COMMA', 2, 'POINT')}
+                                       : 'not yet agreed'">NGN 0.00</span>
+                    </div>
+                    <div class="small" th:if="${returnRequest.feeSentAt != null}">
+                        <span class="text-muted">Marked sent:</span>
+                        <span th:text="${fmt.format(returnRequest.feeSentAt)}">when</span>
+                        <span class="text-muted" th:if="${returnRequest.feeReference != null}"
+                              th:text="' · reference: ' + ${returnRequest.feeReference}">ref</span>
+                    </div>
+                    <div class="small" th:if="${returnRequest.feeSentAt == null}">
+                        <span class="text-muted">Marked sent:</span> not yet
+                    </div>
+                    <div class="small">
+                        <span class="text-muted">Buyer confirmed:</span>
+                        <span th:text="${returnRequest.feeConfirmedAt != null ? fmt.format(returnRequest.feeConfirmedAt) : 'not yet'}">when</span>
+                    </div>
+
+                    <div class="mt-2 pt-2 border-top" th:if="${returnRequest.feeStallReportedAt != null}">
+                        <div class="small fw-semibold text-danger">
+                            <i class="bi bi-flag me-1"></i>Buyer reported the fee hadn't been sent
+                            <span class="text-muted fw-normal" th:text="' · ' + ${fmt.format(returnRequest.feeStallReportedAt)}">when</span>
+                        </div>
+                        <div class="small" th:if="${returnRequest.feeStallNote != null}" th:text="${returnRequest.feeStallNote}">Note</div>
+                    </div>
+                    <div class="mt-2 pt-2 border-top" th:if="${returnRequest.feeNotConfirmedReportedAt != null}">
+                        <div class="small fw-semibold text-danger">
+                            <i class="bi bi-flag me-1"></i>Seller reported the buyer hadn't confirmed the fee
+                            <span class="text-muted fw-normal" th:text="' · ' + ${fmt.format(returnRequest.feeNotConfirmedReportedAt)}">when</span>
+                        </div>
+                        <div class="small" th:if="${returnRequest.feeNotConfirmedNote != null}" th:text="${returnRequest.feeNotConfirmedNote}">Note</div>
+                    </div>
+                    <div class="mt-2 pt-2 border-top" th:if="${returnRequest.feeAmountDisputedReportedAt != null}">
+                        <div class="small fw-semibold text-danger">
+                            <i class="bi bi-flag me-1"></i>Buyer reported the fee amount didn't match what arrived
+                            <span class="text-muted fw-normal" th:text="' · ' + ${fmt.format(returnRequest.feeAmountDisputedReportedAt)}">when</span>
+                        </div>
+                        <div class="small" th:if="${returnRequest.feeAmountDisputedNote != null}" th:text="${returnRequest.feeAmountDisputedNote}">Note</div>
+                    </div>
+                </div>
+            </div>
             <div class="col-12" th:if="${returnRequest.returnAddress != null}">
                 <div class="text-muted small text-uppercase fw-semibold">Seller's return details</div>
                 <div class="border rounded p-3 bg-light" th:text="${returnRequest.returnAddress}">Address</div>
