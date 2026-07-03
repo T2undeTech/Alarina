@@ -548,6 +548,83 @@
             </script>
         </div>
 
+        <!-- Contested-fee adjudication terminal (ACCEPTED). Live when the fee
+             handshake is stuck in the CONTESTED state: seller-owed fee marked
+             sent, unconfirmed, and at least one fee report filed. Two rulings,
+             both note-mandatory, mirroring the service gates exactly. Ruling B
+             is additionally EVIDENCE-GATED: irreversible forfeiture on a
+             no-ground-truth money claim must not be adjudicated blind, so the
+             button only renders when FEE_TRANSFER_PROOF exists (the service
+             re-validates at action time — render is UX, service is truth). -->
+        <div th:if="${returnRequest.status.name() == 'ACCEPTED'
+                     and returnFeeOwed
+                     and returnRequest.feeSentAt != null
+                     and returnRequest.feeConfirmedAt == null
+                     and (returnRequest.feeNotConfirmedReportedAt != null
+                          or returnRequest.feeAmountDisputedReportedAt != null)}"
+             class="border rounded p-3 mb-3" style="background:#fff8ec;">
+            <div class="fw-semibold mb-2">
+                <i class="bi bi-cash-coin me-1"></i>Contested return fee — adjudication
+            </div>
+            <p class="text-muted small mb-2">
+                The return fee is stuck in a contested state: the seller marked it sent, the buyer
+                hasn't confirmed, and a fee report has been filed (see the fee section above for the
+                reports and notes, and the evidence list for both parties' proof). The fee settles
+                outside escrow, so there is no payment rail to fix this mechanically — weigh the
+                evidence and rule one way:
+            </p>
+
+            <!-- Ruling A: fee settled — proceed -->
+            <p class="text-muted small mb-2">
+                <strong>Rule the fee settled</strong> if the evidence shows the transfer was made in
+                full. This unlocks shipping exactly as the buyer's confirmation would; if the buyer
+                then doesn't ship, the existing never-shipped path applies.
+            </p>
+            <form th:action="@{/admin/disputes/{id}/return/{returnId}/settle-fee(id=${dispute.id},returnId=${returnRequest.id})}"
+                  method="post" class="mb-3"
+                  data-confirm="Rule the contested fee settled? The buyer can then ship the item back. This cannot be undone."
+                  data-confirm-title="Rule fee settled?" data-confirm-label="Rule settled"
+                  data-confirm-variant="primary">
+                <label class="form-label small fw-semibold">Reason
+                    <span class="text-danger">— required</span></label>
+                <textarea name="note" class="form-control mb-2" rows="2" maxlength="2000" required
+                          placeholder="Record what the evidence showed — e.g. seller's bank receipt matches the agreed amount and reference."></textarea>
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-check2-circle me-1"></i>Rule fee settled — unlock shipping
+                </button>
+            </form>
+
+            <hr class="my-3">
+
+            <!-- Ruling B: seller defaulted — forfeiture (evidence-gated) -->
+            <p class="text-muted small mb-2">
+                <strong>Rule a fee forfeiture</strong> if the evidence shows the seller did not fund
+                (or short-funded and won't cure) the fee they were ordered to pay. The buyer is
+                refunded AND keeps the item — irreversible, so it requires uploaded fee-transfer
+                evidence to adjudicate against.
+            </p>
+            <form th:if="${feeTransferProofExists}"
+                  th:action="@{/admin/disputes/{id}/return/{returnId}/fee-forfeiture(id=${dispute.id},returnId=${returnRequest.id})}"
+                  method="post" class="mb-0"
+                  data-confirm="Rule a fee forfeiture? The buyer is refunded AND keeps the item, and the seller forfeits both. This cannot be undone."
+                  data-confirm-title="Rule fee forfeiture?" data-confirm-label="Rule forfeiture"
+                  data-confirm-variant="danger">
+                <label class="form-label small fw-semibold">Reason
+                    <span class="text-danger">— required</span></label>
+                <textarea name="note" class="form-control mb-2" rows="2" maxlength="2000" required
+                          placeholder="Record why the seller is judged to have defaulted — e.g. buyer's statement shows NGN 3,000 received against the agreed NGN 5,000; no balance sent despite reports."></textarea>
+                <button type="submit" class="btn btn-outline-danger">
+                    <i class="bi bi-x-octagon me-1"></i>Rule fee forfeiture — buyer keeps item &amp; refund
+                </button>
+            </form>
+            <div th:unless="${feeTransferProofExists}" class="alert alert-secondary small mb-0">
+                <i class="bi bi-lock me-1"></i>
+                Fee forfeiture is unavailable — no fee-transfer evidence has been uploaded on this
+                return yet. Ask the parties to upload their bank evidence first; ruling an
+                irreversible forfeiture without evidence would be adjudicating blind.
+            </div>
+        </div>
+
         <!-- ACCEPTED → void for non-performance -->
         <div th:if="${returnRequest.status.name() == 'ACCEPTED'}">
             <p class="text-muted small mb-2">
