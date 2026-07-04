@@ -641,6 +641,53 @@ public class BuyerController {
     }
 
     /**
+     * Buyer proposes the return fee agreed off-platform (fee-agreement
+     * attestation). Mutable until the seller accepts; a decline clears it
+     * for re-proposal.
+     */
+    @PostMapping("/transactions/{id}/return-propose-fee")
+    public String proposeReturnFee(@AuthenticationPrincipal UserPrincipal principal,
+                                   @PathVariable Long id,
+                                   @RequestParam("returnId") Long returnId,
+                                   @RequestParam("fee") BigDecimal fee,
+                                   RedirectAttributes flash) {
+        try {
+            returnService.proposeFee(returnId, principal.getUser(), fee);
+            flash.addFlashAttribute("successMessage",
+                    "Proposed fee submitted for Transaction ID: " + id
+                            + ". The seller has been asked to accept it if it matches what you "
+                            + "agreed.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer answers the seller's fee-cover request (responsibility transfer).
+     * Accept dissolves the fee machinery and unlocks shipping immediately;
+     * decline resumes the default seller-pays flow. Either answer is final.
+     */
+    @PostMapping("/transactions/{id}/return-respond-fee-cover")
+    public String respondFeeCover(@AuthenticationPrincipal UserPrincipal principal,
+                                  @PathVariable Long id,
+                                  @RequestParam("returnId") Long returnId,
+                                  @RequestParam("accept") boolean accept,
+                                  RedirectAttributes flash) {
+        try {
+            returnService.respondBuyerFeeCover(returnId, principal.getUser(), accept);
+            flash.addFlashAttribute("successMessage", accept
+                    ? "You've agreed to cover the return shipping fee for Transaction ID: " + id
+                    + ". You can ship the item back now."
+                    : "Request declined for Transaction ID: " + id
+                    + ". The seller remains responsible for the return shipping fee.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
      * Buyer reports that the seller won't confirm receipt of the mandated return
      * (Stage 2, report-window redesign). Non-performance report — the IN_TRANSIT
      * mirror of the seller's return-report-not-shipped: there the seller reports
