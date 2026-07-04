@@ -19,7 +19,11 @@ package com.alarina.model.enums;
  *
  * <p>PICKUP — buyer collects the item in person from the seller. No
  * carrier involved; receipt is confirmed by the buyer's manual action
- * in the app. No Mutual Consent gate.
+ * in the app. No Mutual Consent gate. Since the pickup split, PICKUP
+ * carries two structured-capture companions on the Transaction —
+ * pickupType (STORE/MEETUP) and pickupLocation — required for new
+ * transactions, null on pre-split rows. They are capture-only and gate
+ * nothing; every behavioral check keys on this enum value alone.
  */
 public enum DeliveryMode {
     STANDARD_COURIER,
