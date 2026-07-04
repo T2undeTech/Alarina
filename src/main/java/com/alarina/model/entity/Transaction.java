@@ -1,6 +1,7 @@
 package com.alarina.model.entity;
 
 import com.alarina.model.enums.DeliveryMode;
+import com.alarina.model.enums.PickupType;
 import com.alarina.model.enums.TransactionStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -123,6 +124,28 @@ public class Transaction {
      */
     @Column(length = 500)
     private String deliveryAddress;
+
+    /**
+     * PICKUP only: the kind of in-person handover (STORE or MEETUP).
+     * STRUCTURED CAPTURE ONLY (pickup-split stage): recorded at creation
+     * because the category can't be reconstructed later from the free-text
+     * location; it deliberately gates and branches NOTHING — every
+     * behavioral check keys on deliveryMode == PICKUP alone. Required for
+     * new PICKUP transactions (enforced in TransactionService); null for
+     * non-PICKUP modes and for PICKUP rows created before the split.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private PickupType pickupType;
+
+    /**
+     * PICKUP only: where the handover happens — the store address (STORE)
+     * or the agreed meeting place (MEETUP). Entered by the buyer at
+     * creation; the seller's accept attests it. Null for non-PICKUP modes
+     * and for pre-split PICKUP rows.
+     */
+    @Column(length = 500)
+    private String pickupLocation;
 
     /**
      * STANDARD_COURIER only: the courier service and its tracking number,
@@ -256,6 +279,12 @@ public class Transaction {
 
     public String getDeliveryAddress() { return deliveryAddress; }
     public void setDeliveryAddress(String deliveryAddress) { this.deliveryAddress = deliveryAddress; }
+
+    public PickupType getPickupType() { return pickupType; }
+    public void setPickupType(PickupType pickupType) { this.pickupType = pickupType; }
+
+    public String getPickupLocation() { return pickupLocation; }
+    public void setPickupLocation(String pickupLocation) { this.pickupLocation = pickupLocation; }
 
     public String getCourierName() { return courierName; }
     public void setCourierName(String courierName) { this.courierName = courierName; }
