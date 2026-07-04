@@ -302,6 +302,123 @@ public class ReturnService {
     // given, not yet shipped) and require the seller to actually owe a fee.
 
     /**
+     * Responsibility transfer (alternative flow) — the SELLER asks the buyer to
+     * cover the return shipping fee. One-shot: one request per return, and the
+     * buyer's answer is final. Requires feeSentAt == null (once money has
+     * moved, transferring responsibility is incoherent) and an ACCEPTED,
+     * fee-owed mandated return. Records only the request; the buyer's explicit
+     * accept (respondBuyerFeeCover) is what dissolves the fee machinery.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest requestBuyerFeeCover(Long returnId, User seller) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException(
+                    "Only the seller can request that the buyer cover the return fee");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return has a fee to transfer responsibility for.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "The request can only be made while the return is ACCEPTED. Current: "
+                            + rr.getStatus());
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee to transfer.");
+        }
+        if (rr.getFeeSentAt() != null) {
+            throw new InvalidStateException(
+                    "The fee has already been marked sent — responsibility can no longer be "
+                            + "transferred.");
+        }
+        if (rr.getBuyerFeeCoverRequestedAt() != null) {
+            throw new InvalidStateException(
+                    "You have already asked the buyer to cover the fee — their answer is final.");
+        }
+
+        rr.setBuyerFeeCoverRequestedAt(Instant.now());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+        log.info("Seller requested buyer fee cover: returnId={}, txId={}", returnId, tx.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Request — Cover the Return Shipping Fee",
+                "The seller has asked you to cover the return shipping fee for \""
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ") instead of "
+                        + "them. If you accept, you ship the item back at your own cost and can ship "
+                        + "immediately. If you decline, the seller remains responsible for the fee "
+                        + "as normal. Your answer is final.");
+        return saved;
+    }
+
+    /**
+     * Responsibility transfer — the BUYER answers the seller's request. Accept:
+     * the fee machinery dissolves through sellerOwesReturnFee (ship form unlocks
+     * immediately; any pending proposal is cleared as moot). Decline: the
+     * default seller-pays flow resumes. Either answer is final (write-once).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest respondBuyerFeeCover(Long returnId, User buyer, boolean accept) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException(
+                    "Only the buyer can answer a fee-cover request");
+        }
+        if (rr.getBuyerFeeCoverRequestedAt() == null) {
+            throw new InvalidStateException(
+                    "The seller hasn't asked you to cover the return fee.");
+        }
+        if (rr.getBuyerFeeCoverAcceptedAt() != null || rr.getBuyerFeeCoverDeclinedAt() != null) {
+            throw new InvalidStateException(
+                    "You have already answered the fee-cover request — the answer is final.");
+        }
+
+        Instant now = Instant.now();
+        if (accept) {
+            rr.setBuyerFeeCoverAcceptedAt(now);
+            // A pending proposal is moot once the buyer covers the fee — clear the
+            // mutable negotiation surface (never the locked agreedFee record).
+            rr.setProposedFee(null);
+            rr.setFeeProposedAt(null);
+        } else {
+            rr.setBuyerFeeCoverDeclinedAt(now);
+        }
+        ReturnRequest saved = returnRequestRepository.save(rr);
+        log.info("Buyer {} fee-cover request: returnId={}, txId={}",
+                accept ? "accepted" : "declined", returnId, tx.getId());
+
+        if (accept) {
+            notificationService.createInAppAndEmailNotification(
+                    tx.getSeller(),
+                    "Buyer Will Cover the Return Fee",
+                    "The buyer has agreed to cover the return shipping fee for \""
+                            + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + "). No fee "
+                            + "is owed from you; the buyer can now ship the item back at their own "
+                            + "cost. Confirm receipt once it arrives.");
+            notificationService.createInAppNotification(
+                    tx.getBuyer(),
+                    "You're Covering the Return Fee",
+                    "You've agreed to cover the return shipping fee for \"" + tx.getItemTitle()
+                            + "\" (Transaction ID: " + tx.getId() + "). You can ship the item back "
+                            + "now — no payment from the seller is needed.");
+        } else {
+            notificationService.createInAppAndEmailNotification(
+                    tx.getSeller(),
+                    "Fee-Cover Request Declined",
+                    "The buyer declined to cover the return shipping fee for \""
+                            + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + "). You "
+                            + "remain responsible for it — agree the figure with the buyer so they "
+                            + "can enter it, then accept it and send the fee.");
+        }
+        return saved;
+    }
+
+    /**
      * Fee-agreement attestation — the BUYER enters the fee both parties agreed
      * off-platform. Mutable until accepted: a decline clears it and the buyer
      * re-proposes (no round cap — the phone call resolves the figure).
@@ -332,6 +449,16 @@ public class ReturnService {
         if (rr.getAgreedFee() != null) {
             throw new InvalidStateException(
                     "The return fee has already been agreed and is locked.");
+        }
+        // Coherence guard: while the seller's fee-cover request awaits the
+        // buyer's answer, proposing a fee is ambiguous (it implies declining).
+        // The buyer must answer the request explicitly first.
+        if (rr.getBuyerFeeCoverRequestedAt() != null
+                && rr.getBuyerFeeCoverAcceptedAt() == null
+                && rr.getBuyerFeeCoverDeclinedAt() == null) {
+            throw new InvalidStateException(
+                    "The seller has asked you to cover the return shipping fee — accept or "
+                            + "decline that request before proposing a fee.");
         }
         if (fee == null || fee.signum() <= 0) {
             throw new EntityValidationException("The return fee must be a positive amount.");
@@ -1286,6 +1413,16 @@ public class ReturnService {
             throw new InvalidStateException(
                     "The seller has already marked the return fee sent — confirm whether you've "
                             + "received it. There is no seller fee stall to report at this point.");
+        }
+        // Fairness guard (mirrors the feeSentAt gate): while the seller's
+        // fee-cover request awaits the buyer's answer, the ball is in the
+        // BUYER's court — a stall report against the seller would be unfair.
+        if (rr.getBuyerFeeCoverRequestedAt() != null
+                && rr.getBuyerFeeCoverAcceptedAt() == null
+                && rr.getBuyerFeeCoverDeclinedAt() == null) {
+            throw new InvalidStateException(
+                    "The seller has asked you to cover the return shipping fee — answer that "
+                            + "request first. There is no seller stall while it awaits your answer.");
         }
         if (rr.getFeeStallReportedAt() != null) {
             throw new InvalidStateException(
