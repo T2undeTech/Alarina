@@ -778,6 +778,69 @@ public class SellerController {
     }
 
     /**
+     * Seller accepts the buyer's proposed return fee (fee-agreement
+     * attestation) — locks it as the agreed figure.
+     */
+    @PostMapping("/transactions/{id}/return-accept-fee")
+    public String acceptProposedFee(@AuthenticationPrincipal UserPrincipal principal,
+                                    @PathVariable Long id,
+                                    @RequestParam("returnId") Long returnId,
+                                    RedirectAttributes flash) {
+        try {
+            returnService.acceptProposedFee(returnId, principal.getUser());
+            flash.addFlashAttribute("successMessage",
+                    "Return fee accepted for Transaction ID: " + id
+                            + ". It is now locked — transfer it to the buyer, then mark it sent.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller declines the buyer's proposed return fee (doesn't match what was
+     * agreed) — reason mandatory; the buyer re-proposes.
+     */
+    @PostMapping("/transactions/{id}/return-decline-fee")
+    public String declineProposedFee(@AuthenticationPrincipal UserPrincipal principal,
+                                     @PathVariable Long id,
+                                     @RequestParam("returnId") Long returnId,
+                                     @RequestParam("note") String note,
+                                     RedirectAttributes flash) {
+        try {
+            returnService.declineProposedFee(returnId, principal.getUser(), note);
+            flash.addFlashAttribute("successMessage",
+                    "Proposed fee declined for Transaction ID: " + id
+                            + ". The buyer has been asked to agree the figure with you and "
+                            + "propose it again.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller asks the buyer to cover the return shipping fee (responsibility
+     * transfer, alternative flow). One-shot; the buyer's answer is final.
+     */
+    @PostMapping("/transactions/{id}/return-request-fee-cover")
+    public String requestBuyerFeeCover(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       @RequestParam("returnId") Long returnId,
+                                       RedirectAttributes flash) {
+        try {
+            returnService.requestBuyerFeeCover(returnId, principal.getUser());
+            flash.addFlashAttribute("successMessage",
+                    "Request sent for Transaction ID: " + id
+                            + ". The buyer has been asked to accept or decline covering the "
+                            + "return shipping fee.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
      * Seller reports that the buyer hasn't confirmed the return fee (item C, Obs 11
      * follow-on). The mirror of the buyer's fee-stall report: there the buyer
      * reports the seller hasn't SENT the fee; here the seller reports they've sent
