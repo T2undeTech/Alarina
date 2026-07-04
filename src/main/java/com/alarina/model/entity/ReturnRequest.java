@@ -473,6 +473,61 @@ public class ReturnRequest {
     public void setFeeCureNote(String v) { this.feeCureNote = v; }
 
     /**
+     * Fee-agreement attestation: the BUYER proposes the fee agreed off-platform;
+     * the SELLER explicitly accepts (writes agreedFee + feeAgreedAt, write-once)
+     * or declines with a reason (clears the proposal for re-proposal). The
+     * proposal fields are a MUTABLE negotiation surface; feeAgreedAt is the
+     * write-once attestation lock. TEXT note (row-size ceiling).
+     */
+    @jakarta.persistence.Column(name = "proposed_fee", precision = 15, scale = 2)
+    private BigDecimal proposedFee;
+
+    @jakarta.persistence.Column(name = "fee_proposed_at")
+    private Instant feeProposedAt;
+
+    @jakarta.persistence.Column(name = "fee_proposal_declined_at")
+    private Instant feeProposalDeclinedAt;
+
+    @jakarta.persistence.Column(name = "fee_proposal_decline_note", columnDefinition = "TEXT")
+    private String feeProposalDeclineNote;
+
+    @jakarta.persistence.Column(name = "fee_agreed_at")
+    private Instant feeAgreedAt;
+
+    /**
+     * Responsibility transfer: the seller asks the buyer to cover the return
+     * shipping fee; the buyer explicitly accepts (fee machinery dissolves —
+     * sellerOwesReturnFee reads this) or declines (default flow resumes).
+     * One request per return; all write-once. faultType is NEVER touched —
+     * it stays the dispute's audit record.
+     */
+    @jakarta.persistence.Column(name = "buyer_fee_cover_requested_at")
+    private Instant buyerFeeCoverRequestedAt;
+
+    @jakarta.persistence.Column(name = "buyer_fee_cover_accepted_at")
+    private Instant buyerFeeCoverAcceptedAt;
+
+    @jakarta.persistence.Column(name = "buyer_fee_cover_declined_at")
+    private Instant buyerFeeCoverDeclinedAt;
+
+    public BigDecimal getProposedFee() { return proposedFee; }
+    public void setProposedFee(BigDecimal v) { this.proposedFee = v; }
+    public Instant getFeeProposedAt() { return feeProposedAt; }
+    public void setFeeProposedAt(Instant v) { this.feeProposedAt = v; }
+    public Instant getFeeProposalDeclinedAt() { return feeProposalDeclinedAt; }
+    public void setFeeProposalDeclinedAt(Instant v) { this.feeProposalDeclinedAt = v; }
+    public String getFeeProposalDeclineNote() { return feeProposalDeclineNote; }
+    public void setFeeProposalDeclineNote(String v) { this.feeProposalDeclineNote = v; }
+    public Instant getFeeAgreedAt() { return feeAgreedAt; }
+    public void setFeeAgreedAt(Instant v) { this.feeAgreedAt = v; }
+    public Instant getBuyerFeeCoverRequestedAt() { return buyerFeeCoverRequestedAt; }
+    public void setBuyerFeeCoverRequestedAt(Instant v) { this.buyerFeeCoverRequestedAt = v; }
+    public Instant getBuyerFeeCoverAcceptedAt() { return buyerFeeCoverAcceptedAt; }
+    public void setBuyerFeeCoverAcceptedAt(Instant v) { this.buyerFeeCoverAcceptedAt = v; }
+    public Instant getBuyerFeeCoverDeclinedAt() { return buyerFeeCoverDeclinedAt; }
+    public void setBuyerFeeCoverDeclinedAt(Instant v) { this.buyerFeeCoverDeclinedAt = v; }
+
+    /**
      * The return collection code for a LOCAL_DISPATCH return — the return-leg
      * analogue of the forward PICKUP collection code. Generated when the buyer
      * marks the return shipped; the buyer conveys it to the seller, who enters

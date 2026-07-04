@@ -967,7 +967,10 @@
             </div>
 
             <div th:case="'ACCEPTED'"
-                 th:with="feeGateClosed=${returnFeeOwed and returnRequest.feeConfirmedAt == null}">
+                 th:with="feeGateClosed=${returnFeeOwed and returnRequest.feeConfirmedAt == null},
+                          coverPending=${returnRequest.buyerFeeCoverRequestedAt != null
+                                         and returnRequest.buyerFeeCoverAcceptedAt == null
+                                         and returnRequest.buyerFeeCoverDeclinedAt == null}">
                 <div class="border rounded p-3 bg-light mb-3" th:if="${returnRequest.returnAddress != null}">
                     <div class="text-muted small text-uppercase fw-semibold mb-1">Ship the item back to</div>
                     <div th:text="${returnRequest.returnAddress}">Address</div>
@@ -993,16 +996,112 @@
                         <i class="bi bi-cash-coin me-1"></i>Return shipping fee
                     </div>
 
-                    <!-- Awaiting the seller to agree + send -->
-                    <p th:if="${returnRequest.feeSentAt == null}" class="small text-muted mb-0">
-                        <i class="bi bi-hourglass-split me-1"></i>
-                        The seller covers return shipping for this return. Waiting for them to agree a
-                        fee and transfer it to you<span th:if="${returnRequest.agreedFee != null}">
-                            — they've agreed
-                            <span class="fw-semibold"
-                                  th:text="'NGN ' + ${#numbers.formatDecimal(returnRequest.agreedFee, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span></span>.
-                        Once they mark it sent, confirm you've received it to unlock shipping.
-                    </p>
+                    <!-- Pre-sent states (fee-agreement attestation). The buyer
+                         proposes the agreed figure; the seller accepts (locks) or
+                         declines (re-propose). A pending fee-cover request from the
+                         seller takes priority — it pauses the handshake. -->
+                    <div th:if="${returnRequest.feeSentAt == null}">
+
+                        <!-- (a) Seller asked YOU to cover the fee: answer first -->
+                        <div th:if="${coverPending}" class="border border-warning rounded p-3 mb-0"
+                             style="background:#fffdf5;">
+                            <div class="fw-semibold mb-1">
+                                <i class="bi bi-arrow-left-right me-1"></i>The seller asks you to cover the return shipping fee
+                            </div>
+                            <p class="small text-muted mb-2">
+                                If you accept, you pay for the return shipping yourself and can ship the
+                                item back immediately — no payment from the seller is needed. If you
+                                decline, the seller remains responsible for the fee as normal.
+                                <span class="fw-semibold">Your answer is final.</span>
+                            </p>
+                            <div class="d-flex flex-wrap gap-2">
+                                <form th:action="@{/buyer/transactions/{id}/return-respond-fee-cover(id=${tx.id})}"
+                                      method="post" class="mb-0"
+                                      data-confirm="Accept covering the return shipping fee yourself? You can then ship immediately, and no payment from the seller is owed. This is final."
+                                      data-confirm-title="Cover the fee?" data-confirm-label="Yes, I'll cover it">
+                                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                                    <input type="hidden" name="accept" value="true">
+                                    <button type="submit" class="btn btn-alarina-primary btn-sm">
+                                        <i class="bi bi-check2 me-1"></i>Accept — I'll cover the fee
+                                    </button>
+                                </form>
+                                <form th:action="@{/buyer/transactions/{id}/return-respond-fee-cover(id=${tx.id})}"
+                                      method="post" class="mb-0"
+                                      data-confirm="Decline the request? The seller remains responsible for the return shipping fee. This is final."
+                                      data-confirm-title="Decline fee cover" data-confirm-label="Decline"
+                                      data-confirm-variant="danger">
+                                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                                    <input type="hidden" name="accept" value="false">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                                        <i class="bi bi-x-circle me-1"></i>Decline — seller pays
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+
+                        <!-- (b) No locked fee yet and no pending cover request:
+                             propose (or re-propose after a decline) -->
+                        <div th:if="${!coverPending and returnRequest.agreedFee == null}">
+                            <div th:if="${returnRequest.feeProposalDeclinedAt != null
+                                         and returnRequest.proposedFee == null}"
+                                 class="alert alert-warning small mb-2">
+                                <i class="bi bi-x-circle me-1"></i>
+                                The seller declined your last proposed fee
+                                <span th:if="${returnRequest.feeProposalDeclineNote != null}">
+                                    — their reason: <span class="fst-italic"
+                                                          th:text="${returnRequest.feeProposalDeclineNote}">reason</span></span>.
+                                Agree the figure with them again, then propose it below.
+                            </div>
+
+                            <div th:if="${returnRequest.proposedFee == null}">
+                                <p class="small text-muted mb-2">
+                                    The seller covers return shipping for this return. Call them to agree
+                                    the fee, then enter the agreed amount here — the seller reviews and
+                                    accepts it, which locks it as the official figure before they
+                                    transfer it to you.
+                                </p>
+                                <form th:action="@{/buyer/transactions/{id}/return-propose-fee(id=${tx.id})}"
+                                      method="post" class="mb-0"
+                                      data-confirm="Submit this as the agreed return fee? The seller will be asked to accept it if it matches what you agreed."
+                                      data-confirm-title="Propose return fee" data-confirm-label="Propose fee">
+                                    <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                                    <label class="form-label small fw-semibold">Agreed return fee (NGN)</label>
+                                    <div class="input-group" style="max-width: 320px;">
+                                        <span class="input-group-text">NGN</span>
+                                        <input type="number" name="fee" class="form-control" min="0.01"
+                                               step="0.01" required placeholder="e.g. 2500.00">
+                                        <button type="submit" class="btn btn-alarina-primary">
+                                            <i class="bi bi-check2 me-1"></i>Propose fee
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+
+                            <div th:if="${returnRequest.proposedFee != null}" class="small text-muted mb-0">
+                                <i class="bi bi-hourglass-split me-1"></i>
+                                You proposed
+                                <span class="fw-semibold font-monospace"
+                                      th:text="'NGN ' + ${#numbers.formatDecimal(returnRequest.proposedFee, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span>
+                                <span class="text-muted"
+                                      th:text="'on ' + ${#temporals.format(returnRequest.feeProposedAt, 'd MMM yyyy, HH:mm')}">date</span>.
+                                Waiting for the seller to accept it — it locks as the official figure
+                                once they do.
+                            </div>
+                        </div>
+
+                        <!-- (c) Fee locked (mutually attested), awaiting the transfer -->
+                        <div th:if="${!coverPending and returnRequest.agreedFee != null}"
+                             class="small text-muted mb-0">
+                            <i class="bi bi-check2-circle me-1 text-success"></i>
+                            The return fee is agreed and locked at
+                            <span class="fw-semibold font-monospace"
+                                  th:text="'NGN ' + ${#numbers.formatDecimal(returnRequest.agreedFee, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span><span
+                                th:if="${returnRequest.feeAgreedAt != null}"
+                                th:text="' (accepted by the seller on ' + ${#temporals.format(returnRequest.feeAgreedAt, 'd MMM yyyy, HH:mm')} + ')'"></span>.
+                            Waiting for the seller to transfer it and mark it sent — then confirm
+                            you've received it to unlock shipping.
+                        </div>
+                    </div>
 
                     <!-- Sent: show amount + reference, offer confirm -->
                     <div th:if="${returnRequest.feeSentAt != null}">
@@ -1177,7 +1276,8 @@
                      ruling promise. -->
                 <div th:if="${returnFromDispute and feeGateClosed
                              and returnRequest.feeSentAt == null
-                             and returnRequest.feeStallReportedAt == null}">
+                             and returnRequest.feeStallReportedAt == null
+                             and !coverPending}">
                     <hr class="my-3">
                     <div class="text-muted small text-uppercase fw-semibold mb-2">Seller hasn't sent the shipping fee?</div>
                     <p class="text-muted small mb-2">
@@ -1217,6 +1317,16 @@
                     You've reported that the seller hasn't sent the return shipping fee. The seller has
                     been nudged to send it, and an admin has been notified to look into it. Once the fee
                     is sent, you'll be able to confirm receipt and ship the item back.
+                </div>
+
+                <!-- Responsibility transfer accepted: you cover the fee, so the fee
+                     box has dissolved and shipping is unlocked immediately. -->
+                <div th:if="${returnRequest.buyerFeeCoverAcceptedAt != null}"
+                     class="alert alert-success small mb-3">
+                    <i class="bi bi-check2-circle me-1"></i>
+                    You agreed to cover the return shipping fee
+                    <span th:text="'on ' + ${#temporals.format(returnRequest.buyerFeeCoverAcceptedAt, 'd MMM yyyy, HH:mm')}">date</span>
+                    — ship the item back at your own cost; no payment from the seller is needed.
                 </div>
 
                 <p class="text-muted small mb-3" th:unless="${feeGateClosed}">
