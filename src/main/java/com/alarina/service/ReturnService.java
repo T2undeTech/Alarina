@@ -301,6 +301,143 @@ public class ReturnService {
     // markShipped. All three steps require the return to be ACCEPTED (address
     // given, not yet shipped) and require the seller to actually owe a fee.
 
+    /**
+     * Fee-agreement attestation — the BUYER enters the fee both parties agreed
+     * off-platform. Mutable until accepted: a decline clears it and the buyer
+     * re-proposes (no round cap — the phone call resolves the figure).
+     * Gated: buyer-only, mandated, ACCEPTED, fee owed, not yet agreed
+     * (feeAgreedAt null — covers in-flight legacy agreedFee too via the
+     * agreedFee check), and no accepted responsibility transfer.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest proposeFee(Long returnId, User buyer, BigDecimal fee) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException("Only the buyer can propose the return fee");
+        }
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return has a fee handshake.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "The return fee can only be proposed while the return is ACCEPTED. Current: "
+                            + rr.getStatus());
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee to propose.");
+        }
+        if (rr.getAgreedFee() != null) {
+            throw new InvalidStateException(
+                    "The return fee has already been agreed and is locked.");
+        }
+        if (fee == null || fee.signum() <= 0) {
+            throw new EntityValidationException("The return fee must be a positive amount.");
+        }
+
+        rr.setProposedFee(fee);
+        rr.setFeeProposedAt(Instant.now());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+        log.info("Buyer proposed return fee: returnId={}, txId={}, fee={}",
+                returnId, tx.getId(), fee);
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Return Fee Proposed",
+                "The buyer has entered NGN " + fee + " as the agreed return shipping fee for \""
+                        + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + "). Review it "
+                        + "and accept if it matches what you agreed, or decline with a reason if "
+                        + "it doesn't.");
+        return saved;
+    }
+
+    /**
+     * Fee-agreement attestation — the SELLER accepts the buyer's proposal.
+     * Writes agreedFee (the locked single source every downstream mechanism
+     * reads) + feeAgreedAt (the write-once mutual-attestation stamp). From here
+     * the existing sent→confirm handshake continues unchanged.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest acceptProposedFee(Long returnId, User seller) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException("Only the seller can accept the proposed fee");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "The proposed fee can only be accepted while the return is ACCEPTED. Current: "
+                            + rr.getStatus());
+        }
+        if (rr.getAgreedFee() != null) {
+            throw new InvalidStateException("The return fee has already been agreed.");
+        }
+        if (rr.getProposedFee() == null) {
+            throw new InvalidStateException("There is no proposed fee to accept.");
+        }
+
+        Instant now = Instant.now();
+        rr.setAgreedFee(rr.getProposedFee());
+        rr.setFeeAgreedAt(now);
+        ReturnRequest saved = returnRequestRepository.save(rr);
+        log.info("Seller accepted proposed return fee: returnId={}, txId={}, fee={}",
+                returnId, tx.getId(), rr.getAgreedFee());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Return Fee Agreed",
+                "The seller accepted the return shipping fee of NGN " + rr.getAgreedFee()
+                        + " for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
+                        + "). It is now locked as the agreed amount. The seller will transfer it "
+                        + "to you and mark it sent; confirm once you've received it.");
+        return saved;
+    }
+
+    /**
+     * Fee-agreement attestation — the SELLER declines the proposal (it doesn't
+     * match what was agreed). Reason mandatory; the proposal is cleared so the
+     * buyer can re-propose after they've spoken again.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest declineProposedFee(Long returnId, User seller, String note) {
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+        if (!tx.getSeller().getId().equals(seller.getId())) {
+            throw new AccessDeniedException("Only the seller can decline the proposed fee");
+        }
+        if (rr.getAgreedFee() != null) {
+            throw new InvalidStateException("The return fee has already been agreed.");
+        }
+        if (rr.getProposedFee() == null) {
+            throw new InvalidStateException("There is no proposed fee to decline.");
+        }
+        if (note == null || note.isBlank()) {
+            throw new EntityValidationException(
+                    "A reason is required when declining the proposed fee — say what doesn't "
+                            + "match.");
+        }
+
+        BigDecimal declined = rr.getProposedFee();
+        rr.setProposedFee(null);
+        rr.setFeeProposedAt(null);
+        rr.setFeeProposalDeclinedAt(Instant.now());
+        rr.setFeeProposalDeclineNote(note.trim());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+        log.info("Seller declined proposed return fee: returnId={}, txId={}, declinedFee={}",
+                returnId, tx.getId(), declined);
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Return Fee Proposal Declined",
+                "The seller declined the proposed return shipping fee of NGN " + declined
+                        + " for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
+                        + "). Reason: " + note.trim() + ". Please agree the figure with the "
+                        + "seller and propose it again.");
+        return saved;
+    }
+
     /** Seller records the agreed return-shipping fee (first handshake step). */
     @Transactional(rollbackFor = Exception.class)
     public ReturnRequest agreeFee(Long returnId, User seller, BigDecimal fee) {
@@ -314,26 +451,14 @@ public class ReturnService {
             throw new InvalidStateException(
                     "This return has no seller-paid fee to agree — the buyer ships directly.");
         }
-        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
-            throw new InvalidStateException(
-                    "The return fee can only be set while the return is ACCEPTED. Current: "
-                            + rr.getStatus());
-        }
-        if (fee == null || fee.signum() <= 0) {
-            throw new EntityValidationException("The return fee must be a positive amount.");
-        }
-
-        rr.setAgreedFee(fee);
-        ReturnRequest saved = returnRequestRepository.save(rr);
-        log.info("Return fee agreed: returnId={}, txId={}, fee={}", returnId, tx.getId(), fee);
-
-        notificationService.createInAppNotification(
-                tx.getBuyer(),
-                "Return Fee Agreed",
-                "The seller set the return shipping fee for \"" + tx.getItemTitle()
-                        + "\" at NGN " + fee + ". They'll transfer it to you and mark it sent.");
-
-        return saved;
+        // Fee-agreement attestation: the fee is no longer seller-recorded. The
+        // buyer proposes the agreed figure; the seller accepts or declines.
+        // Hard refusal (crafted-POST defense — the UI form is removed); in-flight
+        // returns with agreedFee already set are unaffected (this path only
+        // mattered while agreedFee was null).
+        throw new InvalidStateException(
+                "The return fee is now proposed by the buyer and accepted by you — "
+                        + "review their proposed amount instead of recording one.");
     }
 
     /** Seller marks the agreed fee as transferred to the buyer (second step). */
@@ -2584,6 +2709,14 @@ public class ReturnService {
      * logistics, no fee regardless of fault).
      */
     public boolean sellerOwesReturnFee(ReturnRequest rr) {
+        // Responsibility transfer: once the buyer has explicitly accepted
+        // covering the fee, no seller fee is owed — every consumer of this
+        // check (fee block, markShipped gate, evidence channel, contested-fee
+        // terminal) dissolves through this one switch. faultType is untouched:
+        // it remains the dispute's fault audit, not the fee switch.
+        if (rr.getBuyerFeeCoverAcceptedAt() != null) {
+            return false;
+        }
         FaultType fault = rr.getFaultType();
         return fault == FaultType.SELLER_FAULT || fault == FaultType.SHARED;
     }
