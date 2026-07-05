@@ -186,6 +186,61 @@
                 </div>
             </div>
 
+            <!-- ── Pickup details (Buyer Pickup only) ───────────────── -->
+            <!-- Pickup split (structured capture): STORE/MEETUP + location,
+                 required when PICKUP is selected. The whole block is hidden AND
+                 its inputs DISABLED for other modes — a disabled control is
+                 omitted from the POST entirely, so the record binding never
+                 sees an empty string where a PickupType enum is expected.
+                 updateDeliveryUi() drives both, mirroring the address block. -->
+            <div class="mb-4" id="pickupBlock" style="display: none;">
+                <label class="form-label fw-bold mb-3">Pickup Details</label>
+
+                <div class="form-check mb-2 p-3 border rounded">
+                    <input class="form-check-input"
+                           type="radio"
+                           id="pickupStore"
+                           th:field="*{pickupType}"
+                           value="STORE"
+                           disabled>
+                    <label class="form-check-label w-100" for="pickupStore">
+                        <strong>At the seller's store</strong>
+                        <div class="text-muted small mt-1">
+                            You collect at the seller's shop or business premises.
+                        </div>
+                    </label>
+                </div>
+
+                <div class="form-check mb-3 p-3 border rounded">
+                    <input class="form-check-input"
+                           type="radio"
+                           id="pickupMeetup"
+                           th:field="*{pickupType}"
+                           value="MEETUP"
+                           disabled>
+                    <label class="form-check-label w-100" for="pickupMeetup">
+                        <strong>At an agreed meeting place</strong>
+                        <div class="text-muted small mt-1">
+                            You and the seller meet at a venue you've both agreed —
+                            somewhere public is safest.
+                        </div>
+                    </label>
+                </div>
+
+                <label for="pickupLocation" class="form-label fw-bold">Pickup Location</label>
+                <textarea id="pickupLocation"
+                          th:field="*{pickupLocation}"
+                          class="form-control"
+                          rows="2"
+                          maxlength="500"
+                          placeholder="The store address, or the meeting place you've agreed — include a landmark."
+                          disabled></textarea>
+                <div class="form-text text-muted">
+                    Shown to the seller before they accept — their acceptance confirms this
+                    pickup arrangement.
+                </div>
+            </div>
+
             <!-- ── Delivery address (shipped modes only) ────────────── -->
             <div class="mb-4" id="deliveryAddressBlock">
                 <label for="deliveryAddress" class="form-label fw-bold">Delivery Address</label>
@@ -255,6 +310,7 @@
                         <dt class="col-4 text-muted">Amount</dt><dd class="col-8" id="rvAmount">—</dd>
                         <dt class="col-4 text-muted">Delivery</dt><dd class="col-8" id="rvMode">—</dd>
                         <dt class="col-4 text-muted">Address</dt><dd class="col-8" id="rvAddress">—</dd>
+                        <dt class="col-4 text-muted">Pickup</dt><dd class="col-8" id="rvPickup">—</dd>
                         <dt class="col-4 text-muted">Deadline</dt><dd class="col-8" id="rvDeadline">—</dd>
                     </dl>
                 </div>
@@ -313,6 +369,15 @@
         // address block (hidden for Buyer Pickup — collected in person).
         const addressBlock = document.getElementById('deliveryAddressBlock');
         const addressInput = document.getElementById('deliveryAddress');
+        // Pickup split: the pickup block mirrors the address block's toggle,
+        // inverted. Hidden fields are DISABLED so a non-PICKUP post never
+        // carries pickupType/pickupLocation; required only while visible. On a
+        // server-side validation re-render with PICKUP still checked, this
+        // re-enables and re-shows the block (th:field preserves the values).
+        const pickupBlock         = document.getElementById('pickupBlock');
+        const pickupStore         = document.getElementById('pickupStore');
+        const pickupMeetup        = document.getElementById('pickupMeetup');
+        const pickupLocationInput = document.getElementById('pickupLocation');
         function updateDeliveryUi() {
             const selected = document.querySelector('input[name="deliveryMode"]:checked');
             const isLocal  = selected && selected.value === 'LOCAL_DISPATCH';
@@ -321,6 +386,18 @@
             addressBlock.style.display = isPickup ? 'none' : 'block';
             addressInput.required = !isPickup;
             if (isPickup) { addressInput.value = ''; }
+            pickupBlock.style.display = isPickup ? 'block' : 'none';
+            pickupStore.disabled         = !isPickup;
+            pickupMeetup.disabled        = !isPickup;
+            pickupLocationInput.disabled = !isPickup;
+            pickupStore.required         = isPickup;
+            pickupMeetup.required        = isPickup;
+            pickupLocationInput.required = isPickup;
+            if (!isPickup) {
+                pickupStore.checked = false;
+                pickupMeetup.checked = false;
+                pickupLocationInput.value = '';
+            }
         }
         modeRadios.forEach(r => r.addEventListener('change', updateDeliveryUi));
         updateDeliveryUi();
@@ -353,6 +430,10 @@
                     : 'NGN ' + amt.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
                 setText('rvMode', modeLabel(mode));
                 setText('rvAddress', mode === 'PICKUP' ? 'Buyer pickup — no delivery address' : (addressInput.value || '—'));
+                const pickupSel = document.querySelector('input[name="pickupType"]:checked');
+                setText('rvPickup', mode !== 'PICKUP' ? '—'
+                    : ((pickupSel ? (pickupSel.value === 'STORE' ? "Seller's store" : 'Agreed meeting place') : '—')
+                        + ' — ' + (pickupLocationInput.value || '—')));
                 setText('rvDeadline', deadlineInput.value || '—');
                 reviewModal.show();
             });

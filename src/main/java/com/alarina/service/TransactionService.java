@@ -19,6 +19,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.alarina.model.enums.DeliveryMode;
+import com.alarina.model.enums.PickupType;
 
 /**
  * Pre-payment lifecycle for transactions: create, cancel, accept, reject,
@@ -92,6 +93,34 @@ public class TransactionService {
                     "A delivery address is required for courier and local-dispatch deliveries.");
         }
 
+        // Pickup split (structured capture only): a PICKUP transaction must
+        // carry both the pickup type (STORE/MEETUP) and the pickup location —
+        // the category is captured at creation because it can't be recovered
+        // later from a free-text address. Non-PICKUP modes carry neither:
+        // stray values are silently dropped (the form disables these fields
+        // for other modes, so anything arriving here is a crafted POST or a
+        // UI bug, not a user to strand — same tolerance as the address
+        // handling above). Null stays legal only on pre-split PICKUP rows.
+        String pickupLocation = (request.pickupLocation() != null
+                && !request.pickupLocation().isBlank())
+                ? request.pickupLocation().trim() : null;
+        PickupType pickupType = request.pickupType();
+        if (request.deliveryMode() == DeliveryMode.PICKUP) {
+            if (pickupType == null) {
+                throw new EntityValidationException(
+                        "Select how the item will be collected — at the seller's store, or at "
+                                + "an agreed meeting place.");
+            }
+            if (pickupLocation == null) {
+                throw new EntityValidationException(
+                        "A pickup location is required — the store address, or the meeting "
+                                + "place you've agreed.");
+            }
+        } else {
+            pickupType = null;
+            pickupLocation = null;
+        }
+
         BigDecimal escrowFee = request.agreedAmount()
                 .multiply(ESCROW_FEE_RATE)
                 .setScale(2, RoundingMode.HALF_UP);
@@ -106,6 +135,8 @@ public class TransactionService {
         tx.setDeliveryMode(request.deliveryMode());
         tx.setDeliveryDeadline(request.deliveryDeadline());
         tx.setDeliveryAddress(deliveryAddress);
+        tx.setPickupType(pickupType);
+        tx.setPickupLocation(pickupLocation);
         tx.setStatus(TransactionStatus.INITIATED);
 
         Transaction saved = transactionRepository.save(tx);

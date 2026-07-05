@@ -1,6 +1,7 @@
 package com.alarina.controller.dto;
 
 import com.alarina.model.enums.DeliveryMode;
+import com.alarina.model.enums.PickupType;
 import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
@@ -41,5 +42,13 @@ public record CreateTransactionRequest(
         LocalDate deliveryDeadline,
 
         @Size(max = 500, message = "Delivery address must be at most 500 characters")
-        String deliveryAddress
+        String deliveryAddress,
+
+        // Pickup split: required when deliveryMode == PICKUP, must be absent
+        // otherwise — a MODE-CONDITIONAL rule, so it lives in
+        // TransactionService.createTransaction, not in bean validation.
+        PickupType pickupType,
+
+        @Size(max = 500, message = "Pickup location must be at most 500 characters")
+        String pickupLocation
 ) {}

@@ -139,7 +139,12 @@
         </div>
 
         <div class="d-flex flex-wrap gap-3 align-items-start">
-            <form th:action="@{/seller/transactions/{id}/accept(id=${tx.id})}" method="post" class="mb-0">
+            <form th:action="@{/seller/transactions/{id}/accept(id=${tx.id})}" method="post" class="mb-0"
+                  th:with="isPickupAttest=${tx.deliveryMode.name() == 'PICKUP' and tx.pickupLocation != null},
+                           pickupKind=${tx.pickupType != null and tx.pickupType.name() == 'STORE' ? 'at your store' : 'at a meeting place'}"
+                  th:attr="data-confirm=${isPickupAttest ? 'Accept this transaction? The buyer set collection ' + pickupKind + ': ' + tx.pickupLocation + '. Accepting confirms this pickup arrangement. If it is not right, reject with a note so the buyer can correct and resend.' : null},
+                           data-confirm-title=${isPickupAttest ? 'Confirm pickup arrangement' : null},
+                           data-confirm-label=${isPickupAttest ? 'Accept transaction' : null}">
                 <button type="submit" class="btn btn-alarina-primary"
                         th:disabled="${tx.deliveryMode.name() == 'LOCAL_DISPATCH' and !tx.sellerDispatchConsented}">
                     <i class="bi bi-check-circle me-1"></i>Accept transaction
@@ -281,6 +286,11 @@
              buyer to collect in person (PAID → DISPATCHED). "Dispatch" is a
              misnomer here, so the action reads "ready for collection". -->
         <div th:if="${tx.deliveryMode.name() == 'PICKUP'}">
+            <div th:if="${tx.pickupLocation != null}" class="alert alert-light border small">
+                <i class="bi bi-geo-alt me-1"></i>Collection at:
+                <span class="fw-semibold" th:text="${tx.pickupLocation}">location</span>.
+                This is the pickup arrangement you accepted.
+            </div>
             <p class="text-muted small mb-3">
                 Confirm the item is ready for the buyer to collect in person. The buyer confirms
                 receipt to release the escrow.
@@ -305,6 +315,10 @@
                  and tx.seller.id == user.id and !disputeActive}"
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-bag-check me-2"></i>Confirm Collection</h5>
+        <div th:if="${tx.pickupLocation != null}" class="border rounded p-3 bg-light mb-3">
+            <div class="text-muted small text-uppercase fw-semibold">Collection at</div>
+            <div th:text="${tx.pickupLocation}">Location</div>
+        </div>
         <p class="text-muted small mb-3">
             When the buyer comes to collect, ask for their 8-character collection code and enter it
             here. This confirms they are the buyer and releases the escrow to you — so hand the item
@@ -439,7 +453,9 @@
                 <div th:switch="${tx.deliveryMode.name()}">
                     <span th:case="'STANDARD_COURIER'">Standard Courier</span>
                     <span th:case="'LOCAL_DISPATCH'">Local Dispatch</span>
-                    <span th:case="'PICKUP'">Buyer Pickup</span>
+                    <span th:case="'PICKUP'"
+                          th:text="${tx.pickupType == null ? 'Buyer Pickup'
+                                   : (tx.pickupType.name() == 'STORE' ? 'Store Pickup' : 'Meetup Pickup')}">Buyer Pickup</span>
                 </div>
             </div>
             <div class="col-sm-6">
@@ -451,6 +467,14 @@
         <div class="mb-3" th:if="${tx.deliveryAddress != null}">
             <div class="text-muted small text-uppercase fw-semibold">Delivery address</div>
             <div th:text="${tx.deliveryAddress}">Address</div>
+        </div>
+
+        <!-- Pickup split: where the handover happens (store address or agreed
+             meeting place). Captured at creation; the seller's accept attested
+             it. Null on pre-split PICKUP rows, which keep today's plain copy. -->
+        <div class="mb-3" th:if="${tx.pickupLocation != null}">
+            <div class="text-muted small text-uppercase fw-semibold">Collection at</div>
+            <div th:text="${tx.pickupLocation}">Pickup location</div>
         </div>
 
         <!-- STANDARD_COURIER tracking — shown once the item is dispatched -->
