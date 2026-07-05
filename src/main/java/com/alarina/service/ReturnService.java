@@ -341,6 +341,10 @@ public class ReturnService {
         }
 
         rr.setBuyerFeeCoverRequestedAt(Instant.now());
+        // Fee never-sent clock: the cover request puts the answer with the
+        // buyer — pause (no-op if the clock wasn't running, e.g. a request
+        // made from buyer-court with no live proposal).
+        pauseFeeStallClock(rr);
         ReturnRequest saved = returnRequestRepository.save(rr);
         log.info("Seller requested buyer fee cover: returnId={}, txId={}", returnId, tx.getId());
 
@@ -387,6 +391,12 @@ public class ReturnService {
             rr.setFeeProposedAt(null);
         } else {
             rr.setBuyerFeeCoverDeclinedAt(now);
+            // Fee never-sent clock: decline hands the matter back toward the
+            // seller — resume ONLY if the resulting state is seller-court (a
+            // proposal still pending, or the fee locked-unsent). After a
+            // decline in deep buyer-court the buyer still owes the proposal,
+            // so the clock stays paused until proposeFee resumes it.
+            resumeFeeStallClockIfSellerCourt(rr);
         }
         ReturnRequest saved = returnRequestRepository.save(rr);
         log.info("Buyer {} fee-cover request: returnId={}, txId={}",
@@ -466,6 +476,9 @@ public class ReturnService {
 
         rr.setProposedFee(fee);
         rr.setFeeProposedAt(Instant.now());
+        // Fee never-sent clock: a (re-)proposal puts the figure with the
+        // seller — resume with the banked remainder (no-op before any report).
+        resumeFeeStallClockIfSellerCourt(rr);
         ReturnRequest saved = returnRequestRepository.save(rr);
         log.info("Buyer proposed return fee: returnId={}, txId={}, fee={}",
                 returnId, tx.getId(), fee);
@@ -551,6 +564,9 @@ public class ReturnService {
         rr.setFeeProposedAt(null);
         rr.setFeeProposalDeclinedAt(Instant.now());
         rr.setFeeProposalDeclineNote(note.trim());
+        // Fee never-sent clock: declining transfers the court to the buyer
+        // (re-proposal owed) — pause, banking the remainder (clamped at zero).
+        pauseFeeStallClock(rr);
         ReturnRequest saved = returnRequestRepository.save(rr);
         log.info("Seller declined proposed return fee: returnId={}, txId={}, declinedFee={}",
                 returnId, tx.getId(), declined);
@@ -1424,12 +1440,30 @@ public class ReturnService {
                     "The seller has asked you to cover the return shipping fee — answer that "
                             + "request first. There is no seller stall while it awaits your answer.");
         }
+        // Seller-court arming gate (fee never-sent terminal): the clock this
+        // report arms measures SELLER-court time only, so it can only be filed
+        // from a seller-court sub-state — a pending proposal or a locked-unsent
+        // fee. With no figure in front of the seller, the pending move is the
+        // buyer's own (propose), and arming would run a clock against the
+        // wrong party.
+        if (!isFeeStallSellerCourt(rr)) {
+            throw new InvalidStateException(
+                    "There's no seller stall to report yet — no fee is in front of the seller. "
+                            + "Propose the agreed return fee first; if the seller then sits on it, "
+                            + "you can report the stall.");
+        }
         if (rr.getFeeStallReportedAt() != null) {
             throw new InvalidStateException(
                     "A return-fee-stall report has already been made for this return.");
         }
 
-        rr.setFeeStallReportedAt(Instant.now());
+        Instant reportNow = Instant.now();
+        rr.setFeeStallReportedAt(reportNow);
+        // Arm the cure clock RUNNING (ball is the seller's by the gate above).
+        // Single source: the forfeiture gate and the seller countdown read this
+        // deadline; the pause/resume helpers are the only movers.
+        rr.setFeeStallCureDeadline(
+                reportNow.plus(EscrowConstants.RETURN_CURE_WINDOW_HOURS, ChronoUnit.HOURS));
         if (note != null && !note.isBlank()) {
             rr.setFeeStallNote(note.trim());
         }
@@ -1447,9 +1481,12 @@ public class ReturnService {
                 "Action Needed — Send the Return Shipping Fee",
                 "The buyer reports they're waiting on the return shipping fee for \""
                         + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ") and can't ship the item "
-                        + "back until it's settled. Please agree the fee and transfer it, then mark "
-                        + "it sent — or, if you've already sent it, mark it sent now so the buyer can "
-                        + "confirm and ship. An admin has been notified.");
+                        + "back until it's settled. You have "
+                        + EscrowConstants.RETURN_CURE_WINDOW_HOURS + " hours (counting only while "
+                        + "the next move is yours) to act — accept or decline the proposed fee, "
+                        + "send the agreed fee and mark it sent, or ask the buyer to cover it. If "
+                        + "the fee stays unsent past your window, an admin may rule a forfeiture: "
+                        + "the buyer would be refunded AND keep the item.");
 
         for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
             notificationService.createInAppNotification(
@@ -1457,8 +1494,10 @@ public class ReturnService {
                     "Return-Fee-Stall Report on Mandated Return",
                     "The buyer reports the seller is stalling the return shipping fee on transaction "
                             + "ID: " + tx.getId() + " (\"" + tx.getItemTitle() + "\") — the return is ACCEPTED but "
-                            + "the fee handshake hasn't completed, so the buyer can't ship. No "
-                            + "automatic action follows; review and intervene if warranted "
+                            + "the fee handshake hasn't completed, so the buyer can't ship. The "
+                            + "seller's " + EscrowConstants.RETURN_CURE_WINDOW_HOURS + "h cure "
+                            + "window is armed (it runs only while the next move is theirs); once "
+                            + "elapsed, a never-sent forfeiture may be ruled "
                             + "(Return ID: " + rr.getId() + ").");
         }
 
@@ -2856,6 +2895,62 @@ public class ReturnService {
         }
         FaultType fault = rr.getFaultType();
         return fault == FaultType.SELLER_FAULT || fault == FaultType.SHARED;
+    }
+
+    /**
+     * Fee never-sent terminal — whose court is the pre-send fee pipeline in?
+     * SELLER-court iff no cover request is awaiting the buyer's answer AND a
+     * figure is in front of the seller: a pending proposal (accept/decline
+     * owed) or a locked-unsent agreedFee (the transfer owed). Everything else
+     * is buyer-court (propose, re-propose after a decline, or answer a cover
+     * request). Derived fresh from live fields at every use — the TRUTH the
+     * forfeiture gate requires alongside the clock (defense-in-depth: a missed
+     * touch-point can only under-run the clock, never forfeit early).
+     */
+    private boolean isFeeStallSellerCourt(ReturnRequest rr) {
+        boolean coverPending = rr.getBuyerFeeCoverRequestedAt() != null
+                && rr.getBuyerFeeCoverAcceptedAt() == null
+                && rr.getBuyerFeeCoverDeclinedAt() == null;
+        if (coverPending) {
+            return false;
+        }
+        return rr.getAgreedFee() != null || rr.getProposedFee() != null;
+    }
+
+    /**
+     * Pause the fee-stall cure clock (seller-court exit). No-op unless the
+     * clock is RUNNING (deadline set) — so a transfer from buyer-court (e.g. a
+     * cover request made while no proposal was live) touches nothing. Clamped
+     * at zero: elapsed time is never refunded by a late transfer.
+     */
+    private void pauseFeeStallClock(ReturnRequest rr) {
+        if (rr.getFeeStallCureDeadline() == null) {
+            return;
+        }
+        long remaining = Math.max(0, java.time.Duration.between(
+                Instant.now(), rr.getFeeStallCureDeadline()).getSeconds());
+        rr.setFeeStallCureRemainingSeconds(remaining);
+        rr.setFeeStallCureDeadline(null);
+    }
+
+    /**
+     * Resume the fee-stall cure clock — iff it is PAUSED (remainder held) AND
+     * the state AFTER the calling transition derives as seller-court. Call
+     * AFTER the transition's fields are set. A decline that lands in deep
+     * buyer-court (no proposal, no lock) leaves the clock paused; the buyer's
+     * re-proposal is what resumes it. Accrual, not reset: the remainder
+     * carries, so decline-cycling cannot refund consumed stall time.
+     */
+    private void resumeFeeStallClockIfSellerCourt(ReturnRequest rr) {
+        if (rr.getFeeStallCureRemainingSeconds() == null) {
+            return;
+        }
+        if (!isFeeStallSellerCourt(rr)) {
+            return;
+        }
+        rr.setFeeStallCureDeadline(
+                Instant.now().plusSeconds(rr.getFeeStallCureRemainingSeconds()));
+        rr.setFeeStallCureRemainingSeconds(null);
     }
 
     private ReturnRequest loadReturn(Long returnId) {
