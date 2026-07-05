@@ -1892,6 +1892,142 @@ public class ReturnService {
     }
 
     /**
+     * Fee never-sent terminal — admin rules the seller forfeited a mandated
+     * return by NEVER SENDING the return fee they owed: the buyer reported the
+     * stall, the seller-court cure clock ran (pausing whenever the next move
+     * was the buyer's) and elapsed with the fee still unsent. SELLER_FORFEITED
+     * via the never-sent route (third route; stamps feeNeverSentForfeitureRuledAt),
+     * reusing the keep-both mechanics: return terminal + escrow HELD→REFUNDED +
+     * tx REFUNDED — the buyer is refunded AND keeps the item.
+     *
+     * <p>ITEM-LOCATION INVARIANT BY CONSTRUCTION: the ACCEPTED gate plus
+     * feeSentAt == null guarantee the item is still with the buyer — markShipped
+     * is the only exit to IN_TRANSIT and hard-blocks on feeConfirmedAt for a
+     * fee-owed non-PICKUP return, and an unsent fee is necessarily unconfirmed.
+     * PICKUP is exempt from that fee gate, so PICKUP is refused here (and owes
+     * no fee anyway — mirrors requireContestedFeeState).
+     *
+     * <p>NO EVIDENCE GATE, unlike contested-fee Ruling B: feeSentAt == null is
+     * the SELLER'S OWN record — there is no transfer claim to weigh. The
+     * fairness work is the cure machinery instead: report + a seller-court-only
+     * window the seller was told about + elapse. Cures that moot this lever
+     * without clock bookkeeping: markFeeSent (→ contested track at worst) and
+     * cover-accept (sellerOwesReturnFee dissolves).
+     *
+     * <p>DEFENSE-IN-DEPTH GATE PAIR: the derived court (isFeeStallSellerCourt)
+     * AND the running clock (feeStallCureDeadline non-null and elapsed) must
+     * BOTH hold at action time. A missed pause touch-point leaves the clock
+     * running in buyer-court — the court check refuses; a missed resume leaves
+     * it paused in seller-court — the deadline check refuses. Either failure is
+     * safe (no forfeiture), never punitive. The template's elapsed boolean is a
+     * render hint only; this method is the truth.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ReturnRequest adminRuleFeeNeverSentForfeiture(Long returnId, User admin, String note) {
+        requireAdminRole(admin, "rule a never-sent fee forfeiture");
+        if (note == null || note.isBlank()) {
+            throw new EntityValidationException(
+                    "A note is required when ruling a never-sent fee forfeiture — record why the "
+                            + "seller is treated as having defaulted on the return fee.");
+        }
+        ReturnRequest rr = loadReturn(returnId);
+        Transaction tx = rr.getTransaction();
+
+        if (rr.getDispute() == null) {
+            throw new InvalidStateException(
+                    "Only a dispute-mandated return can be ruled a never-sent fee forfeiture.");
+        }
+        if (rr.getStatus() != ReturnStatus.ACCEPTED) {
+            throw new InvalidStateException(
+                    "A never-sent fee forfeiture is only available while the return is ACCEPTED. "
+                            + "Current: " + rr.getStatus());
+        }
+        if (tx.getDeliveryMode() == DeliveryMode.PICKUP) {
+            throw new InvalidStateException(
+                    "PICKUP returns settle no shipping fee — there is nothing to rule on.");
+        }
+        if (!sellerOwesReturnFee(rr)) {
+            throw new InvalidStateException(
+                    "This return has no seller-paid fee — there is nothing to rule on.");
+        }
+        if (rr.getFeeSentAt() != null) {
+            throw new InvalidStateException(
+                    "The seller has marked the fee sent — this belongs to the contested-fee track "
+                            + "(rule it settled or rule a fee forfeiture there), not a never-sent "
+                            + "stall.");
+        }
+        if (rr.getFeeStallReportedAt() == null) {
+            throw new InvalidStateException(
+                    "This return can't be ruled a never-sent forfeiture — no fee-stall report has "
+                            + "been made. The buyer must report first, which arms the seller's cure "
+                            + "window.");
+        }
+        if (!isFeeStallSellerCourt(rr)) {
+            throw new InvalidStateException(
+                    "The next move on the fee is currently the buyer's (a proposal or a cover "
+                            + "answer is owed), so the seller isn't stalling right now. The cure "
+                            + "clock is paused; it resumes when the matter returns to the seller.");
+        }
+        if (rr.getFeeStallCureDeadline() == null) {
+            throw new InvalidStateException(
+                    "The seller's cure clock isn't running — no deadline is armed. A forfeiture "
+                            + "can't be ruled on a paused clock.");
+        }
+        if (Instant.now().isBefore(rr.getFeeStallCureDeadline())) {
+            throw new InvalidStateException(
+                    "The seller's cure window hasn't elapsed yet — they have until "
+                            + rr.getFeeStallCureDeadline() + " to settle the fee. It can't be ruled "
+                            + "a forfeiture before then.");
+        }
+
+        Instant now = Instant.now();
+        rr.setStatus(ReturnStatus.SELLER_FORFEITED);
+        rr.setCompletedAt(now);
+        rr.setFeeNeverSentForfeitureRuledAt(now);
+        rr.setFeeNeverSentForfeitureNote(note.trim());
+        ReturnRequest saved = returnRequestRepository.save(rr);
+
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "No escrow record for transaction " + tx.getId()));
+        escrow.setStatus(EscrowStatus.REFUNDED);
+        escrow.setRefundedAt(now);
+        escrowRecordRepository.save(escrow);
+
+        tx.setStatus(TransactionStatus.REFUNDED);
+        tx.setCompletedAt(now);
+        transactionRepository.save(tx);
+
+        log.info("Admin ruled never-sent fee forfeiture — escrow REFUNDED, tx REFUNDED, buyer "
+                + "keeps item: returnId={}, txId={}, adminId={}", returnId, tx.getId(), admin.getId());
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(),
+                "Refund Issued — You Keep the Item",
+                "An admin has ruled in your favour on the return of \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + ") because the seller never sent the "
+                        + "return shipping fee they were required to pay, and their window to act "
+                        + "elapsed. Your refund of NGN " + tx.getAgreedAmount() + " is being "
+                        + "processed, and you keep the item. Admin note: " + note.trim());
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(),
+                "Return Ruled a Forfeiture",
+                "An admin has ruled that you forfeited the return of \"" + tx.getItemTitle()
+                        + "\" (Transaction ID: " + tx.getId() + ") because the return shipping fee "
+                        + "you were required to send was never sent, and your window to act elapsed "
+                        + "after the buyer's report. The buyer has been refunded and keeps the item. "
+                        + "Admin note: " + note.trim());
+        for (User adminUser : userRepository.findByRole(UserRole.ADMIN)) {
+            notificationService.createInAppNotification(
+                    adminUser, "Mandated Return — Never-Sent Fee Forfeiture Ruled",
+                    "Return ID: " + rr.getId() + " on transaction ID: " + tx.getId()
+                            + " was ruled a never-sent fee forfeiture by " + admin.getFullName()
+                            + " — buyer refunded and keeps the item. Note: " + note.trim());
+        }
+        return saved;
+    }
+
+    /**
      * Contested-fee terminal, RULING A — admin rules the return fee SETTLED:
      * having weighed the FEE_TRANSFER_PROOF evidence and both parties' reports,
      * the admin finds the transfer was made in full and the buyer is withholding
@@ -2227,6 +2363,24 @@ public class ReturnService {
                     "This return can't be voided for non-performance — no buyer-never-shipped "
                             + "report has been made. The seller must report first, which starts the "
                             + "buyer's cure window.");
+        }
+        // Inverse-direction fairness guard (fee never-sent stage). The buyer's
+        // ONLY cure for a never-shipped report is markShipped — which hard-blocks
+        // on exactly the conjunction below (non-PICKUP, seller-owed fee,
+        // unconfirmed). While it holds, the buyer CANNOT cure no matter how much
+        // time passes, so voiding would forfeit their refund for a stall the
+        // seller's own unsettled fee is causing. Legitimate reports can't reach
+        // this state (the report UI is hidden while the fee blocks shipping, and
+        // neither feeConfirmedAt nor a cover-acceptance ever regresses), so this
+        // only ever refuses a crafted-POST report — the same defense class as
+        // the markShipped cost guard.
+        if (tx.getDeliveryMode() != DeliveryMode.PICKUP
+                && sellerOwesReturnFee(rr)
+                && rr.getFeeConfirmedAt() == null) {
+            throw new InvalidStateException(
+                    "This return can't be voided — the buyer's shipping is blocked by the "
+                            + "unsettled seller-owed return fee, so failing to ship is not their "
+                            + "non-performance. Resolve the fee first.");
         }
         Instant cureDeadline = rr.getNonPerformanceReportedAt()
                 .plus(EscrowConstants.RETURN_CURE_WINDOW_HOURS, ChronoUnit.HOURS);
