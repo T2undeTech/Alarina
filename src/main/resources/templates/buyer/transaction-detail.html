@@ -1801,8 +1801,11 @@
                 <i class="bi bi-x-circle me-1"></i>The seller rejected this return request.
             </div>
 
-            <!-- SELLER_FORFEITED: flavor discriminated by which ruling audit field
-                 is set — fee route (feeForfeitureRuledAt) vs never-accepted route. -->
+            <!-- SELLER_FORFEITED: flavor discriminated by which ruling audit stamp
+                 is set — contested-fee route (feeForfeitureRuledAt), never-sent
+                 route (feeNeverSentForfeitureRuledAt), or never-accepted route
+                 (neither stamp). One stamp per route; the routes are mutually
+                 exclusive by construction (feeSentAt splits the two fee routes). -->
             <div th:case="'SELLER_FORFEITED'" class="alert alert-success small mb-0">
                 <i class="bi bi-check2-circle me-1"></i>
                 <span th:if="${returnRequest.feeForfeitureRuledAt != null}">
@@ -1810,7 +1813,13 @@
                     shipping fee they were required to pay, even after a final notice. You keep the
                     item, and your refund is being processed.
                 </span>
-                <span th:if="${returnRequest.feeForfeitureRuledAt == null}">
+                <span th:if="${returnRequest.feeNeverSentForfeitureRuledAt != null}">
+                    An admin ruled this return in your favour: the seller never sent the return
+                    shipping fee they were required to pay, and their window to act elapsed. You keep
+                    the item, and your refund is being processed.
+                </span>
+                <span th:if="${returnRequest.feeForfeitureRuledAt == null
+                              and returnRequest.feeNeverSentForfeitureRuledAt == null}">
                     An admin ruled this return in your favour: the seller never accepted the return.
                     You keep the item, and your refund is being processed.
                 </span>
