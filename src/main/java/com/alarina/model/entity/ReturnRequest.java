@@ -329,6 +329,30 @@ public class ReturnRequest {
     private String feeStallNote;
 
     /**
+     * Fee never-sent terminal — the seller-court-time-only cure clock armed by
+     * reportFeeStall. Pause/resume via re-arm-with-remaining. POST-REPORT XOR
+     * INVARIANT: exactly one of these two is non-null once a report exists.
+     *   feeStallCureDeadline — the clock is RUNNING (ball in the seller's
+     *     court); the forfeiture gate and the seller countdown read THIS one
+     *     absolute instant (Stage 2c single-source rule).
+     *   feeStallCureRemainingSeconds — the clock is PAUSED (ball in the
+     *     buyer's court); the unconsumed remainder, CLAMPED AT ZERO — an
+     *     already-elapsed window pauses to 0 and re-arms immediately elapsed,
+     *     so a late decline refunds no consumed stall time.
+     * Pause fires on seller-initiated court transfers (declineProposedFee,
+     * requestBuyerFeeCover); resume fires on return to seller-court
+     * (proposeFee re-proposal; respondBuyerFeeCover-decline, iff the resulting
+     * state derives as seller-court). Cures kill the gate without clock
+     * bookkeeping (markFeeSent via feeSentAt; cover-accept via
+     * sellerOwesReturnFee). Both null before any report; the one legacy
+     * pre-clock report row (COMPLETED) stays doubly inert. Plain Instant/Long
+     * columns — the TEXT row-size rule covers note columns only.
+     */
+    private Instant feeStallCureDeadline;
+
+    private Long feeStallCureRemainingSeconds;
+
+    /**
      * Fee-confirm stall report (Obs 11 follow-on / item C) — the mirror of
      * feeStallReportedAt. The SELLER's report that they've sent the return fee
      * (feeSentAt set) but the buyer won't confirm receiving it (feeConfirmedAt
@@ -687,6 +711,12 @@ public class ReturnRequest {
 
     public String getFeeStallNote() { return feeStallNote; }
     public void setFeeStallNote(String feeStallNote) { this.feeStallNote = feeStallNote; }
+
+    public Instant getFeeStallCureDeadline() { return feeStallCureDeadline; }
+    public void setFeeStallCureDeadline(Instant feeStallCureDeadline) { this.feeStallCureDeadline = feeStallCureDeadline; }
+
+    public Long getFeeStallCureRemainingSeconds() { return feeStallCureRemainingSeconds; }
+    public void setFeeStallCureRemainingSeconds(Long feeStallCureRemainingSeconds) { this.feeStallCureRemainingSeconds = feeStallCureRemainingSeconds; }
 
     public Instant getFeeNotConfirmedReportedAt() { return feeNotConfirmedReportedAt; }
     public void setFeeNotConfirmedReportedAt(Instant feeNotConfirmedReportedAt) { this.feeNotConfirmedReportedAt = feeNotConfirmedReportedAt; }
