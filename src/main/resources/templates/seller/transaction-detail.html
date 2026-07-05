@@ -281,6 +281,11 @@
              buyer to collect in person (PAID → DISPATCHED). "Dispatch" is a
              misnomer here, so the action reads "ready for collection". -->
         <div th:if="${tx.deliveryMode.name() == 'PICKUP'}">
+            <div th:if="${tx.pickupLocation != null}" class="alert alert-light border small">
+                <i class="bi bi-geo-alt me-1"></i>Collection at:
+                <span class="fw-semibold" th:text="${tx.pickupLocation}">location</span>.
+                This is the pickup arrangement you accepted.
+            </div>
             <p class="text-muted small mb-3">
                 Confirm the item is ready for the buyer to collect in person. The buyer confirms
                 receipt to release the escrow.
@@ -305,6 +310,10 @@
                  and tx.seller.id == user.id and !disputeActive}"
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-bag-check me-2"></i>Confirm Collection</h5>
+        <div th:if="${tx.pickupLocation != null}" class="border rounded p-3 bg-light mb-3">
+            <div class="text-muted small text-uppercase fw-semibold">Collection at</div>
+            <div th:text="${tx.pickupLocation}">Location</div>
+        </div>
         <p class="text-muted small mb-3">
             When the buyer comes to collect, ask for their 8-character collection code and enter it
             here. This confirms they are the buyer and releases the escrow to you — so hand the item
