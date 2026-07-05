@@ -471,6 +471,26 @@ public class ReturnRequest {
     public void setFeeForfeitureRuledNote(String v) { this.feeForfeitureRuledNote = v; }
 
     /**
+     * Fee never-sent terminal, audit stamp: an ADMIN ruled the seller forfeited
+     * because the return fee was NEVER SENT (feeSentAt null) after the buyer's
+     * stall report and an elapsed seller-court cure window. The THIRD
+     * SELLER_FORFEITED route discriminator — distinct from the never-accepted
+     * route (no stamp) and the contested-fee route (feeForfeitureRuledAt); one
+     * stamp per route, so party-facing copy names the right reason. Write-once.
+     * TEXT note (return_requests row-size ceiling).
+     */
+    @jakarta.persistence.Column(name = "fee_never_sent_forfeiture_ruled_at")
+    private Instant feeNeverSentForfeitureRuledAt;
+
+    @jakarta.persistence.Column(name = "fee_never_sent_forfeiture_note", columnDefinition = "TEXT")
+    private String feeNeverSentForfeitureNote;
+
+    public Instant getFeeNeverSentForfeitureRuledAt() { return feeNeverSentForfeitureRuledAt; }
+    public void setFeeNeverSentForfeitureRuledAt(Instant v) { this.feeNeverSentForfeitureRuledAt = v; }
+    public String getFeeNeverSentForfeitureNote() { return feeNeverSentForfeitureNote; }
+    public void setFeeNeverSentForfeitureNote(String v) { this.feeNeverSentForfeitureNote = v; }
+
+    /**
      * Contested-fee terminal, cure-before-forfeiture: an ADMIN formally ordered
      * the seller to settle the contested fee within the cure window, naming the
      * forfeiture consequence. Ruling B (fee forfeiture) is gated on this notice
