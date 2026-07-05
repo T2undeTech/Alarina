@@ -139,7 +139,12 @@
         </div>
 
         <div class="d-flex flex-wrap gap-3 align-items-start">
-            <form th:action="@{/seller/transactions/{id}/accept(id=${tx.id})}" method="post" class="mb-0">
+            <form th:action="@{/seller/transactions/{id}/accept(id=${tx.id})}" method="post" class="mb-0"
+                  th:with="isPickupAttest=${tx.deliveryMode.name() == 'PICKUP' and tx.pickupLocation != null},
+                           pickupKind=${tx.pickupType != null and tx.pickupType.name() == 'STORE' ? 'at your store' : 'at a meeting place'}"
+                  th:attr="data-confirm=${isPickupAttest ? 'Accept this transaction? The buyer set collection ' + pickupKind + ': ' + tx.pickupLocation + '. Accepting confirms this pickup arrangement. If it is not right, reject with a note so the buyer can correct and resend.' : null},
+                           data-confirm-title=${isPickupAttest ? 'Confirm pickup arrangement' : null},
+                           data-confirm-label=${isPickupAttest ? 'Accept transaction' : null}">
                 <button type="submit" class="btn btn-alarina-primary"
                         th:disabled="${tx.deliveryMode.name() == 'LOCAL_DISPATCH' and !tx.sellerDispatchConsented}">
                     <i class="bi bi-check-circle me-1"></i>Accept transaction
