@@ -733,14 +733,40 @@
                 them.
             </p>
 
-            <!-- State 1: clock paused (deadline null) — the next move is the buyer's -->
+            <!-- State 1: clock paused (deadline null). Two causes, discriminated so
+                 the admin sees WHY: a pending cover request (clock waits on the
+                 buyer's answer) vs a seller decline (clock waits on the buyer's
+                 re-proposal). Paused with no pending cover IMPLIES a decline by
+                 construction: the only two pause sites are declineProposedFee and
+                 requestBuyerFeeCover, and an answered cover either resumes the
+                 clock, dissolves the fee (block gates out on returnFeeOwed), or
+                 stays paused only when an earlier decline had cleared the
+                 proposal. The decline branch echoes the seller's mandatory
+                 decline reason — the admin's context for whether the stall is
+                 genuine or a figure genuinely in dispute. -->
             <div th:if="${returnRequest.feeStallCureDeadline == null}"
+                 th:with="stallCoverPending=${returnRequest.buyerFeeCoverRequestedAt != null
+                                             and returnRequest.buyerFeeCoverAcceptedAt == null
+                                             and returnRequest.buyerFeeCoverDeclinedAt == null}"
                  class="alert alert-secondary small mb-0">
                 <i class="bi bi-pause-circle me-1"></i>
-                The cure clock is <strong>paused</strong> — the next move on the fee is the buyer's
-                (a new proposal, or their answer to the seller's cover request). It resumes with the
-                remaining time once the matter is back with the seller. No ruling is available while
-                it's paused.
+                <span th:if="${stallCoverPending}">
+                    The cure clock is <strong>paused</strong> — the seller has asked the buyer to
+                    cover the fee, and the clock waits on the buyer's answer. If the buyer accepts,
+                    the fee dissolves; if they decline, the clock resumes with the remaining time
+                    once a figure is back in front of the seller. No ruling is available while it's
+                    paused.
+                </span>
+                <span th:unless="${stallCoverPending}">
+                    The cure clock is <strong>paused</strong> — the seller declined the buyer's
+                    proposed fee, so the next move is the buyer's new proposal. The clock resumes
+                    with the remaining time once it's in front of the seller. No ruling is available
+                    while it's paused.
+                    <span th:if="${returnRequest.feeProposalDeclineNote != null}">
+                        Seller's decline reason: <span class="fst-italic"
+                                                       th:text="${returnRequest.feeProposalDeclineNote}">reason</span>.
+                    </span>
+                </span>
             </div>
 
             <!-- State 2: clock running, not yet elapsed — countdown -->
