@@ -66,4 +66,19 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Lo
     java.util.Set<Long> findTransactionIdsWithReturnInStatus(
             @Param("user") com.alarina.model.entity.User user,
             @Param("statuses") java.util.Collection<ReturnStatus> statuses);
+
+    /**
+     * Count of return requests in a given status — feeds the admin statistics
+     * returns bar chart (one bar per status).
+     */
+    long countByStatus(ReturnStatus status);
+
+    /**
+     * All return requests, newest first, with the transaction and its buyer/
+     * seller eagerly fetched — powers the admin returns oversight table under
+     * open-in-view=false (the template reads tx + party names after the
+     * transactional boundary closes).
+     */
+    @EntityGraph(attributePaths = {"transaction", "transaction.buyer", "transaction.seller"})
+    List<ReturnRequest> findAllByOrderByCreatedAtDesc();
 }
