@@ -1428,13 +1428,28 @@
                                   th:attr="data-until=${returnRequest.feeStallCureDeadline.toString()}">—</span>
                         </div>
                     </div>
-                    <div th:if="${returnRequest.feeStallCureDeadline == null}">
+                    <div th:if="${returnRequest.feeStallCureDeadline == null}"
+                         th:with="stallCoverPending=${returnRequest.buyerFeeCoverRequestedAt != null
+                                                     and returnRequest.buyerFeeCoverAcceptedAt == null
+                                                     and returnRequest.buyerFeeCoverDeclinedAt == null}">
                         <i class="bi bi-flag me-1"></i>
-                        The buyer has reported that the return shipping fee hasn't been sent. Your cure
-                        clock is paused because the next move is the buyer's — their new fee proposal,
-                        or their answer to your cover request. It resumes with the remaining time once
-                        the matter returns to you; if the fee then stays unsent past your window, an
-                        admin may rule a forfeiture — the buyer would be refunded AND keep the item.
+                        <span th:if="${stallCoverPending}">
+                            The buyer has reported that the return shipping fee hasn't been sent. Your
+                            cure clock is paused because you've asked the buyer to cover the fee — the
+                            clock waits on their answer. If they accept, the fee dissolves and no window
+                            applies; if they decline, the clock resumes with the remaining time once a
+                            figure is back in front of you. If the fee then stays unsent past your
+                            window, an admin may rule a forfeiture — the buyer would be refunded AND
+                            keep the item.
+                        </span>
+                        <span th:unless="${stallCoverPending}">
+                            The buyer has reported that the return shipping fee hasn't been sent. Your
+                            cure clock is paused because you declined their proposed fee — the next move
+                            is the buyer's new proposal. Agree the figure with them so they can propose
+                            it again; the clock resumes with the remaining time once their proposal is
+                            in front of you. If the fee then stays unsent past your window, an admin may
+                            rule a forfeiture — the buyer would be refunded AND keep the item.
+                        </span>
                     </div>
                 </div>
 
@@ -1779,8 +1794,11 @@
                 <i class="bi bi-x-circle me-1"></i>You rejected this return request.
             </div>
 
-            <!-- SELLER_FORFEITED: flavor discriminated by which ruling audit field
-                 is set — fee route (feeForfeitureRuledAt) vs never-accepted route. -->
+            <!-- SELLER_FORFEITED: flavor discriminated by which ruling audit stamp
+                 is set — contested-fee route (feeForfeitureRuledAt), never-sent
+                 route (feeNeverSentForfeitureRuledAt), or never-accepted route
+                 (neither stamp). One stamp per route; the routes are mutually
+                 exclusive by construction (feeSentAt splits the two fee routes). -->
             <div th:case="'SELLER_FORFEITED'" class="alert alert-danger small mb-0">
                 <i class="bi bi-x-octagon me-1"></i>
                 <span th:if="${returnRequest.feeForfeitureRuledAt != null}">
@@ -1788,7 +1806,13 @@
                     were required to pay was not settled, even after a final notice. The buyer has
                     been refunded and keeps the item.
                 </span>
-                <span th:if="${returnRequest.feeForfeitureRuledAt == null}">
+                <span th:if="${returnRequest.feeNeverSentForfeitureRuledAt != null}">
+                    An admin has ruled that you forfeited this return: the return shipping fee you
+                    were required to send was never sent, and your window to act elapsed after the
+                    buyer's report. The buyer has been refunded and keeps the item.
+                </span>
+                <span th:if="${returnRequest.feeForfeitureRuledAt == null
+                              and returnRequest.feeNeverSentForfeitureRuledAt == null}">
                     An admin has ruled that you forfeited this return: it was never accepted (no
                     return address was provided). The buyer has been refunded and keeps the item.
                 </span>
