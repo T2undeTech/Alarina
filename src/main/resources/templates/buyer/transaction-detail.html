@@ -1344,13 +1344,26 @@
                         stays unsent past it, an admin may rule that you keep the item and are refunded.
                         Once the fee is sent, confirm receipt to ship the item back.
                     </span>
-                    <span th:if="${returnRequest.feeStallCureDeadline == null}">
-                        You've reported that the seller hasn't sent the return shipping fee. The
-                        seller's window is paused right now because the next move is yours — propose
-                        the agreed fee again, or answer their cover request above. It resumes with the
-                        remaining time once the matter is back with the seller; if the fee then stays
-                        unsent past their window, an admin may rule that you keep the item and are
-                        refunded.
+                    <span th:if="${returnRequest.feeStallCureDeadline == null}"
+                          th:with="stallCoverPending=${returnRequest.buyerFeeCoverRequestedAt != null
+                                                      and returnRequest.buyerFeeCoverAcceptedAt == null
+                                                      and returnRequest.buyerFeeCoverDeclinedAt == null}">
+                        <span th:if="${stallCoverPending}">
+                            You've reported that the seller hasn't sent the return shipping fee. The
+                            seller's window is paused right now because they've asked you to cover the
+                            fee — answer that request above. If you decline, their window resumes with
+                            the remaining time once a figure is back in front of them; if the fee then
+                            stays unsent past it, an admin may rule that you keep the item and are
+                            refunded.
+                        </span>
+                        <span th:unless="${stallCoverPending}">
+                            You've reported that the seller hasn't sent the return shipping fee. The
+                            seller's window is paused right now because they declined your proposed
+                            fee — agree the figure with them and propose it again above. Their window
+                            resumes with the remaining time once your new proposal is in front of
+                            them; if the fee then stays unsent past it, an admin may rule that you
+                            keep the item and are refunded.
+                        </span>
                     </span>
                 </div>
 
