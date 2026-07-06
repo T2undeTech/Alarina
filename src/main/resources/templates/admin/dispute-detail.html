@@ -705,6 +705,142 @@
             </div>
         </div>
 
+        <!-- Fee never-sent adjudication (ACCEPTED). Live when the seller-owed fee
+             was NEVER SENT and the buyer reported the stall — the non-performance
+             sibling of the contested-fee block above (that one requires
+             feeSentAt != null; the two are mutually exclusive on the fee state).
+             No evidence gate: feeSentAt == null is the seller's own record, so
+             there is no transfer claim to weigh — the fairness work is the cure
+             clock (seller-court-time-only; pauses while the next move is the
+             buyer's). Three render states keyed on the persisted deadline and
+             the controller's elapsed hint; the service re-derives the court and
+             re-checks the deadline at action time (render is UX, service is
+             truth). -->
+        <div th:if="${returnRequest.status.name() == 'ACCEPTED'
+                     and returnFeeOwed
+                     and returnRequest.feeSentAt == null
+                     and returnRequest.feeStallReportedAt != null}"
+             class="border rounded p-3 mb-3" style="background:#fff8ec;">
+            <div class="fw-semibold mb-2">
+                <i class="bi bi-cash-coin me-1"></i>Return fee never sent — adjudication
+            </div>
+            <p class="text-muted small mb-2">
+                The seller owes the return shipping fee but has never marked it sent, and the buyer
+                has reported the stall (see the fee section above). The buyer cannot ship until the
+                fee is settled, so this stall freezes their refund. The seller's cure clock counts
+                only while the next move is theirs — it pauses when they decline a proposal or ask
+                the buyer to cover, and resumes with the remaining time when the matter returns to
+                them.
+            </p>
+
+            <!-- State 1: clock paused (deadline null). Two causes, discriminated so
+                 the admin sees WHY: a pending cover request (clock waits on the
+                 buyer's answer) vs a seller decline (clock waits on the buyer's
+                 re-proposal). Paused with no pending cover IMPLIES a decline by
+                 construction: the only two pause sites are declineProposedFee and
+                 requestBuyerFeeCover, and an answered cover either resumes the
+                 clock, dissolves the fee (block gates out on returnFeeOwed), or
+                 stays paused only when an earlier decline had cleared the
+                 proposal. The decline branch echoes the seller's mandatory
+                 decline reason — the admin's context for whether the stall is
+                 genuine or a figure genuinely in dispute. -->
+            <div th:if="${returnRequest.feeStallCureDeadline == null}"
+                 th:with="stallCoverPending=${returnRequest.buyerFeeCoverRequestedAt != null
+                                             and returnRequest.buyerFeeCoverAcceptedAt == null
+                                             and returnRequest.buyerFeeCoverDeclinedAt == null}"
+                 class="alert alert-secondary small mb-0">
+                <i class="bi bi-pause-circle me-1"></i>
+                <span th:if="${stallCoverPending}">
+                    The cure clock is <strong>paused</strong> — the seller has asked the buyer to
+                    cover the fee, and the clock waits on the buyer's answer. If the buyer accepts,
+                    the fee dissolves; if they decline, the clock resumes with the remaining time
+                    once a figure is back in front of the seller. No ruling is available while it's
+                    paused.
+                </span>
+                <span th:unless="${stallCoverPending}">
+                    The cure clock is <strong>paused</strong> — the seller declined the buyer's
+                    proposed fee, so the next move is the buyer's new proposal. The clock resumes
+                    with the remaining time once it's in front of the seller. No ruling is available
+                    while it's paused.
+                    <span th:if="${returnRequest.feeProposalDeclineNote != null}">
+                        Seller's decline reason: <span class="fst-italic"
+                                                       th:text="${returnRequest.feeProposalDeclineNote}">reason</span>.
+                    </span>
+                </span>
+            </div>
+
+            <!-- State 2: clock running, not yet elapsed — countdown -->
+            <div th:if="${returnRequest.feeStallCureDeadline != null and !feeNeverSentForfeitureElapsed}"
+                 class="alert alert-secondary small mb-0">
+                <div class="fw-semibold mb-1">
+                    <i class="bi bi-hourglass-split me-1"></i>Cure window running
+                </div>
+                <p class="mb-2">
+                    The seller has until
+                    <strong th:text="${fmt.format(returnRequest.feeStallCureDeadline)}">date</strong>
+                    (WAT) to act — accept or decline the buyer's proposal, send the locked fee and
+                    mark it sent, or ask the buyer to cover it. A forfeiture is locked until the
+                    window elapses. If the seller marks the fee sent, this moves to the contested
+                    track instead; if the buyer agrees to cover it, the fee dissolves.
+                </p>
+                <div class="d-flex align-items-center gap-2 mb-0">
+                    <i class="bi bi-hourglass-split"></i>
+                    <span id="feeNeverSentCountdown"
+                          th:attr="data-until=${returnRequest.feeStallCureDeadline.toEpochMilli()}">…</span>
+                </div>
+                <script>
+                    (function () {
+                        var el = document.getElementById('feeNeverSentCountdown');
+                        if (!el) return;
+                        var until = parseInt(el.getAttribute('data-until'), 10);
+                        function tick() {
+                            var diff = until - Date.now();
+                            if (diff <= 0) {
+                                el.textContent = 'Cure window has elapsed — reload the page to rule.';
+                                el.classList.add('fw-semibold');
+                                return;
+                            }
+                            var h = Math.floor(diff / 3600000);
+                            var m = Math.floor((diff % 3600000) / 60000);
+                            var s = Math.floor((diff % 60000) / 1000);
+                            el.textContent = 'Time remaining: ' + h + 'h ' + m + 'm ' + s + 's';
+                            setTimeout(tick, 1000);
+                        }
+                        tick();
+                    })();
+                </script>
+            </div>
+
+            <!-- State 3: window elapsed with the fee still unsent → the lever -->
+            <div th:if="${feeNeverSentForfeitureElapsed}">
+                <div class="alert alert-warning small mb-2">
+                    <i class="bi bi-exclamation-triangle me-1"></i>
+                    The seller's cure window elapsed on
+                    <strong th:text="${fmt.format(returnRequest.feeStallCureDeadline)}">date</strong>
+                    (WAT) and the fee has still never been sent.
+                </div>
+                <p class="text-muted small mb-2">
+                    Ruling a forfeiture refunds the buyer (escrow → refunded, transaction → refunded)
+                    AND lets them keep the item — the seller forfeits both. The seller can still cure
+                    at any time before you rule: marking the fee sent moves this to the contested
+                    track, and a buyer-accepted cover dissolves it.
+                </p>
+                <form th:action="@{/admin/disputes/{id}/return/{returnId}/fee-never-sent-forfeiture(id=${dispute.id},returnId=${returnRequest.id})}"
+                      method="post" class="mb-0"
+                      data-confirm="Rule a never-sent fee forfeiture? The buyer is refunded AND keeps the item, and the seller forfeits both. This cannot be undone."
+                      data-confirm-title="Rule never-sent forfeiture?" data-confirm-label="Rule forfeiture"
+                      data-confirm-variant="danger">
+                    <label class="form-label small fw-semibold">Reason
+                        <span class="text-danger">— required</span></label>
+                    <textarea name="note" class="form-control mb-2" rows="2" maxlength="2000" required
+                              placeholder="Record why the seller is judged to have defaulted — e.g. fee stall reported 5 days ago, window elapsed, seller unresponsive and no transfer ever marked sent."></textarea>
+                    <button type="submit" class="btn btn-outline-danger">
+                        <i class="bi bi-x-octagon me-1"></i>Rule never-sent forfeiture — buyer keeps item &amp; refund
+                    </button>
+                </form>
+            </div>
+        </div>
+
         <!-- ACCEPTED → void for non-performance -->
         <div th:if="${returnRequest.status.name() == 'ACCEPTED'}">
             <p class="text-muted small mb-2">

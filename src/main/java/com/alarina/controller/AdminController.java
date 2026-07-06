@@ -228,6 +228,21 @@ public class AdminController {
                     && Instant.now().isAfter(rrFee.getFeeCureDeadline());
             model.addAttribute("feeCureElapsed", feeCureElapsed);
 
+            // Fee never-sent terminal: whether the seller-court cure clock is
+            // both RUNNING and ELAPSED — the render hint for the never-sent
+            // forfeiture lever. A non-null deadline means running (the paused
+            // state banks a remainder and nulls the deadline, so paused clocks
+            // read false here by construction). Render-time hint only; the
+            // service re-derives the court and re-checks the deadline at
+            // action time.
+            boolean feeNeverSentForfeitureElapsed = rrFee != null
+                    && returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false)
+                    && rrFee.getFeeStallReportedAt() != null
+                    && rrFee.getFeeSentAt() == null
+                    && rrFee.getFeeStallCureDeadline() != null
+                    && Instant.now().isAfter(rrFee.getFeeStallCureDeadline());
+            model.addAttribute("feeNeverSentForfeitureElapsed", feeNeverSentForfeitureElapsed);
+
             // Stage 2c: default hold-until for the delivery-hold form's datetime
             // picker — now + the default horizon, in WAT local form, mirroring
             // defaultDeferralLocal. The service applies the same default when the
@@ -414,6 +429,29 @@ public class AdminController {
             returnService.adminKeepBothForSellerNonAcceptance(returnId, principal.getUser(), note);
             redirectAttributes.addFlashAttribute("successMessage",
                     "Seller forfeiture ruled — the buyer has been refunded and keeps the item.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/disputes/" + id;
+    }
+
+    /**
+     * Fee never-sent terminal — admin rules the seller forfeited by never
+     * sending the return fee they owed (buyer refunded AND keeps the item, via
+     * the never-sent route). The service enforces the full gate — fee-stall
+     * report + derived seller-court + running clock elapsed — re-validated at
+     * action time. Note mandatory.
+     */
+    @PostMapping("/disputes/{id}/return/{returnId}/fee-never-sent-forfeiture")
+    public String ruleFeeNeverSentForfeiture(@PathVariable Long id,
+                                             @PathVariable Long returnId,
+                                             @AuthenticationPrincipal UserPrincipal principal,
+                                             @RequestParam(required = false) String note,
+                                             RedirectAttributes redirectAttributes) {
+        try {
+            returnService.adminRuleFeeNeverSentForfeiture(returnId, principal.getUser(), note);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Never-sent fee forfeiture ruled — the buyer has been refunded and keeps the item.");
         } catch (EntityValidationException | InvalidStateException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }

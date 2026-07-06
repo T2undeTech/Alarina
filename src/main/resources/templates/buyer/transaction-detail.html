@@ -1284,25 +1284,30 @@
                      set the ball is in the BUYER's court (confirm receipt above), so
                      this must vanish then — feeGateClosed alone wouldn't exclude that
                      state, which is why the feeSentAt == null conjunct is explicit.
-                     Hidden once reported (shows the "reported" note below). Lighter
-                     than never-accepted (Option B): nudges the seller and flags an
-                     admin, but no response window / forfeiture — so the copy makes no
-                     ruling promise. -->
+                     Hidden once reported (shows the "reported" note below).
+                     FEE NEVER-SENT TERMINAL: this report now ARMS the seller's
+                     seller-court-only cure window with forfeiture on elapse — so
+                     the copy names it, and the card mirrors the service's arming
+                     gate (a figure must be in front of the seller: a pending
+                     proposal or the locked fee). Render is UX; the service
+                     re-derives the court at action time. -->
                 <div th:if="${returnFromDispute and feeGateClosed
                              and returnRequest.feeSentAt == null
                              and returnRequest.feeStallReportedAt == null
-                             and !coverPending}">
+                             and !coverPending
+                             and (returnRequest.proposedFee != null or returnRequest.agreedFee != null)}">
                     <hr class="my-3">
                     <div class="text-muted small text-uppercase fw-semibold mb-2">Seller hasn't sent the shipping fee?</div>
                     <p class="text-muted small mb-2">
-                        The seller covers return shipping for this return, but hasn't sent the fee yet —
-                        and until it's settled you can't ship the item back. If a reasonable time has
-                        passed, you can report it. The seller is nudged to send the fee, and an admin is
-                        notified to look into it.
+                        The seller covers return shipping for this return, but the fee is still
+                        unsettled on their side — and until it is, you can't ship the item back. If a
+                        reasonable time has passed, you can report it. Reporting starts the seller's
+                        cure window (it counts only while the next move is theirs); if the fee stays
+                        unsent past it, an admin may rule that you keep the item and are refunded.
                     </p>
                     <form th:action="@{/buyer/transactions/{id}/return-report-fee-stall(id=${tx.id})}"
                           method="post" class="mb-0"
-                          data-confirm="Report that the seller hasn't sent the return shipping fee? The seller will be nudged and an admin notified."
+                          data-confirm="Report that the seller hasn't sent the return shipping fee? This starts their cure window — if it elapses with the fee unsent, an admin may rule that you keep the item and are refunded."
                           data-confirm-title="Report — fee not sent" data-confirm-label="Report"
                           data-confirm-variant="danger">
                         <input type="hidden" name="returnId" th:value="${returnRequest.id}">
@@ -1318,19 +1323,48 @@
                     </form>
                 </div>
 
-                <!-- Obs 11: report already made. Lighter than the never-accepted
-                     "reported" note — no response-window deadline to show, because
-                     Option B opens none. Just confirms the report landed and an admin
-                     is aware. Persists while feeSentAt == null; once the seller marks
-                     the fee sent the whole fee block flips to the confirm-receipt state
-                     above and this naturally drops out of view. -->
-                <div th:if="${returnFromDispute and returnRequest.feeStallReportedAt != null
+                <!-- Fee never-sent terminal: the report now arms the seller's cure
+                     clock, so this note names the mechanism. Static deadline for the
+                     buyer when the clock is RUNNING (the live ticker belongs to the
+                     seller, the party who must act — same split as the never-accepted
+                     report); a paused prompt when the deadline is null (the next move
+                     is the buyer's own). Gated on returnFeeOwed too, so a
+                     cover-acceptance (which dissolves the fee) retires the note
+                     instead of leaving it stale. -->
+                <div th:if="${returnFromDispute and returnFeeOwed
+                             and returnRequest.feeStallReportedAt != null
                              and returnRequest.feeSentAt == null}"
                      class="alert alert-warning small mb-0 mt-3">
                     <i class="bi bi-flag me-1"></i>
-                    You've reported that the seller hasn't sent the return shipping fee. The seller has
-                    been nudged to send it, and an admin has been notified to look into it. Once the fee
-                    is sent, you'll be able to confirm receipt and ship the item back.
+                    <span th:if="${returnRequest.feeStallCureDeadline != null}">
+                        You've reported that the seller hasn't sent the return shipping fee. They have
+                        until
+                        <strong th:text="${#temporals.format(returnRequest.feeStallCureDeadline, 'd MMM yyyy, HH:mm')}">date</strong>
+                        (WAT) to act — the window counts only while the next move is theirs. If the fee
+                        stays unsent past it, an admin may rule that you keep the item and are refunded.
+                        Once the fee is sent, confirm receipt to ship the item back.
+                    </span>
+                    <span th:if="${returnRequest.feeStallCureDeadline == null}"
+                          th:with="stallCoverPending=${returnRequest.buyerFeeCoverRequestedAt != null
+                                                      and returnRequest.buyerFeeCoverAcceptedAt == null
+                                                      and returnRequest.buyerFeeCoverDeclinedAt == null}">
+                        <span th:if="${stallCoverPending}">
+                            You've reported that the seller hasn't sent the return shipping fee. The
+                            seller's window is paused right now because they've asked you to cover the
+                            fee — answer that request above. If you decline, their window resumes with
+                            the remaining time once a figure is back in front of them; if the fee then
+                            stays unsent past it, an admin may rule that you keep the item and are
+                            refunded.
+                        </span>
+                        <span th:unless="${stallCoverPending}">
+                            You've reported that the seller hasn't sent the return shipping fee. The
+                            seller's window is paused right now because they declined your proposed
+                            fee — agree the figure with them and propose it again above. Their window
+                            resumes with the remaining time once your new proposal is in front of
+                            them; if the fee then stays unsent past it, an admin may rule that you
+                            keep the item and are refunded.
+                        </span>
+                    </span>
                 </div>
 
                 <!-- Responsibility transfer accepted: you cover the fee, so the fee
@@ -1780,8 +1814,11 @@
                 <i class="bi bi-x-circle me-1"></i>The seller rejected this return request.
             </div>
 
-            <!-- SELLER_FORFEITED: flavor discriminated by which ruling audit field
-                 is set — fee route (feeForfeitureRuledAt) vs never-accepted route. -->
+            <!-- SELLER_FORFEITED: flavor discriminated by which ruling audit stamp
+                 is set — contested-fee route (feeForfeitureRuledAt), never-sent
+                 route (feeNeverSentForfeitureRuledAt), or never-accepted route
+                 (neither stamp). One stamp per route; the routes are mutually
+                 exclusive by construction (feeSentAt splits the two fee routes). -->
             <div th:case="'SELLER_FORFEITED'" class="alert alert-success small mb-0">
                 <i class="bi bi-check2-circle me-1"></i>
                 <span th:if="${returnRequest.feeForfeitureRuledAt != null}">
@@ -1789,7 +1826,13 @@
                     shipping fee they were required to pay, even after a final notice. You keep the
                     item, and your refund is being processed.
                 </span>
-                <span th:if="${returnRequest.feeForfeitureRuledAt == null}">
+                <span th:if="${returnRequest.feeNeverSentForfeitureRuledAt != null}">
+                    An admin ruled this return in your favour: the seller never sent the return
+                    shipping fee they were required to pay, and their window to act elapsed. You keep
+                    the item, and your refund is being processed.
+                </span>
+                <span th:if="${returnRequest.feeForfeitureRuledAt == null
+                              and returnRequest.feeNeverSentForfeitureRuledAt == null}">
                     An admin ruled this return in your favour: the seller never accepted the return.
                     You keep the item, and your refund is being processed.
                 </span>
