@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Statistics — Alarina Admin')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 960px;">
+
+    <!-- Flash messages -->
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <!-- Page title -->
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-bar-chart-line me-2"></i>Platform Statistics</h2>
+        <p class="mb-0 text-white-50">Live platform metrics and transaction overview.</p>
+    </div>
+
+    <!-- Metric cards -->
+    <div class="row g-4 mb-4">
+        <div class="col-sm-6 col-lg-3">
+            <div class="alarina-card p-4 h-100 text-center">
+                <div class="text-muted small text-uppercase fw-semibold mb-2">Total Escrow Held</div>
+                <div class="fs-4 fw-bold" id="escrowHeld">
+                    <span class="spinner-border spinner-border-sm text-muted"></span>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="alarina-card p-4 h-100 text-center">
+                <div class="text-muted small text-uppercase fw-semibold mb-2">Fee Revenue (Completed)</div>
+                <div class="fs-4 fw-bold text-success" id="feeRevenue">
+                    <span class="spinner-border spinner-border-sm text-muted"></span>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="alarina-card p-4 h-100 text-center">
+                <div class="text-muted small text-uppercase fw-semibold mb-2">Open Disputes</div>
+                <div class="fs-4 fw-bold text-danger" th:text="${openDisputeCount}">0</div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="alarina-card p-4 h-100 text-center">
+                <div class="text-muted small text-uppercase fw-semibold mb-2">Pending KYC</div>
+                <div class="fs-4 fw-bold text-warning" th:text="${pendingKycCount}">0</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="alarina-card p-4 h-100">
+                <h5 class="mb-3"><i class="bi bi-pie-chart me-2"></i>Transactions by Status</h5>
+                <div style="position: relative; height: 300px;">
+                    <canvas id="txnStatusChart"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="alarina-card p-4 h-100">
+                <h5 class="mb-3"><i class="bi bi-arrow-repeat me-2"></i>Return Cases by Stage</h5>
+                <div style="position: relative; height: 300px;">
+                    <canvas id="returnsChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick link to the returns oversight table -->
+    <div class="text-center mt-4">
+        <a th:href="@{/admin/returns}" class="btn btn-outline-secondary">
+            <i class="bi bi-table me-1"></i>View all return cases
+        </a>
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+<!-- Statistics loader: fetches the JSON feed and draws the two charts. Runs
+     after the layout's scripts fragment (which loads Chart.js), so Chart is
+     defined by the time this runs. Errors are logged, not thrown, so a failed
+     fetch leaves the spinners in place rather than breaking the page. -->
+<script th:inline="none">
+    (function () {
+        function fmtNaira(n) {
+            return "NGN " + Number(n).toLocaleString("en-NG", {
+                minimumFractionDigits: 2, maximumFractionDigits: 2
+            });
+        }
+
+        async function loadStats() {
+            try {
+                const res = await fetch("/admin/stats/data");
+                const data = await res.json();
+
+                document.getElementById("escrowHeld").textContent = fmtNaira(data.totalEscrowHeld);
+                document.getElementById("feeRevenue").textContent = fmtNaira(data.feeRevenue);
+
+                // Transactions doughnut
+                const txn = data.transactionsByStatus;
+                new Chart(document.getElementById("txnStatusChart"), {
+                    type: "doughnut",
+                    data: {
+                        labels: Object.keys(txn),
+                        datasets: [{
+                            data: Object.values(txn),
+                            backgroundColor: [
+                                "#B0BEC5", "#4FC3F7", "#E57373", "#FFB74D",
+                                "#9575CD", "#4DB6AC", "#2E7D32", "#90A4AE",
+                                "#F06292", "#5C6BC0"
+                            ],
+                            borderColor: "#ffffff",
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { position: "right" } }
+                    }
+                });
+
+                // Returns bar
+                const ret = data.returnsByStatus;
+                new Chart(document.getElementById("returnsChart"), {
+                    type: "bar",
+                    data: {
+                        labels: Object.keys(ret),
+                        datasets: [{
+                            label: "Return cases",
+                            data: Object.values(ret),
+                            backgroundColor: "#F5A623",
+                            borderColor: "#1A3A6B",
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
+                        plugins: { legend: { display: false } }
+                    }
+                });
+            } catch (e) {
+                console.error("Failed to load stats:", e);
+            }
+        }
+
+        loadStats();
+    })();
+</script>
+
+</body>
+</html>
