@@ -7,13 +7,24 @@ import com.alarina.model.entity.ReturnRequest;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.DisputeOutcome;
 import com.alarina.model.enums.DisputeStatus;
+import com.alarina.model.enums.EscrowStatus;
 import com.alarina.model.enums.FaultType;
 import com.alarina.model.enums.KycStatus;
+import com.alarina.model.enums.ReturnStatus;
+import com.alarina.model.enums.TransactionStatus;
+import com.alarina.repository.EscrowRecordRepository;
+import com.alarina.repository.ReturnRequestRepository;
+import com.alarina.repository.TransactionRepository;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.DisputeService;
 import com.alarina.service.EvidenceService;
 import com.alarina.service.KycService;
 import com.alarina.service.ReturnService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ResponseBody;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -61,6 +72,9 @@ public class AdminController {
     private final DisputeService disputeService;
     private final ReturnService returnService;
     private final EvidenceService evidenceService;
+    private final TransactionRepository transactionRepository;
+    private final ReturnRequestRepository returnRequestRepository;
+    private final EscrowRecordRepository escrowRecordRepository;
 
     private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter LOCAL_DT =
@@ -68,11 +82,17 @@ public class AdminController {
 
     public AdminController(KycService kycService, DisputeService disputeService,
                            ReturnService returnService,
-                           EvidenceService evidenceService) {
+                           EvidenceService evidenceService,
+                           TransactionRepository transactionRepository,
+                           ReturnRequestRepository returnRequestRepository,
+                           EscrowRecordRepository escrowRecordRepository) {
         this.kycService = kycService;
         this.disputeService = disputeService;
         this.returnService = returnService;
         this.evidenceService = evidenceService;
+        this.transactionRepository = transactionRepository;
+        this.returnRequestRepository = returnRequestRepository;
+        this.escrowRecordRepository = escrowRecordRepository;
     }
 
     /** Bare /admin → canonical dashboard URL. */
@@ -87,6 +107,80 @@ public class AdminController {
         model.addAttribute("user", principal.getUser());
         model.addAttribute("pendingKycCount", kycService.getPending().size());
         return "admin/dashboard";
+    }
+
+    // ── Admin statistics dashboard ───────────────────────────────────────
+
+    /**
+     * The statistics page itself. Renders immediately with spinner
+     * placeholders; the charts and money cards are filled in by a background
+     * fetch to /admin/stats/data (below). The two counts that are cheap and
+     * always needed (open disputes, pending KYC) are passed straight in.
+     */
+    @GetMapping("/stats")
+    public String stats(@AuthenticationPrincipal UserPrincipal principal,
+                        Model model) {
+        long openDisputes = disputeService.listAllForAdmin().stream()
+                .filter(d -> d.getStatus() == DisputeStatus.OPEN
+                        || d.getStatus() == DisputeStatus.UNDER_REVIEW
+                        || d.getStatus() == DisputeStatus.DEFERRED)
+                .count();
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("openDisputeCount", openDisputes);
+        model.addAttribute("pendingKycCount", kycService.getPending().size());
+        return "admin/stats";
+    }
+
+    /**
+     * JSON data feed for the statistics charts, fetched by JavaScript after the
+     * page loads. @ResponseBody writes the Map straight out as JSON (not a view
+     * name). LinkedHashMap keeps the chart slices/bars in a sensible fixed order.
+     * Every count is a live database query; the two money sums coalesce a JPQL
+     * null (no matching rows) to zero.
+     */
+    @GetMapping("/stats/data")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> statsData() {
+        Map<String, Object> stats = new HashMap<>();
+
+        // Transactions by status (doughnut) — every real status, fixed order.
+        Map<String, Long> txByStatus = new LinkedHashMap<>();
+        for (TransactionStatus s : TransactionStatus.values()) {
+            txByStatus.put(s.name(), transactionRepository.countByStatus(s));
+        }
+        stats.put("transactionsByStatus", txByStatus);
+
+        // Returns by status (bar) — every real status, fixed order.
+        Map<String, Long> returnsByStatus = new LinkedHashMap<>();
+        for (ReturnStatus s : ReturnStatus.values()) {
+            returnsByStatus.put(s.name(), returnRequestRepository.countByStatus(s));
+        }
+        stats.put("returnsByStatus", returnsByStatus);
+
+        // Total money currently held in escrow (HELD records).
+        BigDecimal held = escrowRecordRepository.sumHeldAmountByStatus(EscrowStatus.HELD);
+        stats.put("totalEscrowHeld", held != null ? held : BigDecimal.ZERO);
+
+        // Platform fee revenue = escrowFee summed over COMPLETED transactions.
+        BigDecimal feeRevenue =
+                transactionRepository.sumEscrowFeeByStatus(TransactionStatus.COMPLETED);
+        stats.put("feeRevenue", feeRevenue != null ? feeRevenue : BigDecimal.ZERO);
+
+        return ResponseEntity.ok(stats);
+    }
+
+    /**
+     * The returns oversight page — every return in the system, newest first,
+     * each linking to the dispute that owns it so the admin can act. The
+     * template is created in a later batch.
+     */
+    @GetMapping("/returns")
+    public String returnsOversight(@AuthenticationPrincipal UserPrincipal principal,
+                                   Model model) {
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("allReturns",
+                returnRequestRepository.findAllByOrderByCreatedAtDesc());
+        return "admin/returns";
     }
 
     @GetMapping("/kyc/queue")
