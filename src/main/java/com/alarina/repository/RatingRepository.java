@@ -6,6 +6,8 @@ import com.alarina.model.entity.User;
 import com.alarina.model.enums.RatingDirection;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -37,4 +39,13 @@ public interface RatingRepository extends JpaRepository<Rating, Long> {
     /** Used by the duplicate-rating check (one rating per direction per tx). */
     Optional<Rating> findByTransactionAndDirection(Transaction transaction,
                                                    RatingDirection direction);
+
+    /**
+     * The average received score for a user, computed in the database, or empty
+     * when they have no ratings (JPQL AVG returns null on no rows). Backs the
+     * service's averageFor(userId) — the light single-number read for the inline
+     * star beside a party's name, avoiding loading every rating row.
+     */
+    @Query("SELECT AVG(r.score) FROM Rating r WHERE r.ratee = :user")
+    Optional<Double> findAverageRatingForUser(@Param("user") User user);
 }

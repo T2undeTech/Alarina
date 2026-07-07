@@ -61,32 +61,19 @@ public class RatingService {
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
 
-        // Derive direction + ratee from the rater's role on this transaction
-        RatingDirection direction;
-        User ratee;
-        if (tx.getBuyer().getId().equals(rater.getId())) {
-            direction = RatingDirection.BUYER_TO_SELLER;
-            ratee = tx.getSeller();
-        } else if (tx.getSeller().getId().equals(rater.getId())) {
-            direction = RatingDirection.SELLER_TO_BUYER;
-            ratee = tx.getBuyer();
-        } else {
-            throw new AccessDeniedException(
-                    "Only the buyer or seller can rate this transaction");
-        }
+        // Party check first (its own exception type). directionFor throws
+        // AccessDeniedException if the rater is neither buyer nor seller.
+        RatingDirection direction = directionFor(tx, rater);
+        User ratee = (direction == RatingDirection.BUYER_TO_SELLER)
+                ? tx.getSeller() : tx.getBuyer();
 
-        // Eligibility: tx must be concluded
-        if (tx.getStatus() != TransactionStatus.COMPLETED
-                && tx.getStatus() != TransactionStatus.REFUNDED) {
-            throw new InvalidStateException(
-                    "Ratings can only be left on a COMPLETED or REFUNDED transaction. "
-                            + "Current: " + tx.getStatus());
-        }
-
-        // One rating per direction per tx
-        if (ratingRepository.findByTransactionAndDirection(tx, direction).isPresent()) {
-            throw new InvalidStateException(
-                    "You have already rated this transaction");
+        // State + duplicate checks share ONE predicate with canRate (below), so
+        // the write-guard and the button's visibility can never diverge. A
+        // non-null reason means blocked; createRating turns it into the throw,
+        // canRate turns it into false.
+        String blockReason = ratingBlockReason(tx, direction);
+        if (blockReason != null) {
+            throw new InvalidStateException(blockReason);
         }
 
         Rating r = new Rating();
@@ -139,5 +126,98 @@ public class RatingService {
         }
 
         return new UserRatingsResult(user, ratings, average);
+    }
+
+    // ── Shared eligibility (one source of truth) ────────────────────────
+
+    /**
+     * The rater's direction on this transaction, or an AccessDeniedException if
+     * they are neither the buyer nor the seller. Used by both createRating and
+     * canRate so the party rule is defined once.
+     */
+    private RatingDirection directionFor(Transaction tx, User rater) {
+        if (tx.getBuyer().getId().equals(rater.getId())) {
+            return RatingDirection.BUYER_TO_SELLER;
+        } else if (tx.getSeller().getId().equals(rater.getId())) {
+            return RatingDirection.SELLER_TO_BUYER;
+        }
+        throw new AccessDeniedException(
+                "Only the buyer or seller can rate this transaction");
+    }
+
+    /**
+     * Why a rating in the given direction is blocked, or null if it is allowed.
+     * The SINGLE source of truth for rating eligibility (state + duplicate):
+     * createRating throws on a non-null reason, canRate returns false on one, so
+     * the write-guard and the button's visibility cannot drift apart. Party
+     * membership is checked separately by directionFor (different exception type).
+     */
+    private String ratingBlockReason(Transaction tx, RatingDirection direction) {
+        if (tx.getStatus() != TransactionStatus.COMPLETED
+                && tx.getStatus() != TransactionStatus.REFUNDED) {
+            return "Ratings can only be left on a COMPLETED or REFUNDED transaction. "
+                    + "Current: " + tx.getStatus();
+        }
+        if (ratingRepository.findByTransactionAndDirection(tx, direction).isPresent()) {
+            return "You have already rated this transaction";
+        }
+        return null;
+    }
+
+    // ── Read-only helpers for the Thymeleaf rating UI ───────────────────
+
+    /**
+     * Whether this user may rate this transaction right now — a party to it,
+     * the transaction is COMPLETED/REFUNDED, and they have not already rated in
+     * their direction. Reuses the SAME predicate createRating enforces, so the
+     * "Rate now" button shows exactly when the write would succeed. Not a party
+     * → false (not an error: the button simply doesn't show). Read-only.
+     */
+    @Transactional(readOnly = true)
+    public boolean canRate(Long txId, User user) {
+        Transaction tx = transactionRepository.findById(txId).orElse(null);
+        if (tx == null) {
+            return false;
+        }
+        RatingDirection direction;
+        try {
+            direction = directionFor(tx, user);
+        } catch (AccessDeniedException notAParty) {
+            return false;
+        }
+        return ratingBlockReason(tx, direction) == null;
+    }
+
+    /**
+     * The ratings already left on a transaction (at most two, one per
+     * direction) — lets a detail page show "you rated 4 stars" instead of the
+     * button once a party has rated. Read-only; EntityGraph-fetched by the
+     * repository so rater/ratee/transaction are safe to read after the tx closes.
+     */
+    @Transactional(readOnly = true)
+    public List<Rating> ratingsForTransaction(Long txId) {
+        Transaction tx = transactionRepository.findById(txId).orElse(null);
+        if (tx == null) {
+            return List.of();
+        }
+        return ratingRepository.findByTransaction(tx);
+    }
+
+    /**
+     * A user's average received score, rounded to 2 decimals, or null if they
+     * have no ratings yet. A light single-number read for the inline star beside
+     * a party's name on the transaction-detail pages - uses the repository's AVG
+     * query directly, rather than loading every rating row (which getRatingsForUser
+     * does when the full list is actually needed). Read-only.
+     */
+    @Transactional(readOnly = true)
+    public Double averageFor(Long userId) {
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) {
+            return null;
+        }
+        return ratingRepository.findAverageRatingForUser(user)
+                .map(avg -> Math.round(avg * 100.0) / 100.0)
+                .orElse(null);
     }
 }
