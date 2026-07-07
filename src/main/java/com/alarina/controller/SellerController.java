@@ -60,6 +60,7 @@ public class SellerController {
     private final ReturnService returnService;
     private final com.alarina.service.EvidenceService evidenceService;
     private final com.alarina.web.TransactionBadgeHelper txBadge;
+    private final com.alarina.service.RatingService ratingService;
 
     public SellerController(TransactionService transactionService,
                             TransactionFeeService feeService,
@@ -68,7 +69,8 @@ public class SellerController {
                             CancellationService cancellationService,
                             ReturnService returnService,
                             com.alarina.service.EvidenceService evidenceService,
-                            com.alarina.web.TransactionBadgeHelper txBadge) {
+                            com.alarina.web.TransactionBadgeHelper txBadge,
+                            com.alarina.service.RatingService ratingService) {
         this.transactionService = transactionService;
         this.feeService = feeService;
         this.escrowEngineService = escrowEngineService;
@@ -77,6 +79,7 @@ public class SellerController {
         this.returnService = returnService;
         this.evidenceService = evidenceService;
         this.txBadge = txBadge;
+        this.ratingService = ratingService;
     }
 
     /** Bare /seller → canonical dashboard URL. */
@@ -232,6 +235,15 @@ public class SellerController {
             model.addAttribute("reportEligibleAt", reportEligibleAt);
             model.addAttribute("reportGraceElapsed",
                     reportEligibleAt != null && !java.time.Instant.now().isBefore(reportEligibleAt));
+
+            // Bilateral rating: whether this seller may rate now (a party, tx
+            // COMPLETED/REFUNDED, not already rated), the ratings already on this
+            // tx (to show "you rated N stars" once done), and each party's average
+            // score for the inline star beside their name (placement b).
+            model.addAttribute("canRate", ratingService.canRate(id, seller));
+            model.addAttribute("txRatings", ratingService.ratingsForTransaction(id));
+            model.addAttribute("buyerAvgScore", ratingService.averageFor(tx.getBuyer().getId()));
+            model.addAttribute("sellerAvgScore", ratingService.averageFor(tx.getSeller().getId()));
 
             return "seller/transaction-detail";
         } catch (EntityValidationException | AccessDeniedException e) {
