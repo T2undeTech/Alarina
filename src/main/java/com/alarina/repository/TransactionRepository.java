@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.EntityGraph;
 
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -55,4 +56,18 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     @EntityGraph(attributePaths = {"buyer", "seller"})
     @Override
     Optional<Transaction> findById(Long id);
+
+    /**
+     * Count of transactions in a given status — feeds the admin statistics
+     * doughnut chart (one slice per status).
+     */
+    long countByStatus(TransactionStatus status);
+
+    /**
+     * Sum of the platform fee (escrowFee) across all transactions in a given
+     * status — the admin statistics "fee revenue" card passes COMPLETED. JPQL
+     * SUM returns null when no rows match; the caller coalesces null to zero.
+     */
+    @Query("SELECT SUM(t.escrowFee) FROM Transaction t WHERE t.status = :status")
+    BigDecimal sumEscrowFeeByStatus(@Param("status") TransactionStatus status);
 }

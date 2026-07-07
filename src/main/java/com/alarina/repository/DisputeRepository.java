@@ -25,6 +25,15 @@ public interface DisputeRepository extends JpaRepository<Dispute, Long> {
     List<Dispute> findByTransaction(Transaction transaction);
 
     /**
+     * Count of disputes whose status is in the given set — the single source
+     * for the admin "open disputes" number, used by the statistics page. The
+     * caller passes the open set (OPEN, UNDER_REVIEW, DEFERRED). Derived count
+     * query: same status filter as the disputes-queue split, but returns a
+     * number instead of loading rows.
+     */
+    long countByStatusIn(java.util.Collection<DisputeStatus> statuses);
+
+    /**
      * Eagerly fetch transaction (with its buyer and seller) and the two
      * User relationships that the controller's toView dereferences.
      * Prevents LazyInitializationException after the @Transactional
