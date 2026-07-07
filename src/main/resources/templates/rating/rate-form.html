@@ -1,10 +1,119 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
-</head>
-<body>
-$END$
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Rate Transaction — Alarina')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 580px;">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-star-fill me-2"></i>Rate this transaction</h2>
+        <p class="mb-0 text-white-50">
+            Transaction <span th:text="'ID: ' + ${tx.id}">ID: 0</span> —
+            <span th:text="${tx.itemTitle}">Item</span>
+        </p>
+    </div>
+
+    <div class="alarina-card p-4">
+        <p class="text-muted small mb-4">
+            How was your experience with
+            <span class="fw-semibold" th:text="${otherParty.fullName}">the other party</span>?
+            Your honest rating helps other people transact with confidence. You can rate once
+            for this transaction.
+        </p>
+
+        <form th:action="@{/ratings/rate/{id}(id=${tx.id})}" method="post" class="mb-0">
+
+            <!-- Star picker. The hidden 'score' input is set by the stars; the
+                 submit button stays disabled until a star is chosen, so a blank
+                 rating can't be sent. Server re-validates 1..5 regardless. -->
+            <div class="mb-3 text-center">
+                <div id="starRow" class="fs-1" style="cursor: pointer; letter-spacing: 0.15rem;">
+                    <i class="bi bi-star" data-value="1"></i>
+                    <i class="bi bi-star" data-value="2"></i>
+                    <i class="bi bi-star" data-value="3"></i>
+                    <i class="bi bi-star" data-value="4"></i>
+                    <i class="bi bi-star" data-value="5"></i>
+                </div>
+                <div class="small text-muted mt-2" id="starLabel">Tap a star to rate (1 = poor, 5 = excellent)</div>
+                <input type="hidden" name="score" id="scoreInput" value="">
+            </div>
+
+            <div class="mb-3">
+                <label for="comment" class="form-label small fw-semibold">
+                    Add a comment <span class="text-muted fw-normal">— optional</span>
+                </label>
+                <textarea id="comment" name="comment" class="form-control" rows="3"
+                          maxlength="500"
+                          placeholder="e.g. smooth handover, item exactly as described."></textarea>
+                <div class="form-text">
+                    <span id="commentCount">0</span>/500 characters.
+                </div>
+            </div>
+
+            <div class="d-flex gap-2">
+                <button type="submit" id="submitRating" class="btn btn-alarina-primary" disabled>
+                    <i class="bi bi-send me-1"></i>Submit rating
+                </button>
+                <a th:href="@{/buyer/transactions/{id}(id=${tx.id})}"
+                   th:if="${tx.buyer.id == user.id}"
+                   class="btn btn-outline-secondary">Cancel</a>
+                <a th:href="@{/seller/transactions/{id}(id=${tx.id})}"
+                   th:if="${tx.seller.id == user.id}"
+                   class="btn btn-outline-secondary">Cancel</a>
+            </div>
+        </form>
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+<script>
+    (function () {
+        var stars = document.querySelectorAll('#starRow i');
+        var scoreInput = document.getElementById('scoreInput');
+        var submitBtn = document.getElementById('submitRating');
+        var label = document.getElementById('starLabel');
+        var labels = {
+            1: '1 star — very poor', 2: '2 stars — poor', 3: '3 stars — acceptable',
+            4: '4 stars — good', 5: '5 stars — excellent'
+        };
+
+        function paint(upTo) {
+            stars.forEach(function (s) {
+                var v = parseInt(s.getAttribute('data-value'), 10);
+                s.className = v <= upTo ? 'bi bi-star-fill text-warning' : 'bi bi-star';
+            });
+        }
+        function setScore(v) {
+            scoreInput.value = v;
+            submitBtn.disabled = false;
+            label.textContent = labels[v];
+            paint(v);
+        }
+        stars.forEach(function (s) {
+            var v = parseInt(s.getAttribute('data-value'), 10);
+            s.addEventListener('mouseenter', function () { paint(v); });
+            s.addEventListener('click', function () { setScore(v); });
+        });
+        document.getElementById('starRow').addEventListener('mouseleave', function () {
+            paint(scoreInput.value ? parseInt(scoreInput.value, 10) : 0);
+        });
+
+        var comment = document.getElementById('comment');
+        var count = document.getElementById('commentCount');
+        comment.addEventListener('input', function () {
+            count.textContent = comment.value.length;
+        });
+    })();
+</script>
+
 </body>
 </html>

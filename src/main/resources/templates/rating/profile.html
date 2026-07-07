@@ -1,10 +1,76 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>$Title$</title>
-</head>
-<body>
-$END$
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Reputation — Alarina')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 680px;">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-award me-2"></i>Reputation</h2>
+        <p class="mb-0 text-white-50" th:text="${profileUser.fullName}">User name</p>
+    </div>
+
+    <!-- Summary: average + count -->
+    <div class="alarina-card p-4 mb-4 text-center">
+        <div th:if="${ratingCount > 0}">
+            <div class="display-5 fw-bold text-warning mb-1">
+                <i class="bi bi-star-fill"></i>
+                <span th:text="${averageScore}">0.0</span>
+            </div>
+            <div class="text-muted">
+                Average across
+                <span class="fw-semibold" th:text="${ratingCount}">0</span>
+                <span th:text="${ratingCount == 1 ? 'rating' : 'ratings'}">ratings</span>
+            </div>
+        </div>
+        <div th:if="${ratingCount == 0}" class="text-muted py-3">
+            <i class="bi bi-star fs-3 d-block mb-2"></i>
+            No ratings yet.
+        </div>
+    </div>
+
+    <!-- Reviews. PRIVACY: reviewer identity is deliberately NOT rendered — each
+         review shows the reviewer's ROLE (from direction), the score, the
+         comment, and the date, never the rater's name. A profile is viewable by
+         any logged-in user, who may have no relationship to the reviewer, so
+         disclosing "who rated whom" here would leak a rating relationship to
+         strangers. Only the profile owner's own name (above) is shown. -->
+    <div class="alarina-card p-4" th:if="${ratingCount > 0}">
+        <h5 class="mb-3"><i class="bi bi-chat-left-quote me-2"></i>Reviews</h5>
+        <div class="d-flex flex-column gap-3">
+            <div th:each="r : ${ratings}" class="border rounded p-3">
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
+                    <div>
+                        <span class="text-warning">
+                            <i th:each="i : ${#numbers.sequence(1, 5)}"
+                               class="bi"
+                               th:classappend="${i <= r.score ? 'bi-star-fill' : 'bi-star'}"></i>
+                        </span>
+                        <span class="badge bg-secondary bg-opacity-25 text-secondary ms-2"
+                              th:text="${r.direction.name() == 'BUYER_TO_SELLER'
+                                       ? 'From a buyer' : 'From a seller'}">From a buyer</span>
+                    </div>
+                    <span class="small text-muted"
+                          th:text="${#temporals.format(r.createdAt, 'd MMM yyyy')}">date</span>
+                </div>
+                <div th:if="${r.comment != null and !r.comment.isBlank()}"
+                     th:text="${r.comment}" class="mb-0">Comment</div>
+                <div th:unless="${r.comment != null and !r.comment.isBlank()}"
+                     class="text-muted fst-italic small mb-0">No comment left.</div>
+            </div>
+        </div>
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
 </body>
 </html>
