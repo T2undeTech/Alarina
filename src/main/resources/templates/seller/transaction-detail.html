@@ -92,6 +92,12 @@
                     <span th:text="${tx.buyer.fullName}">Buyer Name</span>
                     <span th:if="${tx.buyer.id == user.id}"
                           class="badge bg-secondary bg-opacity-25 text-secondary ms-1">You</span>
+                    <a th:if="${buyerAvgScore != null}"
+                       th:href="@{/ratings/profile/{id}(id=${tx.buyer.id})}"
+                       class="text-decoration-none ms-1 small" title="View reputation">
+                        <i class="bi bi-star-fill text-warning"></i>
+                        <span th:text="${buyerAvgScore}">0.0</span>
+                    </a>
                 </div>
             </div>
             <div class="col-sm-6">
@@ -100,9 +106,45 @@
                     <span th:text="${tx.seller.fullName}">Seller Name</span>
                     <span th:if="${tx.seller.id == user.id}"
                           class="badge bg-secondary bg-opacity-25 text-secondary ms-1">You</span>
+                    <a th:if="${sellerAvgScore != null}"
+                       th:href="@{/ratings/profile/{id}(id=${tx.seller.id})}"
+                       class="text-decoration-none ms-1 small" title="View reputation">
+                        <i class="bi bi-star-fill text-warning"></i>
+                        <span th:text="${sellerAvgScore}">0.0</span>
+                    </a>
                 </div>
             </div>
         </div>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- RATE — after a concluded transaction, each party may rate the      -->
+    <!-- other once. Shown when canRate; otherwise, if this viewer has       -->
+    <!-- already rated, their stars are shown instead.                       -->
+    <!-- ================================================================ -->
+    <div th:if="${canRate}" class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-star me-2"></i>Rate this transaction</h5>
+        <p class="text-muted small mb-3">
+            This transaction is complete. Leave a rating for the other party — it helps other
+            people transact with confidence.
+        </p>
+        <a th:href="@{/ratings/rate/{id}(id=${tx.id})}" class="btn btn-alarina-primary">
+            <i class="bi bi-star-fill me-1"></i>Rate now
+        </a>
+    </div>
+
+    <!-- Already rated by this viewer: show their own stars. -->
+    <div th:unless="${canRate}" th:each="r : ${txRatings}"
+         th:if="${r.rater.id == user.id}" class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-star-fill me-2 text-warning"></i>Your rating</h5>
+        <div class="mb-1">
+            <span class="text-warning fs-5">
+                <i th:each="i : ${#numbers.sequence(1, 5)}"
+                   class="bi" th:classappend="${i <= r.score ? 'bi-star-fill' : 'bi-star'}"></i>
+            </span>
+        </div>
+        <div th:if="${r.comment != null and !r.comment.isBlank()}"
+             th:text="${r.comment}" class="text-muted">Your comment</div>
     </div>
 
     <!-- ================================================================ -->
