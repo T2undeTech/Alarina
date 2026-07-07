@@ -12,9 +12,11 @@ import com.alarina.model.enums.FaultType;
 import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.ReturnStatus;
 import com.alarina.model.enums.TransactionStatus;
+import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.ReturnRequestRepository;
 import com.alarina.repository.TransactionRepository;
+import java.util.EnumSet;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.DisputeService;
 import com.alarina.service.EvidenceService;
@@ -75,17 +77,23 @@ public class AdminController {
     private final TransactionRepository transactionRepository;
     private final ReturnRequestRepository returnRequestRepository;
     private final EscrowRecordRepository escrowRecordRepository;
+    private final DisputeRepository disputeRepository;
 
     private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter LOCAL_DT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
+
+    /** The dispute statuses that count as "open" for the admin counts. */
+    private static final java.util.Set<DisputeStatus> OPEN_DISPUTE_STATUSES =
+            EnumSet.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW, DisputeStatus.DEFERRED);
 
     public AdminController(KycService kycService, DisputeService disputeService,
                            ReturnService returnService,
                            EvidenceService evidenceService,
                            TransactionRepository transactionRepository,
                            ReturnRequestRepository returnRequestRepository,
-                           EscrowRecordRepository escrowRecordRepository) {
+                           EscrowRecordRepository escrowRecordRepository,
+                           DisputeRepository disputeRepository) {
         this.kycService = kycService;
         this.disputeService = disputeService;
         this.returnService = returnService;
@@ -93,6 +101,7 @@ public class AdminController {
         this.transactionRepository = transactionRepository;
         this.returnRequestRepository = returnRequestRepository;
         this.escrowRecordRepository = escrowRecordRepository;
+        this.disputeRepository = disputeRepository;
     }
 
     /** Bare /admin → canonical dashboard URL. */
@@ -120,11 +129,7 @@ public class AdminController {
     @GetMapping("/stats")
     public String stats(@AuthenticationPrincipal UserPrincipal principal,
                         Model model) {
-        long openDisputes = disputeService.listAllForAdmin().stream()
-                .filter(d -> d.getStatus() == DisputeStatus.OPEN
-                        || d.getStatus() == DisputeStatus.UNDER_REVIEW
-                        || d.getStatus() == DisputeStatus.DEFERRED)
-                .count();
+        long openDisputes = disputeRepository.countByStatusIn(OPEN_DISPUTE_STATUSES);
         model.addAttribute("user", principal.getUser());
         model.addAttribute("openDisputeCount", openDisputes);
         model.addAttribute("pendingKycCount", kycService.getPending().size());
