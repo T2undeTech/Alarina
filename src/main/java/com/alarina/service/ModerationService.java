@@ -4,7 +4,6 @@ import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.User;
 import com.alarina.repository.UserRepository;
-import com.alarina.repository.UserWarningRepository;
 
 import java.time.Instant;
 import java.util.List;
