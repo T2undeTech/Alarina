@@ -45,6 +45,7 @@ public class TransactionService {
     private final TransactionValidationService validationService;
     private final NotificationService notificationService;
     private final FeeAgreementService feeAgreementService;
+    private final ModerationService moderationService;
 
     public TransactionService(TransactionRepository transactionRepository,
                               UserRepository userRepository,
@@ -244,6 +245,11 @@ public class TransactionService {
         if (!tx.getSeller().getId().equals(accepter.getId())) {
             throw new AccessDeniedException(
                     "Only the seller can accept a transaction");
+        }
+        String acceptBlock = moderationService.currentlyBlockedReason(accepter);
+        if (acceptBlock != null) {
+            throw new InvalidStateException(
+                    "You can't accept new transactions right now. " + acceptBlock);
         }
         if (tx.getStatus() != TransactionStatus.INITIATED) {
             throw new InvalidStateException(
