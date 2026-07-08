@@ -3,7 +3,6 @@ package com.alarina.service;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.User;
-import com.alarina.model.entity.UserWarning;
 import com.alarina.repository.UserRepository;
 import com.alarina.repository.UserWarningRepository;
 

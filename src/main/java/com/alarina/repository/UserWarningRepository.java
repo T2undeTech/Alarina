@@ -1,7 +1,6 @@
 package com.alarina.repository;
 
 import com.alarina.model.entity.User;
-import com.alarina.model.entity.UserWarning;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
