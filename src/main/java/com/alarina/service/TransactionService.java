@@ -51,12 +51,14 @@ public class TransactionService {
                               UserRepository userRepository,
                               TransactionValidationService validationService,
                               NotificationService notificationService,
-                              FeeAgreementService feeAgreementService) {
+                              FeeAgreementService feeAgreementService,
+                              ModerationService moderationService) {
         this.transactionRepository = transactionRepository;
         this.userRepository = userRepository;
         this.validationService = validationService;
         this.notificationService = notificationService;
         this.feeAgreementService = feeAgreementService;
+        this.moderationService = moderationService;
     }
 
     /**
