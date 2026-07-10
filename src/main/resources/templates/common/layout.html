@@ -140,6 +140,19 @@
     </div>
 </nav>
 
+<!-- Moderation banner: shown beneath the navbar on every page for a user who
+     is currently restricted or suspended. myBlockReason is supplied globally by
+     ModerationBannerAdvice from the same currentlyBlockedReason predicate the
+     transaction gates use, so the banner and the enforcement can't disagree.
+     Null (the normal case) renders nothing. This lives inside the navbar
+     fragment deliberately: every page already includes ~{common/layout ::
+     navbar}, so the banner reaches all pages with no per-page edits. -->
+<div th:if="${myBlockReason != null}"
+     class="alert alert-warning border-0 rounded-0 mb-0 text-center" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+    <span th:text="${myBlockReason}">Your account is currently restricted.</span>
+</div>
+
 <!-- ─────────────────────────────────────────────────────────────────
      FOOTER FRAGMENT
      Used by pages just before </body>:
