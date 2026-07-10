@@ -86,6 +86,9 @@ public class AdminController {
     private final ReturnRequestRepository returnRequestRepository;
     private final EscrowRecordRepository escrowRecordRepository;
     private final DisputeRepository disputeRepository;
+    private final UserRepository userRepository;
+    private final ModerationService moderationService;
+    private final ModerationEventRepository moderationEventRepository;
 
     private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter LOCAL_DT =
