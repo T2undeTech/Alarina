@@ -104,7 +104,10 @@ public class AdminController {
                            TransactionRepository transactionRepository,
                            ReturnRequestRepository returnRequestRepository,
                            EscrowRecordRepository escrowRecordRepository,
-                           DisputeRepository disputeRepository) {
+                           DisputeRepository disputeRepository,
+                           UserRepository userRepository,
+                           ModerationService moderationService,
+                           ModerationEventRepository moderationEventRepository) {
         this.kycService = kycService;
         this.disputeService = disputeService;
         this.returnService = returnService;
@@ -113,6 +116,9 @@ public class AdminController {
         this.returnRequestRepository = returnRequestRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.disputeRepository = disputeRepository;
+        this.userRepository = userRepository;
+        this.moderationService = moderationService;
+        this.moderationEventRepository = moderationEventRepository;
     }
 
     /** Bare /admin → canonical dashboard URL. */
