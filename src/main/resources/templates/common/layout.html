@@ -34,7 +34,8 @@
      Used on every authenticated page.
      sec:authorize shows/hides elements based on the user's role.
 ──────────────────────────────────────────────────────────────────── -->
-<nav th:fragment="navbar" class="navbar navbar-expand-lg navbar-dark bg-alarina-navy shadow-sm">
+<th:block th:fragment="navbar">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-alarina-navy shadow-sm">
     <div class="container-fluid px-4">
 
         <!-- Brand -->
@@ -147,11 +148,12 @@
      Null (the normal case) renders nothing. This lives inside the navbar
      fragment deliberately: every page already includes ~{common/layout ::
      navbar}, so the banner reaches all pages with no per-page edits. -->
-<div th:if="${myBlockReason != null}"
-     class="alert alert-warning border-0 rounded-0 mb-0 text-center" role="alert">
-    <i class="bi bi-exclamation-triangle-fill me-1"></i>
-    <span th:text="${myBlockReason}">Your account is currently restricted.</span>
-</div>
+    <div th:if="${myBlockReason != null}"
+         class="alert alert-warning border-0 rounded-0 mb-0 text-center" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+        <span th:text="${myBlockReason}">Your account is currently restricted.</span>
+    </div>
+</th:block>
 
 <!-- ─────────────────────────────────────────────────────────────────
      FOOTER FRAGMENT
