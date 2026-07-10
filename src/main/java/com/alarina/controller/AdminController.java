@@ -205,6 +205,58 @@ public class AdminController {
         return "admin/returns";
     }
 
+    // ── User management (moderation) ─────────────────────────────────────
+
+    /**
+     * The admin User Management list: every user with their role, current
+     * moderation status (derived), transaction count, and joined date. The
+     * status label follows the agreed precedence (Deactivated > Suspended >
+     * Restricted > Warned > Active), computed here so the template stays simple.
+     */
+    @GetMapping("/users")
+    public String userManagement(@AuthenticationPrincipal UserPrincipal principal,
+                                 Model model) {
+        java.util.List<UserManagementView> rows = new ArrayList<>();
+        for (com.alarina.model.entity.User u :
+                userRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))) {
+            rows.add(new UserManagementView(
+                    u.getId(),
+                    u.getFullName(),
+                    u.getEmail(),
+                    u.getRole().name(),
+                    deriveStatus(u),
+                    transactionRepository.countByBuyerOrSeller(u),
+                    u.getCreatedAt()));
+        }
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("userRows", rows);
+        return "admin/users";
+    }
+
+    /**
+     * The single displayed moderation status for a user, by severity precedence:
+     * Deactivated > Suspended > Restricted > Warned > Active. Suspension and
+     * restriction count only while their deadline is in the future (an expired
+     * one is no longer that status). "Warned" shows when the user has at least
+     * one warning event and none of the stronger states apply.
+     */
+    private String deriveStatus(com.alarina.model.entity.User u) {
+        Instant now = Instant.now();
+        if (!u.isEnabled()) {
+            return "Deactivated";
+        }
+        if (u.getSuspendedUntil() != null && u.getSuspendedUntil().isAfter(now)) {
+            return "Suspended";
+        }
+        if (u.getRestrictedUntil() != null && u.getRestrictedUntil().isAfter(now)) {
+            return "Restricted";
+        }
+        if (moderationEventRepository.countByUser(u) > 0) {
+            return "Warned";
+        }
+        return "Active";
+    }
+
     @GetMapping("/kyc/queue")
     public String kycQueue(@AuthenticationPrincipal UserPrincipal principal,
                            Model model) {
