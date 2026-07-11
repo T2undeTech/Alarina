@@ -66,11 +66,11 @@ public class ModerationService {
             return "This account is deactivated.";
         }
         if (user.getSuspendedUntil() != null && user.getSuspendedUntil().isAfter(now)) {
-            return "This account is suspended until " + user.getSuspendedUntil() + ".";
+            return "This account is suspended until " + formatWat(user.getSuspendedUntil()) + " (WAT).";
         }
         if (user.getRestrictedUntil() != null && user.getRestrictedUntil().isAfter(now)) {
             return "This account is restricted from starting or accepting new "
-                    + "transactions until " + user.getRestrictedUntil() + ".";
+                    + "transactions until " + formatWat(user.getRestrictedUntil()) + " (WAT).";
         }
         return null;
     }
@@ -110,8 +110,8 @@ public class ModerationService {
         record(user, admin, ModerationActionType.RESTRICT, r, until);
         notificationService.createInAppNotification(user,
                 "Your account has been restricted",
-                "You cannot start or accept new transactions until " + until
-                        + ". Your existing transactions are not affected. Reason: " + r + ".");
+                "You cannot start or accept new transactions until " + formatWat(until)
+                        + " (WAT). Your existing transactions are not affected. Reason: " + r + ".");
         return user;
     }
 
@@ -146,8 +146,8 @@ public class ModerationService {
         record(user, admin, ModerationActionType.SUSPEND, r, until);
         notificationService.createInAppNotification(user,
                 "Your account has been suspended",
-                "Your account is suspended until " + until + ". You can sign in to view "
-                        + "this notice but cannot transact until it lifts. Reason: " + r + ".");
+                "Your account is suspended until " + formatWat(until) + " (WAT). You can sign in "
+                        + "to view this notice but cannot transact until it lifts. Reason: " + r + ".");
         return user;
     }
 
@@ -249,5 +249,17 @@ public class ModerationService {
     private User loadUser(Long userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new EntityValidationException("User not found: " + userId));
+    }
+
+    /**
+     * Format an Instant as a readable WAT (Africa/Lagos) string for user-facing
+     * messages — e.g. "18 Jul 2026, 01:28" — instead of the raw ISO Instant
+     * (2026-07-18T00:28:00Z), which is UTC and hard to read.
+     */
+    private static String formatWat(java.time.Instant instant) {
+        return java.time.format.DateTimeFormatter
+                .ofPattern("dd MMM yyyy, HH:mm")
+                .withZone(java.time.ZoneId.of("Africa/Lagos"))
+                .format(instant);
     }
 }
