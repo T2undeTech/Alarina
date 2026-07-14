@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Fraud Report — Alarina Admin')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 720px;"
+      th:with="fmt=${T(java.time.format.DateTimeFormatter).ofPattern('dd MMM yyyy, HH:mm').withZone(T(java.time.ZoneId).of('Africa/Lagos'))}">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <a th:href="@{/admin/fraud}" class="btn btn-sm btn-outline-secondary mb-3">
+        <i class="bi bi-arrow-left me-1"></i>Back to all reports
+    </a>
+
+    <!-- The report -->
+    <div class="alarina-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+            <div>
+                <h4 class="mb-1">
+                    Report #<span th:text="${report.id}">1</span>
+                </h4>
+                <span class="badge bg-secondary bg-opacity-25 text-secondary"
+                      th:text="${#strings.replace(report.category.name(), '_', ' ')}">KIND</span>
+                <span class="badge ms-1"
+                      th:classappend="${report.status.name() == 'OPEN' ? 'bg-warning text-dark'
+                                    : (report.status.name() == 'UNDER_REVIEW' ? 'bg-info text-dark'
+                                    : 'bg-secondary')}"
+                      th:text="${report.status.name() == 'UNDER_REVIEW' ? 'UNDER REVIEW' : report.status}">STATUS</span>
+            </div>
+            <div class="small text-muted text-end">
+                Filed <span th:text="${fmt.format(report.createdAt)}">date</span>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Reported user</div>
+                <div>
+                    <a th:href="@{/admin/users/{id}(id=${report.reported.id})}"
+                       th:text="${report.reported.fullName}">Reported</a>
+                </div>
+                <div class="small text-muted">
+                    <span th:text="${reportedAgainstCount}">0</span> report(s) against them
+                </div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Reporter</div>
+                <div>
+                    <a th:href="@{/admin/users/{id}(id=${report.reporter.id})}"
+                       th:text="${report.reporter.fullName}">Reporter</a>
+                </div>
+                <div class="small text-muted">
+                    has filed <span th:text="${reporterFiledCount}">0</span> report(s) in total
+                </div>
+            </div>
+        </div>
+
+        <div class="mb-3">
+            <div class="text-muted small text-uppercase fw-semibold">Transaction</div>
+            <div th:text="${report.transaction.itemTitle}">Item</div>
+            <div class="small text-muted"
+                 th:text="'Transaction ID: ' + ${report.transaction.id} + ' — ' + ${report.transaction.status}">ID</div>
+        </div>
+
+        <div class="alert alert-light border">
+            <div class="text-muted small text-uppercase fw-semibold mb-1">What the reporter said</div>
+            <div th:text="${report.details}" style="white-space: pre-wrap;">Details</div>
+        </div>
+
+        <div th:if="${report.adminNote != null}" class="alert alert-secondary small mb-0">
+            <strong>Internal note:</strong> <span th:text="${report.adminNote}"></span>
+            <div class="text-muted mt-1" th:if="${report.closedBy != null}">
+                Closed by <span th:text="${report.closedBy.fullName}"></span>
+                on <span th:text="${fmt.format(report.closedAt)}"></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Admin controls -->
+    <div class="alarina-card p-4" th:if="${report.status.name() != 'CLOSED'}">
+        <h5 class="mb-3"><i class="bi bi-sliders me-2"></i>Handle this report</h5>
+
+        <p class="text-muted small">
+            To act against the reported user, open their
+            <a th:href="@{/admin/users/{id}(id=${report.reported.id})}">management page</a> —
+            warn, restrict, suspend, or deactivate them there. Closing this report tells the
+            reporter only that it was reviewed; it says nothing about what you did.
+        </p>
+
+        <form th:if="${report.status.name() == 'OPEN'}"
+              th:action="@{/admin/fraud/{id}/review(id=${report.id})}" method="post"
+              class="mb-3">
+            <button type="submit" class="btn btn-sm btn-info text-dark">
+                <i class="bi bi-search me-1"></i>Take under review
+            </button>
+        </form>
+
+        <form th:action="@{/admin/fraud/{id}/close(id=${report.id})}" method="post">
+            <label class="form-label small fw-semibold">
+                Close this report <span class="text-muted fw-normal">— internal note (optional)</span>
+            </label>
+            <textarea name="adminNote" class="form-control mb-2" rows="3"
+                      placeholder="For the record. Never shown to the reporter or the reported user."></textarea>
+            <button type="submit" class="btn btn-sm btn-secondary"
+                    data-confirm="Close this report? The reporter will be told it was reviewed — nothing about the outcome."
+                    data-confirm-label="Close report">
+                <i class="bi bi-check2-circle me-1"></i>Close report
+            </button>
+        </form>
+    </div>
+
+    <div class="alarina-card p-4" th:if="${report.status.name() == 'CLOSED'}">
+        <p class="text-muted mb-0">
+            <i class="bi bi-check2-circle me-1"></i>
+            This report is closed. The reporter was told it was reviewed — nothing more.
+        </p>
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>
