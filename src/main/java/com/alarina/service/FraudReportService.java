@@ -68,7 +68,17 @@ public class FraudReportService {
                         "Transaction not found: " + txId));
 
         // Party gate: buyer or seller on this row. No status requirement.
+        // Throws AccessDenied if they are neither - a different failure from
+        // "already reported", so it stays its own check.
         User reported = counterpartyFor(tx, reporter);
+
+        // Eligibility (already-reported) shares ONE predicate with canRepor'ts
+        // read-only check below, so the button's visibility and the write-guard
+        // cannot drift apart. A non-null reason means blocked.
+        String blockReason = reportBlockReason(tx, reporter);
+        if (blockReason != null) {
+            throw new InvalidStateException(blockReason);
+        }
 
         if (category == null) {
             throw new EntityValidationException("Please choose what kind of fraud this is.");
@@ -76,13 +86,6 @@ public class FraudReportService {
         if (details == null || details.isBlank()) {
             throw new EntityValidationException(
                     "Please describe what happened.");
-        }
-
-        // One report per reporter per transaction (the DB enforces this too).
-        if (fraudReportRepository.existsByTransactionAndReporter(tx, reporter)) {
-            throw new InvalidStateException(
-                    "You have already reported this transaction. An administrator is "
-                            + "reviewing it.");
         }
 
         FraudReport report = new FraudReport();
@@ -104,19 +107,43 @@ public class FraudReportService {
         return saved;
     }
 
-    /** Whether this user may file a report on this transaction right now. */
+    /**
+     * Whether this user may file a report on this transaction right now — a
+     * party to it, and they have not already reported it. Reuses the SAME
+     * predicate fileReport enforces, so the "Report" button shows exactly when
+     * the write would succeed. Not a party → false (not an error: the button
+     * simply doesn't show).
+     */
     @Transactional(readOnly = true)
     public boolean canReport(Long txId, User user) {
         Transaction tx = transactionRepository.findById(txId).orElse(null);
         if (tx == null) {
             return false;
         }
-        boolean isParty = tx.getBuyer().getId().equals(user.getId())
-                || tx.getSeller().getId().equals(user.getId());
-        if (!isParty) {
+        try {
+            counterpartyFor(tx, user);
+        } catch (AccessDeniedException notAParty) {
             return false;
         }
-        return !fraudReportRepository.existsByTransactionAndReporter(tx, user);
+        return reportBlockReason(tx, user) == null;
+    }
+
+    /**
+     * Why this reporter cannot file on this transaction, or null if they can.
+     * The SINGLE source of truth for report eligibility: fileReport throws on a
+     * non-null reason, canReport returns false on one, so the write-guard and
+     * the button's visibility cannot drift. Party membership is checked
+     * separately by counterpartyFor (a different failure, different exception).
+     *
+     * <p>Deliberately imposes NO transaction-status condition — a report is
+     * valid at any status, including INITIATED.
+     */
+    private String reportBlockReason(Transaction tx, User reporter) {
+        if (fraudReportRepository.existsByTransactionAndReporter(tx, reporter)) {
+            return "You have already reported this transaction. An administrator is "
+                    + "reviewing it.";
+        }
+        return null;
     }
 
     /** This reporter's own report on a transaction, if they filed one. */
