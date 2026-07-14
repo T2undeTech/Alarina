@@ -45,9 +45,15 @@ public class ModerationEvent {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    /** The admin who took the action (moderation audit trail). */
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "issued_by_id", nullable = false)
+    /**
+     * The admin who took the action, or NULL when the action was taken
+     * automatically by a system rule (e.g. the cancellation-abuse limit).
+     * Nullable deliberately: an automatic action has no human behind it, and
+     * attributing it to an admin who did not decide it would be a lie in the
+     * audit log. The history renders a null issuer as "Automatic (system rule)".
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "issued_by_id")
     private User issuedBy;
 
     /** Which action this row records. */
