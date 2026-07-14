@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -69,6 +70,15 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
      */
     @Query("SELECT COUNT(t) FROM Transaction t WHERE t.buyer = :user OR t.seller = :user")
     long countByBuyerOrSeller(@Param("user") User user);
+
+    /**
+     * How many transactions this user has cancelled since the given time — the
+     * rolling-window count behind the cancellation-abuse rule. Counts only the
+     * unilateral pre-funding cancels (the ones that set cancelledBy); rows
+     * cancelled before the field existed have a null cancelledBy and honestly
+     * do not count, because we do not know who cancelled them.
+     */
+    long countByCancelledByAndCancelledAtAfter(User cancelledBy, Instant since);
 
     /**
      * Sum of the platform fee (escrowFee) across all transactions in a given
