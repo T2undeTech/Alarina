@@ -71,11 +71,20 @@ public class WebSecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JwtCookieAuthenticationSuccessHandler successHandler;
+    private final com.alarina.security.ModerationAwareAuthenticationFailureHandler
+            moderationAwareFailureHandler;
+    private final com.alarina.security.ModerationEnforcementFilter moderationEnforcementFilter;
 
     public WebSecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
-                             JwtCookieAuthenticationSuccessHandler successHandler) {
+                             JwtCookieAuthenticationSuccessHandler successHandler,
+                             com.alarina.security.ModerationAwareAuthenticationFailureHandler
+                                     moderationAwareFailureHandler,
+                             com.alarina.security.ModerationEnforcementFilter
+                                     moderationEnforcementFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.successHandler = successHandler;
+        this.moderationAwareFailureHandler = moderationAwareFailureHandler;
+        this.moderationEnforcementFilter = moderationEnforcementFilter;
     }
 
     @Bean
@@ -114,7 +123,7 @@ public class WebSecurityConfig {
                         .usernameParameter("email")
                         .passwordParameter("password")
                         .successHandler(successHandler)
-                        .failureUrl("/auth/login?error=true")
+                        .failureHandler(moderationAwareFailureHandler)
                         .permitAll()
                 )
                 .logout(logout -> logout
@@ -140,7 +149,15 @@ public class WebSecurityConfig {
                         .permitAll()
                 )
                 .addFilterBefore(jwtAuthenticationFilter,
-                        UsernamePasswordAuthenticationFilter.class);
+                        UsernamePasswordAuthenticationFilter.class)
+                // Runs AFTER the JWT filter, so the user is authenticated by the
+                // time it checks them. Enforces moderation on every request:
+                // deactivated users are logged out immediately, suspended users
+                // are confined to the notice page. Without this, enabled=false
+                // only blocked NEW logins, so a deactivated user kept browsing
+                // until they chose to log out.
+                .addFilterAfter(moderationEnforcementFilter,
+                        JwtAuthenticationFilter.class);
 
         return http.build();
     }
