@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Fraud Reports — Alarina Admin')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 960px;"
+      th:with="fmt=${T(java.time.format.DateTimeFormatter).ofPattern('dd MMM yyyy, HH:mm').withZone(T(java.time.ZoneId).of('Africa/Lagos'))}">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-flag-fill me-2"></i>Fraud Reports</h2>
+        <p class="mb-0 text-white-50">Reports filed by users against their counterparties.</p>
+    </div>
+
+    <div class="alarina-card p-4">
+        <h5 class="mb-3">
+            <i class="bi bi-inbox me-2 text-secondary"></i>All reports
+            <span class="badge bg-secondary rounded-pill ms-1" th:text="${reports.size()}">0</span>
+        </h5>
+
+        <div th:if="${reports.isEmpty()}" class="text-muted text-center py-4">
+            <i class="bi bi-shield-check fs-3 d-block mb-2"></i>
+            No fraud reports.
+        </div>
+
+        <div th:unless="${reports.isEmpty()}" class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                <tr class="text-muted small text-uppercase">
+                    <th scope="col">#</th>
+                    <th scope="col">Reported user</th>
+                    <th scope="col">Kind</th>
+                    <th scope="col">Transaction</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Filed</th>
+                    <th scope="col" class="text-end">Action</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="r : ${reports}">
+                    <td class="fw-semibold" th:text="${r.id}">1</td>
+                    <td>
+                        <div class="fw-semibold" th:text="${r.reported.fullName}">Reported</div>
+                        <div class="small text-muted" th:text="${r.reported.email}">email</div>
+                    </td>
+                    <td>
+                        <span class="badge bg-secondary bg-opacity-25 text-secondary small"
+                              th:text="${#strings.replace(r.category.name(), '_', ' ')}">KIND</span>
+                    </td>
+                    <td>
+                        <div class="small" th:text="${r.transaction.itemTitle}">Item</div>
+                        <div class="small text-muted"
+                             th:text="'Transaction ID: ' + ${r.transaction.id}">ID</div>
+                    </td>
+                    <td>
+                        <span class="badge"
+                              th:classappend="${r.status.name() == 'OPEN' ? 'bg-warning text-dark'
+                                            : (r.status.name() == 'UNDER_REVIEW' ? 'bg-info text-dark'
+                                            : 'bg-secondary')}"
+                              th:text="${r.status.name() == 'UNDER_REVIEW' ? 'UNDER REVIEW' : r.status}">STATUS</span>
+                    </td>
+                    <td class="small text-muted" th:text="${fmt.format(r.createdAt)}">date</td>
+                    <td class="text-end">
+                        <a th:href="@{/admin/fraud/{id}(id=${r.id})}"
+                           class="btn btn-sm btn-outline-secondary">
+                            <i class="bi bi-eye me-1"></i>Open
+                        </a>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>
