@@ -59,6 +59,7 @@ public class BuyerController {
     private final com.alarina.service.EvidenceService evidenceService;
     private final com.alarina.web.TransactionBadgeHelper txBadge;
     private final com.alarina.service.RatingService ratingService;
+    private final com.alarina.service.FraudReportService fraudReportService;
 
     public BuyerController(TransactionService transactionService,
                            UserRepository userRepository,
@@ -69,7 +70,8 @@ public class BuyerController {
                            ReturnService returnService,
                            com.alarina.service.EvidenceService evidenceService,
                            com.alarina.web.TransactionBadgeHelper txBadge,
-                           com.alarina.service.RatingService ratingService) {
+                           com.alarina.service.RatingService ratingService,
+                           com.alarina.service.FraudReportService fraudReportService) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
         this.feeService = feeService;
@@ -80,6 +82,7 @@ public class BuyerController {
         this.evidenceService = evidenceService;
         this.txBadge = txBadge;
         this.ratingService = ratingService;
+        this.fraudReportService = fraudReportService;
     }
 
     /** Bare /buyer → canonical dashboard URL. */
@@ -320,6 +323,13 @@ public class BuyerController {
             model.addAttribute("canRate", ratingService.canRate(id, buyer));
             model.addAttribute("txRatings", ratingService.ratingsForTransaction(id));
             model.addAttribute("buyerAvgScore", ratingService.averageFor(tx.getBuyer().getId()));
+
+            // Fraud reporting: whether this buyer may still report the other
+            // party on this transaction, and their own report if they filed one
+            // (so the page shows its status instead of the link).
+            model.addAttribute("canReport", fraudReportService.canReport(id, buyer));
+            model.addAttribute("myFraudReport",
+                    fraudReportService.myReportFor(id, buyer).orElse(null));
             model.addAttribute("sellerAvgScore", ratingService.averageFor(tx.getSeller().getId()));
 
             return "buyer/transaction-detail";

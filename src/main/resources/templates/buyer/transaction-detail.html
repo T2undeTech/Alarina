@@ -150,6 +150,42 @@
     </div>
 
     <!-- ================================================================ -->
+    <!-- REPORT FRAUD — available to a party at ANY transaction status,     -->
+    <!-- including INITIATED: a seller can solicit off-platform payment the -->
+    <!-- moment they're invited, before any escrow exists. Once filed, the  -->
+    <!-- link is replaced by the report's status — which is deliberately    -->
+    <!-- neutral at the terminal ("reviewed and closed"), never revealing   -->
+    <!-- whether the other party was moderated.                             -->
+    <!-- ================================================================ -->
+    <div th:if="${canReport}" class="alarina-card p-4 mb-4 border-danger border-opacity-25">
+        <h5 class="mb-2"><i class="bi bi-flag me-2 text-danger"></i>Something wrong here?</h5>
+        <p class="text-muted small mb-3">
+            If the other party is deliberately deceiving you — asking you to pay outside
+            Alarina, pretending to be someone else, or taking payment with no intention of
+            sending the item — report it. Your report goes only to our administrators, and
+            they won't be told you reported them.
+        </p>
+        <a th:href="@{/fraud/report/{id}(id=${tx.id})}" class="btn btn-sm btn-outline-danger">
+            <i class="bi bi-flag me-1"></i>Report fraud
+        </a>
+    </div>
+
+    <div th:if="${myFraudReport != null}" class="alarina-card p-4 mb-4">
+        <h5 class="mb-2"><i class="bi bi-flag-fill me-2 text-danger"></i>Your report</h5>
+        <p class="text-muted small mb-2">
+            You reported this transaction on
+            <span th:text="${#temporals.format(myFraudReport.createdAt, 'd MMM yyyy')}">date</span>.
+        </p>
+        <span class="badge"
+              th:classappend="${myFraudReport.status.name() == 'CLOSED' ? 'bg-secondary'
+                            : (myFraudReport.status.name() == 'UNDER_REVIEW' ? 'bg-info text-dark'
+                            : 'bg-warning text-dark')}"
+              th:text="${myFraudReport.status.name() == 'CLOSED' ? 'Reviewed and closed'
+                      : (myFraudReport.status.name() == 'UNDER_REVIEW' ? 'Being reviewed'
+                      : 'Received')}">Status</span>
+    </div>
+
+    <!-- ================================================================ -->
     <!-- BUYER ACTIONS — state-dependent. At most one card shows:          -->
     <!--   • Cancel       while the request is INITIATED                   -->
     <!--   • Fund Escrow  once the seller has ACCEPTED                     -->

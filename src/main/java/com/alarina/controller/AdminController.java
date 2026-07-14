@@ -13,7 +13,9 @@ import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.ReturnStatus;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.controller.dto.UserManagementView;
+import com.alarina.model.entity.FraudReport;
 import com.alarina.model.entity.ModerationEvent;
+import com.alarina.service.FraudReportService;
 import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.ModerationEventRepository;
@@ -89,6 +91,7 @@ public class AdminController {
     private final UserRepository userRepository;
     private final ModerationService moderationService;
     private final ModerationEventRepository moderationEventRepository;
+    private final FraudReportService fraudReportService;
 
     private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter LOCAL_DT =
@@ -107,7 +110,8 @@ public class AdminController {
                            DisputeRepository disputeRepository,
                            UserRepository userRepository,
                            ModerationService moderationService,
-                           ModerationEventRepository moderationEventRepository) {
+                           ModerationEventRepository moderationEventRepository,
+                           FraudReportService fraudReportService) {
         this.kycService = kycService;
         this.disputeService = disputeService;
         this.returnService = returnService;
@@ -119,6 +123,7 @@ public class AdminController {
         this.userRepository = userRepository;
         this.moderationService = moderationService;
         this.moderationEventRepository = moderationEventRepository;
+        this.fraudReportService = fraudReportService;
     }
 
     /** Bare /admin → canonical dashboard URL. */
@@ -274,6 +279,12 @@ public class AdminController {
         model.addAttribute("transactionCount",
                 transactionRepository.countByBuyerOrSeller(target));
         model.addAttribute("history", moderationService.historyFor(userId));
+        // THE SEAM: reports against this user, shown beside the levers. An admin
+        // reading a report can act on it without leaving the page — a separate
+        // queue they must cross-reference by hand is the fragmentation the
+        // unified moderation history exists to prevent.
+        model.addAttribute("reportsAgainst", fraudReportService.reportsAgainst(target));
+        model.addAttribute("reportsFiledCount", fraudReportService.countFiledBy(target));
         // Pre-fill the restrict/suspend "until" pickers with a sensible default
         // (7 days out), in WAT local form — same pattern as the dispute forms.
         model.addAttribute("defaultUntilLocal",
@@ -385,6 +396,72 @@ public class AdminController {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
         return "redirect:/admin/users/" + userId;
+    }
+
+    // ── Fraud reports ─────────────────────────────────────────────────────
+
+    /** The fraud-report queue: every report, newest first. */
+    @GetMapping("/fraud")
+    public String fraudQueue(@AuthenticationPrincipal UserPrincipal principal,
+                             Model model) {
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("reports", fraudReportService.allReports());
+        return "admin/fraud-queue";
+    }
+
+    /** One report in full, with the reporter's account and the admin's controls. */
+    @GetMapping("/fraud/{reportId}")
+    public String fraudReport(@PathVariable Long reportId,
+                              @AuthenticationPrincipal UserPrincipal principal,
+                              Model model,
+                              RedirectAttributes redirectAttributes) {
+        FraudReport report;
+        try {
+            report = fraudReportService.findById(reportId);
+        } catch (EntityValidationException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "That report could not be found.");
+            return "redirect:/admin/fraud";
+        }
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("report", report);
+        // How many reports this person has filed overall — an admin should be
+        // able to spot a serial false-reporter without leaving the page.
+        model.addAttribute("reporterFiledCount",
+                fraudReportService.countFiledBy(report.getReporter()));
+        // And how many have been filed against the reported user.
+        model.addAttribute("reportedAgainstCount",
+                fraudReportService.countAgainst(report.getReported()));
+        return "admin/fraud-report";
+    }
+
+    @PostMapping("/fraud/{reportId}/review")
+    public String takeFraudReportUnderReview(@PathVariable Long reportId,
+                                             RedirectAttributes redirectAttributes) {
+        try {
+            fraudReportService.takeUnderReview(reportId);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Report taken under review.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/fraud/" + reportId;
+    }
+
+    @PostMapping("/fraud/{reportId}/close")
+    public String closeFraudReport(@PathVariable Long reportId,
+                                   @AuthenticationPrincipal UserPrincipal principal,
+                                   @RequestParam(required = false) String adminNote,
+                                   RedirectAttributes redirectAttributes) {
+        try {
+            fraudReportService.closeReport(reportId, principal.getUser(), adminNote);
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Report closed. The reporter has been told it was reviewed — nothing "
+                            + "about the outcome.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/fraud/" + reportId;
     }
 
     /** Parse a datetime-local string (WAT) to Instant, mirroring the dispute forms. */

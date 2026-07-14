@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Report Fraud — Alarina')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="container py-4 flex-grow-1" style="max-width: 620px;">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-flag-fill me-2"></i>Report fraud</h2>
+        <p class="mb-0 text-white-50">
+            Transaction <span th:text="'ID: ' + ${tx.id}">ID: 0</span> —
+            <span th:text="${tx.itemTitle}">Item</span>
+        </p>
+    </div>
+
+    <!-- Steer ordinary problems to the right channel. A late or missing item is
+         a dispute, not fraud; fraud is deliberate deception. -->
+    <div class="alert alert-info">
+        <strong>Is this really fraud?</strong>
+        <p class="mb-1 small">
+            If your item simply hasn't arrived, or isn't what you expected, that's a
+            <strong>dispute</strong> — raise one from the transaction page and an
+            administrator will resolve it and decide about your money.
+        </p>
+        <p class="mb-0 small">
+            Report fraud when someone is <strong>deliberately deceiving you</strong> — for
+            example, asking you to pay outside Alarina, pretending to be someone else, or
+            taking payment with no intention of ever sending the item.
+        </p>
+    </div>
+
+    <div class="alarina-card p-4">
+        <p class="text-muted small mb-4">
+            You are reporting
+            <span class="fw-semibold" th:text="${otherParty.fullName}">the other party</span>.
+            Your report goes only to our administrators.
+            <strong>We will not tell them that you reported them.</strong>
+            You can report this transaction once.
+        </p>
+
+        <form th:action="@{/fraud/report/{id}(id=${tx.id})}" method="post">
+
+            <div class="mb-3">
+                <label for="category" class="form-label small fw-semibold">
+                    What kind of fraud is this?
+                </label>
+                <select id="category" name="category" class="form-select" required>
+                    <option value="" selected disabled>Choose one…</option>
+                    <option value="OFF_PLATFORM_PAYMENT">
+                        They asked me to pay outside Alarina
+                    </option>
+                    <option value="NON_DELIVERY_SCAM">
+                        They took payment and never intended to send the item
+                    </option>
+                    <option value="IMPERSONATION">
+                        They are pretending to be someone else
+                    </option>
+                    <option value="COUNTERFEIT_ITEM">
+                        They knowingly sold a fake item as genuine
+                    </option>
+                    <option value="THREATS_OR_COERCION">
+                        They threatened or pressured me
+                    </option>
+                    <option value="OTHER">
+                        Something else — I'll explain below
+                    </option>
+                </select>
+            </div>
+
+            <div class="mb-3">
+                <label for="details" class="form-label small fw-semibold">
+                    What happened?
+                </label>
+                <textarea id="details" name="details" class="form-control" rows="5"
+                          required maxlength="2000"
+                          placeholder="Tell us exactly what happened, with dates and anything they said or asked for."></textarea>
+                <div class="form-text">
+                    Be specific. An administrator will read this.
+                </div>
+            </div>
+
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-danger"
+                        data-confirm="Send this report to our administrators?"
+                        data-confirm-label="Send report">
+                    <i class="bi bi-flag me-1"></i>Send report
+                </button>
+                <a th:href="@{/buyer/transactions/{id}(id=${tx.id})}"
+                   th:if="${tx.buyer.id == user.id}"
+                   class="btn btn-outline-secondary">Cancel</a>
+                <a th:href="@{/seller/transactions/{id}(id=${tx.id})}"
+                   th:if="${tx.seller.id == user.id}"
+                   class="btn btn-outline-secondary">Cancel</a>
+            </div>
+        </form>
+    </div>
+
+</main>
+
+<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>
