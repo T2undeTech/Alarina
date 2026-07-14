@@ -415,10 +415,10 @@ public class AdminController {
                               @AuthenticationPrincipal UserPrincipal principal,
                               Model model,
                               RedirectAttributes redirectAttributes) {
-        FraudReport report = fraudReportService.allReports().stream()
-                .filter(r -> r.getId().equals(reportId))
-                .findFirst().orElse(null);
-        if (report == null) {
+        FraudReport report;
+        try {
+            report = fraudReportService.findById(reportId);
+        } catch (EntityValidationException ex) {
             redirectAttributes.addFlashAttribute("errorMessage",
                     "That report could not be found.");
             return "redirect:/admin/fraud";

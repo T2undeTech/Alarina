@@ -165,6 +165,13 @@ public class FraudReportService {
         return fraudReportRepository.findAllByOrderByCreatedAtDesc();
     }
 
+    /** One report in full (EntityGraph-fetched), for the admin detail view. */
+    @PreAuthorize("hasRole('ADMIN')")
+    @Transactional(readOnly = true)
+    public FraudReport findById(Long reportId) {
+        return load(reportId);
+    }
+
     /**
      * Reports filed AGAINST a user — the list that sits beside the Manage panel
      * on the User Management page, so the admin sees the reports where the
