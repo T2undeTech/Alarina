@@ -17,9 +17,14 @@ import java.util.Optional;
 @Repository
 public interface FraudReportRepository extends JpaRepository<FraudReport, Long> {
 
-    /** Eager-fetch the parties and transaction — the admin views touch all three. */
+    /**
+     * Eager-fetch everything the admin detail page touches. closedBy MUST be
+     * here: the page renders "closed by <name>" once a report is closed, and
+     * with open-in-view=false a lazy proxy can't initialize at render time —
+     * it throws a template-parsing error instead.
+     */
     @Override
-    @EntityGraph(attributePaths = {"transaction", "reporter", "reported"})
+    @EntityGraph(attributePaths = {"transaction", "reporter", "reported", "closedBy"})
     Optional<FraudReport> findById(Long id);
 
     /** Whether this reporter has already reported this transaction (their one slot). */
