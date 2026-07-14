@@ -44,7 +44,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class ModerationEnforcementFilter extends OncePerRequestFilter {
 
     /** Paths this filter must never block, or users would be locked out or loop. */
-    private static final String SUSPENDED_PAGE = "/suspended";
+    private static final String SUSPENDED_PAGE = "/auth/suspended";
 
     private final UserRepository userRepository;
 
