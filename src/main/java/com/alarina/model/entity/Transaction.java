@@ -179,6 +179,18 @@ public class Transaction {
     @Column(length = 1000)
     private String cancellationReason;
 
+    /**
+     * Who cancelled this transaction (buyer or seller), for the unilateral
+     * pre-funding cancel path. Nullable: rows cancelled before this field
+     * existed have no record of who did it, and rows never cancelled have none
+     * either. The cancellation-abuse rule counts a user's cancellations from
+     * this field, so pre-existing CANCELLED rows honestly do not count — we
+     * genuinely do not know who cancelled them.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cancelled_by_id")
+    private User cancelledBy;
+
     // ── LIFECYCLE TIMESTAMPS ─────────────────────────────────────────────
 
     private Instant acceptedAt;
@@ -186,6 +198,13 @@ public class Transaction {
     private Instant dispatchedAt;
     private Instant deliveredAt;
     private Instant completedAt;
+
+    /**
+     * When the transaction was cancelled. Paired with cancelledBy; the
+     * cancellation-abuse rule counts a user's cancellations in a rolling
+     * 24-hour window off this timestamp.
+     */
+    private Instant cancelledAt;
 
     // ── AUDIT TIMESTAMPS ─────────────────────────────────────────────────
 
@@ -297,6 +316,12 @@ public class Transaction {
 
     public String getCancellationReason() { return cancellationReason; }
     public void setCancellationReason(String cancellationReason) { this.cancellationReason = cancellationReason; }
+
+    public User getCancelledBy() { return cancelledBy; }
+    public void setCancelledBy(User cancelledBy) { this.cancelledBy = cancelledBy; }
+
+    public Instant getCancelledAt() { return cancelledAt; }
+    public void setCancelledAt(Instant cancelledAt) { this.cancelledAt = cancelledAt; }
 
     public Instant getAcceptedAt() { return acceptedAt; }
     public void setAcceptedAt(Instant acceptedAt) { this.acceptedAt = acceptedAt; }
