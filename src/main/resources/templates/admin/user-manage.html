@@ -157,7 +157,11 @@
                 <div th:if="${e.reason != null}" th:text="${e.reason}" class="text-muted">reason</div>
                 <div th:if="${e.effectiveUntil != null}" class="text-muted"
                      th:text="'Until: ' + ${fmt.format(e.effectiveUntil)}">until</div>
-                <div class="text-muted" th:text="'By: ' + ${e.issuedBy.fullName}">by</div>
+                <div class="text-muted" th:if="${e.issuedBy != null}"
+                     th:text="'By: ' + ${e.issuedBy.fullName}">by</div>
+                <div class="text-muted fst-italic" th:unless="${e.issuedBy != null}">
+                    By: Automatic (system rule)
+                </div>
             </div>
         </div>
     </div>
