@@ -64,6 +64,13 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     long countByStatus(TransactionStatus status);
 
     /**
+     * How many transactions a user has been part of, as buyer or seller —
+     * the "transactions" column on the admin User Management page.
+     */
+    @Query("SELECT COUNT(t) FROM Transaction t WHERE t.buyer = :user OR t.seller = :user")
+    long countByBuyerOrSeller(@Param("user") User user);
+
+    /**
      * Sum of the platform fee (escrowFee) across all transactions in a given
      * status — the admin statistics "fee revenue" card passes COMPLETED. JPQL
      * SUM returns null when no rows match; the caller coalesces null to zero.

@@ -43,6 +43,33 @@ public class AuthWebController {
         return "auth/login";
     }
 
+    /**
+     * The suspension notice page — the only page a suspended user can reach
+     * (ModerationEnforcementFilter redirects all their other requests here).
+     * Shows why and until when, in WAT, plus a sign-out button.
+     */
+    @GetMapping("/suspended")
+    public String suspended(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal
+            com.alarina.security.UserPrincipal principal,
+            org.springframework.ui.Model model) {
+        if (principal == null) {
+            return "redirect:/auth/login";
+        }
+        com.alarina.model.entity.User me = userService.findById(principal.getUser().getId());
+        if (me.getSuspendedUntil() == null
+                || !me.getSuspendedUntil().isAfter(java.time.Instant.now())) {
+            // Not (or no longer) suspended — nothing to see here.
+            return "redirect:/";
+        }
+        model.addAttribute("suspendedUntil",
+                java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm")
+                        .withZone(java.time.ZoneId.of("Africa/Lagos"))
+                        .format(me.getSuspendedUntil()));
+        model.addAttribute("suspensionReason", me.getSuspensionReason());
+        return "auth/suspended";
+    }
+
     @GetMapping("/register")
     public String showRegisterForm() {
         return "auth/register";

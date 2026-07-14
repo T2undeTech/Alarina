@@ -33,8 +33,15 @@
                 <div class="card-body p-4">
                     <h5 class="card-title fw-bold text-alarina-navy mb-4">Sign In</h5>
 
-                    <!-- Error alert -->
-                    <div th:if="${param.error}"
+                    <!-- Deactivated-account alert: an honest, specific reason. -->
+                    <div th:if="${param.error != null and #strings.toString(param.error[0]) == 'deactivated'}"
+                         class="alert alert-alarina-error d-flex align-items-center gap-2 py-2">
+                        <i class="bi bi-x-octagon-fill"></i>
+                        <span>This account has been deactivated. Please contact support.</span>
+                    </div>
+
+                    <!-- Generic error alert (wrong email/password) -->
+                    <div th:if="${param.error != null and #strings.toString(param.error[0]) != 'deactivated'}"
                          class="alert alert-alarina-error d-flex align-items-center gap-2 py-2">
                         <i class="bi bi-exclamation-triangle-fill"></i>
                         <span>Invalid email address or password.</span>

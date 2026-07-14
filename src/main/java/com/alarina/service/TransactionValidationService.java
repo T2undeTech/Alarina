@@ -30,6 +30,12 @@ public class TransactionValidationService {
      * Amount must be present, have at most 2 decimal places (kobo
      * precision), and fall within the configured min/max range.
      */
+    private final ModerationService moderationService;
+
+    public TransactionValidationService(ModerationService moderationService) {
+        this.moderationService = moderationService;
+    }
+
     public void validateAmount(BigDecimal amount) {
         if (amount == null) {
             throw new EntityValidationException("Amount is required");
@@ -66,6 +72,29 @@ public class TransactionValidationService {
         }
     }
 
+    /**
+     * Neither party may be under a current moderation block (restriction or
+     * suspension) at transaction creation. The buyer can't start a transaction
+     * while blocked; and a buyer can't invite a currently-blocked seller into
+     * one, because that seller couldn't accept it — creating it would strand
+     * the buyer in a dead-end. Uses the single shared predicate so this refusal
+     * and the accept-time refusal can't drift. The buyer-facing seller message
+     * names the seller's state so the buyer understands why.
+     */
+    public void validateNotBlocked(User buyer, User seller) {
+        String buyerBlock = moderationService.currentlyBlockedReason(buyer);
+        if (buyerBlock != null) {
+            throw new InvalidStateException(
+                    "You can't start a new transaction right now. " + buyerBlock);
+        }
+        String sellerBlock = moderationService.currentlyBlockedReason(seller);
+        if (sellerBlock != null) {
+            throw new InvalidStateException(
+                    "This seller can't take on a new transaction right now, so it can't be "
+                            + "created. " + sellerBlock);
+        }
+    }
+
     public void validateBothKycVerified(User buyer, User seller) {
         if (buyer.getKycStatus() != KycStatus.VERIFIED) {
             throw new InvalidStateException(
@@ -85,6 +114,7 @@ public class TransactionValidationService {
      * per-transaction fee isolation principle of thesis §3.10.6.
      */
     public void validateAll(User buyer, User seller, BigDecimal amount) {
+        validateNotBlocked(buyer, seller);
         validateAmount(amount);
         validateNotSelfTransaction(buyer, seller);
         validateBothEnabled(buyer, seller);

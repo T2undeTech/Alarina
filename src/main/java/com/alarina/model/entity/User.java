@@ -91,6 +91,33 @@ public class User {
     @Column(nullable = false)
     private int unpaidFeeCount;
 
+    /**
+     * Moderation — suspension. When set and in the future, the user is
+     * temporarily suspended: they can still log in to see the notice, but
+     * cannot create or accept transactions. Null means not suspended. Whether a
+     * user is CURRENTLY suspended is derived from this vs now (never stored as a
+     * separate boolean). Nullable for ddl-auto=update against existing rows.
+     */
+    @Column
+    private Instant suspendedUntil;
+
+    /** Why the user was suspended — shown in their suspension notice. */
+    @Column(columnDefinition = "TEXT")
+    private String suspensionReason;
+
+    /**
+     * Moderation — restriction. When set and in the future, the user is
+     * restricted from creating and accepting NEW transactions; existing
+     * transactions continue normally. Null means not restricted. Currently-
+     * restricted is derived from this vs now, never stored separately.
+     */
+    @Column
+    private Instant restrictedUntil;
+
+    /** Why the user was restricted — shown to them and in admin history. */
+    @Column(columnDefinition = "TEXT")
+    private String restrictionReason;
+
     // ── AUDIT TIMESTAMPS ─────────────────────────────────────────────────
 
     @Column(nullable = false, updatable = false)
@@ -168,6 +195,18 @@ public class User {
 
     public int getUnpaidFeeCount() { return unpaidFeeCount; }
     public void setUnpaidFeeCount(int unpaidFeeCount) { this.unpaidFeeCount = unpaidFeeCount; }
+
+    public Instant getSuspendedUntil() { return suspendedUntil; }
+    public void setSuspendedUntil(Instant suspendedUntil) { this.suspendedUntil = suspendedUntil; }
+
+    public String getSuspensionReason() { return suspensionReason; }
+    public void setSuspensionReason(String suspensionReason) { this.suspensionReason = suspensionReason; }
+
+    public Instant getRestrictedUntil() { return restrictedUntil; }
+    public void setRestrictedUntil(Instant restrictedUntil) { this.restrictedUntil = restrictedUntil; }
+
+    public String getRestrictionReason() { return restrictionReason; }
+    public void setRestrictionReason(String restrictionReason) { this.restrictionReason = restrictionReason; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

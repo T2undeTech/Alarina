@@ -12,10 +12,18 @@ import com.alarina.model.enums.FaultType;
 import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.ReturnStatus;
 import com.alarina.model.enums.TransactionStatus;
+import com.alarina.controller.dto.UserManagementView;
+import com.alarina.model.entity.ModerationEvent;
 import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
+import com.alarina.repository.ModerationEventRepository;
 import com.alarina.repository.ReturnRequestRepository;
 import com.alarina.repository.TransactionRepository;
+import com.alarina.repository.UserRepository;
+import com.alarina.service.ModerationService;
+import java.time.Instant;
+import java.util.ArrayList;
+import org.springframework.data.domain.Sort;
 import java.util.EnumSet;
 import com.alarina.security.UserPrincipal;
 import com.alarina.service.DisputeService;
@@ -78,6 +86,9 @@ public class AdminController {
     private final ReturnRequestRepository returnRequestRepository;
     private final EscrowRecordRepository escrowRecordRepository;
     private final DisputeRepository disputeRepository;
+    private final UserRepository userRepository;
+    private final ModerationService moderationService;
+    private final ModerationEventRepository moderationEventRepository;
 
     private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter LOCAL_DT =
@@ -93,7 +104,10 @@ public class AdminController {
                            TransactionRepository transactionRepository,
                            ReturnRequestRepository returnRequestRepository,
                            EscrowRecordRepository escrowRecordRepository,
-                           DisputeRepository disputeRepository) {
+                           DisputeRepository disputeRepository,
+                           UserRepository userRepository,
+                           ModerationService moderationService,
+                           ModerationEventRepository moderationEventRepository) {
         this.kycService = kycService;
         this.disputeService = disputeService;
         this.returnService = returnService;
@@ -102,6 +116,9 @@ public class AdminController {
         this.returnRequestRepository = returnRequestRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.disputeRepository = disputeRepository;
+        this.userRepository = userRepository;
+        this.moderationService = moderationService;
+        this.moderationEventRepository = moderationEventRepository;
     }
 
     /** Bare /admin → canonical dashboard URL. */
@@ -186,6 +203,196 @@ public class AdminController {
         model.addAttribute("allReturns",
                 returnRequestRepository.findAllByOrderByCreatedAtDesc());
         return "admin/returns";
+    }
+
+    // ── User management (moderation) ─────────────────────────────────────
+
+    /**
+     * The admin User Management list: every user with their role, current
+     * moderation status (derived), transaction count, and joined date. The
+     * status label follows the agreed precedence (Deactivated > Suspended >
+     * Restricted > Warned > Active), computed here so the template stays simple.
+     */
+    @GetMapping("/users")
+    public String userManagement(@AuthenticationPrincipal UserPrincipal principal,
+                                 Model model) {
+        java.util.List<UserManagementView> rows = new ArrayList<>();
+        for (com.alarina.model.entity.User u :
+                userRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"))) {
+            rows.add(new UserManagementView(
+                    u.getId(),
+                    u.getFullName(),
+                    u.getEmail(),
+                    u.getRole().name(),
+                    deriveStatus(u),
+                    transactionRepository.countByBuyerOrSeller(u),
+                    u.getCreatedAt()));
+        }
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("userRows", rows);
+        return "admin/users";
+    }
+
+    /**
+     * The single displayed moderation status for a user, by severity precedence:
+     * Deactivated > Suspended > Restricted > Warned > Active. Suspension and
+     * restriction count only while their deadline is in the future (an expired
+     * one is no longer that status). "Warned" shows when the user has at least
+     * one warning event and none of the stronger states apply.
+     */
+    private String deriveStatus(com.alarina.model.entity.User u) {
+        Instant now = Instant.now();
+        if (!u.isEnabled()) {
+            return "Deactivated";
+        }
+        if (u.getSuspendedUntil() != null && u.getSuspendedUntil().isAfter(now)) {
+            return "Suspended";
+        }
+        if (u.getRestrictedUntil() != null && u.getRestrictedUntil().isAfter(now)) {
+            return "Restricted";
+        }
+        if (moderationEventRepository.countByUser(u) > 0) {
+            return "Warned";
+        }
+        return "Active";
+    }
+
+    /** A single user's moderation panel: details, status, history, action forms. */
+    @GetMapping("/users/{userId}")
+    public String manageUser(@PathVariable Long userId,
+                             @AuthenticationPrincipal UserPrincipal principal,
+                             Model model,
+                             RedirectAttributes redirectAttributes) {
+        com.alarina.model.entity.User target = userRepository.findById(userId).orElse(null);
+        if (target == null) {
+            redirectAttributes.addFlashAttribute("errorMessage", "That user could not be found.");
+            return "redirect:/admin/users";
+        }
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("target", target);
+        model.addAttribute("status", deriveStatus(target));
+        model.addAttribute("transactionCount",
+                transactionRepository.countByBuyerOrSeller(target));
+        model.addAttribute("history", moderationService.historyFor(userId));
+        // Pre-fill the restrict/suspend "until" pickers with a sensible default
+        // (7 days out), in WAT local form — same pattern as the dispute forms.
+        model.addAttribute("defaultUntilLocal",
+                LocalDateTime.ofInstant(
+                        Instant.now().plus(7, ChronoUnit.DAYS), WAT).format(LOCAL_DT));
+        return "admin/user-manage";
+    }
+
+    @PostMapping("/users/{userId}/warn")
+    public String warn(@PathVariable Long userId,
+                       @AuthenticationPrincipal UserPrincipal principal,
+                       @RequestParam(required = false) String reason,
+                       RedirectAttributes redirectAttributes) {
+        try {
+            moderationService.warnUser(userId, principal.getUser(), reason);
+            redirectAttributes.addFlashAttribute("successMessage", "Warning issued.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/users/" + userId;
+    }
+
+    @PostMapping("/users/{userId}/restrict")
+    public String restrict(@PathVariable Long userId,
+                           @AuthenticationPrincipal UserPrincipal principal,
+                           @RequestParam(required = false) String until,
+                           @RequestParam(required = false) String reason,
+                           RedirectAttributes redirectAttributes) {
+        try {
+            moderationService.restrictUser(userId, principal.getUser(),
+                    parseUntil(until), reason);
+            redirectAttributes.addFlashAttribute("successMessage", "User restricted.");
+        } catch (DateTimeParseException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "That restriction end date/time could not be read.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/users/" + userId;
+    }
+
+    @PostMapping("/users/{userId}/lift-restriction")
+    public String liftRestriction(@PathVariable Long userId,
+                                  @AuthenticationPrincipal UserPrincipal principal,
+                                  RedirectAttributes redirectAttributes) {
+        try {
+            moderationService.liftRestriction(userId, principal.getUser());
+            redirectAttributes.addFlashAttribute("successMessage", "Restriction lifted.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/users/" + userId;
+    }
+
+    @PostMapping("/users/{userId}/suspend")
+    public String suspend(@PathVariable Long userId,
+                          @AuthenticationPrincipal UserPrincipal principal,
+                          @RequestParam(required = false) String until,
+                          @RequestParam(required = false) String reason,
+                          RedirectAttributes redirectAttributes) {
+        try {
+            moderationService.suspendUser(userId, principal.getUser(),
+                    parseUntil(until), reason);
+            redirectAttributes.addFlashAttribute("successMessage", "User suspended.");
+        } catch (DateTimeParseException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "That suspension end date/time could not be read.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/users/" + userId;
+    }
+
+    @PostMapping("/users/{userId}/lift-suspension")
+    public String liftSuspension(@PathVariable Long userId,
+                                 @AuthenticationPrincipal UserPrincipal principal,
+                                 RedirectAttributes redirectAttributes) {
+        try {
+            moderationService.liftSuspension(userId, principal.getUser());
+            redirectAttributes.addFlashAttribute("successMessage", "Suspension lifted.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/users/" + userId;
+    }
+
+    @PostMapping("/users/{userId}/deactivate")
+    public String deactivate(@PathVariable Long userId,
+                             @AuthenticationPrincipal UserPrincipal principal,
+                             @RequestParam(required = false) String reason,
+                             RedirectAttributes redirectAttributes) {
+        try {
+            moderationService.deactivateUser(userId, principal.getUser(), reason);
+            redirectAttributes.addFlashAttribute("successMessage", "Account deactivated.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/users/" + userId;
+    }
+
+    @PostMapping("/users/{userId}/reactivate")
+    public String reactivate(@PathVariable Long userId,
+                             @AuthenticationPrincipal UserPrincipal principal,
+                             RedirectAttributes redirectAttributes) {
+        try {
+            moderationService.reactivateUser(userId, principal.getUser());
+            redirectAttributes.addFlashAttribute("successMessage", "Account reactivated.");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/users/" + userId;
+    }
+
+    /** Parse a datetime-local string (WAT) to Instant, mirroring the dispute forms. */
+    private Instant parseUntil(String local) {
+        if (local == null || local.isBlank()) {
+            throw new EntityValidationException("An end date/time is required.");
+        }
+        return LocalDateTime.parse(local.trim()).atZone(WAT).toInstant();
     }
 
     @GetMapping("/kyc/queue")
