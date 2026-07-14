@@ -213,13 +213,63 @@ public class ModerationService {
         return moderationEventRepository.findByUserOrderByCreatedAtDesc(loadUser(userId));
     }
 
+    // ── System-invoked actions (no admin behind them) ─────────────────────
+
+    /**
+     * A warning issued automatically by a system rule, not by an admin.
+     *
+     * <p>Deliberately NOT @PreAuthorize-guarded: the caller here is the system
+     * acting on its own rules, triggered by an ordinary user's action (e.g.
+     * cancelling too often), so there is no admin in the security context to
+     * satisfy a hasRole('ADMIN') check. The event is recorded with a NULL
+     * issuer and the history renders it as "Automatic (system rule)" — we never
+     * credit a human with a decision no human made.
+     *
+     * <p>Package-private would be safer still, but the caller lives in another
+     * package (TransactionService), so it is public and its javadoc is the
+     * guard: do not call this from a controller.
+     */
+    @Transactional
+    public User systemWarnUser(User user, String reason) {
+        String r = requireReason(reason, "warning");
+        record(user, null, ModerationActionType.WARN, r, null);
+        notificationService.createInAppNotification(user,
+                "You have received an automatic warning",
+                "Our systems flagged unusual activity on your account. Reason: " + r
+                        + ". If this continues, your account may be temporarily "
+                        + "restricted from starting new transactions.");
+        return user;
+    }
+
+    /**
+     * A restriction applied automatically by a system rule. Same reasoning as
+     * systemWarnUser: no admin, null issuer, rendered as automatic. The
+     * restriction itself is enforced by exactly the same gates and banner as an
+     * admin-issued one — only the issuer differs.
+     */
+    @Transactional
+    public User systemRestrictUser(User user, Instant until, String reason) {
+        String r = requireReason(reason, "restriction");
+        requireFuture(until, "restriction");
+        user.setRestrictedUntil(until);
+        user.setRestrictionReason(r);
+        userRepository.save(user);
+        record(user, null, ModerationActionType.RESTRICT, r, until);
+        notificationService.createInAppNotification(user,
+                "Your account has been automatically restricted",
+                "You cannot start or accept new transactions until " + formatWat(until)
+                        + " (WAT). Your existing transactions are not affected. Reason: "
+                        + r + ".");
+        return user;
+    }
+
     // ── Internals ─────────────────────────────────────────────────────────
 
     /**
-     * Append one moderation event. Called inside each action's transaction,
-     * AFTER the users-row update, so the timestamp write and the history append
-     * commit together (or roll back together) — the log can't diverge from live
-     * state.
+     * Append one moderation event. The issuer may be NULL for system-invoked
+     * actions. Called inside each action's transaction, AFTER the users-row
+     * update, so the timestamp write and the history append commit together (or
+     * roll back together) — the log can't diverge from live state.
      */
     private void record(User user, User admin, ModerationActionType type,
                         String reason, Instant effectiveUntil) {
