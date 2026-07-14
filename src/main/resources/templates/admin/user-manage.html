@@ -144,6 +144,50 @@
             Admin accounts can't be moderated here.</p>
     </div>
 
+    <!-- THE SEAM: fraud reports against this user, shown right beside the
+         levers above. An admin reading a report can act on it without leaving
+         the page. A separate queue they'd have to cross-reference by hand is
+         exactly the fragmentation the unified moderation history removed. -->
+    <div class="alarina-card p-4 mb-4">
+        <h5 class="mb-3">
+            <i class="bi bi-flag me-2 text-danger"></i>Fraud reports against this user
+            <span class="badge bg-danger rounded-pill ms-1"
+                  th:text="${reportsAgainst.size()}">0</span>
+        </h5>
+
+        <div th:if="${reportsAgainst.isEmpty()}" class="text-muted small">
+            No reports against this user.
+        </div>
+
+        <div th:unless="${reportsAgainst.isEmpty()}" class="d-flex flex-column gap-2">
+            <div th:each="r : ${reportsAgainst}" class="border rounded p-2 small">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
+                    <span>
+                        <span class="badge bg-secondary bg-opacity-25 text-secondary"
+                              th:text="${#strings.replace(r.category.name(), '_', ' ')}">KIND</span>
+                        <span class="badge ms-1"
+                              th:classappend="${r.status.name() == 'OPEN' ? 'bg-warning text-dark'
+                                            : (r.status.name() == 'UNDER_REVIEW' ? 'bg-info text-dark'
+                                            : 'bg-secondary')}"
+                              th:text="${r.status.name() == 'UNDER_REVIEW' ? 'UNDER REVIEW' : r.status}">STATUS</span>
+                    </span>
+                    <a th:href="@{/admin/fraud/{id}(id=${r.id})}"
+                       class="btn btn-sm btn-outline-secondary py-0">Open</a>
+                </div>
+                <div class="text-muted mt-1"
+                     th:text="'Transaction ID: ' + ${r.transaction.id} + ' — ' + ${r.transaction.itemTitle}">tx</div>
+                <div class="text-muted"
+                     th:text="${fmt.format(r.createdAt)}">date</div>
+            </div>
+        </div>
+
+        <div class="text-muted small mt-2" th:if="${reportsFiledCount > 0}">
+            <i class="bi bi-info-circle me-1"></i>
+            This user has also <em>filed</em>
+            <span th:text="${reportsFiledCount}">0</span> report(s) against others.
+        </div>
+    </div>
+
     <!-- Moderation history -->
     <div class="alarina-card p-4">
         <h5 class="mb-3"><i class="bi bi-clock-history me-2"></i>Moderation history</h5>
