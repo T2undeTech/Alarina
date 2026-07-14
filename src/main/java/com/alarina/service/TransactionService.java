@@ -12,6 +12,7 @@ import com.alarina.repository.UserRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +47,11 @@ public class TransactionService {
     private final NotificationService notificationService;
     private final FeeAgreementService feeAgreementService;
     private final ModerationService moderationService;
+
+    /** Cancellation-abuse rule thresholds (rolling 24-hour window). */
+    private static final long CANCEL_WARN_THRESHOLD = 5;
+    private static final long CANCEL_RESTRICT_THRESHOLD = 10;
+    private static final long CANCEL_RESTRICTION_HOURS = 24;
 
     public TransactionService(TransactionRepository transactionRepository,
                               UserRepository userRepository,
@@ -228,7 +234,17 @@ public class TransactionService {
         if (trimmedReason != null) {
             tx.setCancellationReason(trimmedReason);
         }
+        // Cancellation-abuse rule: record WHO cancelled and when, so the
+        // rolling-window count has something to count. Without this the row
+        // only knows it was cancelled, not by whom.
+        tx.setCancelledBy(canceller);
+        tx.setCancelledAt(Instant.now());
         Transaction saved = transactionRepository.save(tx);
+
+        // Thresholds fire on the exact crossing, so cancels 6..9 don't each
+        // re-warn and 11+ don't re-restrict. Counted AFTER this cancel is saved,
+        // so the count includes it.
+        applyCancellationAbuseRule(canceller);
 
         User counterparty = isBuyer ? tx.getSeller() : tx.getBuyer();
         String actor = isBuyer ? "buyer" : "seller";
@@ -238,6 +254,44 @@ public class TransactionService {
         notificationService.createInAppAndEmailNotification(
                 counterparty, "Transaction Cancelled", body);
         return saved;
+    }
+
+    /**
+     * The cancellation-abuse rule: too many unilateral pre-funding cancels in a
+     * rolling 24 hours is treated as churn, because that path is free and needs
+     * no counterparty consent (unlike a funded cancellation, which is bilateral
+     * and self-limiting).
+     *
+     * <p>At exactly 5 cancels: an automatic warning. At exactly 10: an automatic
+     * 24-hour restriction from starting or ACCEPTING new transactions. Both fire
+     * only on the exact crossing, so 6-9 don't re-warn and 11+ don't re-restrict
+     * (they are already restricted; piling on is punitive without purpose, and an
+     * admin can escalate by hand if needed).
+     *
+     * <p>A restricted user can still cancel their EXISTING deals — the
+     * restriction only blocks NEW ones. That is deliberate: they must be able to
+     * wind down what they already started.
+     *
+     * <p>The restriction reuses the admin machinery exactly: the same gates
+     * enforce it, the same banner explains it, it appears in the same moderation
+     * history (attributed as automatic, not to a human), and it auto-expires
+     * because "currently restricted" is derived from the timestamp.
+     */
+    private void applyCancellationAbuseRule(User canceller) {
+        Instant windowStart = Instant.now().minus(24, ChronoUnit.HOURS);
+        long cancels = transactionRepository
+                .countByCancelledByAndCancelledAtAfter(canceller, windowStart);
+
+        if (cancels == CANCEL_WARN_THRESHOLD) {
+            moderationService.systemWarnUser(canceller,
+                    "You have cancelled " + CANCEL_WARN_THRESHOLD + " transactions in the last "
+                            + "24 hours. Repeated cancellations disrupt other users.");
+        } else if (cancels == CANCEL_RESTRICT_THRESHOLD) {
+            moderationService.systemRestrictUser(canceller,
+                    Instant.now().plus(CANCEL_RESTRICTION_HOURS, ChronoUnit.HOURS),
+                    "You have cancelled " + CANCEL_RESTRICT_THRESHOLD + " transactions in the "
+                            + "last 24 hours.");
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
