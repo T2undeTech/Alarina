@@ -171,7 +171,7 @@
 }
 .admin-main {
     min-width: 0; /* let content shrink instead of overflowing */
-    background-color: var(--bs-light, #f8f9fa);
+    background-color: #f8f9fa;
 }
 .admin-nav-link {
     color: #495057;
@@ -184,7 +184,7 @@
     color: #212529;
 }
 .admin-nav-link.active {
-    background-color: var(--bs-primary, #0d6efd);
+    background-color: var(--alarina-navy);
     color: #fff;
 }
 /* On small screens the sidebar stacks above content. */
