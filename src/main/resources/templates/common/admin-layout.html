@@ -1,0 +1,135 @@
+<!--
+  Admin layout fragments — src/main/resources/templates/common/admin-layout.html
+
+  A sidebar + top bar frame for the ADMIN area only. Buyer/seller pages keep the
+  existing common/layout :: navbar. Light theme, reusing the same .alarina-card
+  and CSS tokens as the rest of the app.
+
+  An admin page uses it like this:
+
+    <head th:replace="~{common/layout :: head('Title — Alarina')}"></head>
+    <body class="bg-light">
+      <div th:replace="~{common/admin-layout :: shell('activeKey')}"></div>
+      <div class="admin-content">
+        ... page content ...
+      </div>
+      <div th:replace="~{common/admin-layout :: shell-close}"></div>
+      <div th:replace="~{common/layout :: scripts}"></div>
+    </body>
+
+  'activeKey' highlights the current sidebar item: one of
+  dashboard | users | disputes | fraud | kyc | stats | returns.
+-->
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+
+<!-- The frame's OPENING half: top bar + sidebar + an opening <div> that the
+     page's content sits inside. Paired with shell-close below. -->
+<th:block th:fragment="shell(active)">
+
+    <!-- Top bar -->
+    <header class="admin-topbar d-flex align-items-center px-3 px-lg-4 py-2 bg-white border-bottom sticky-top">
+        <a class="navbar-brand fw-bold fs-5 text-alarina-gold mb-0 me-3" href="/admin/dashboard">
+            <i class="bi bi-shield-lock-fill me-1"></i>Alarina
+        </a>
+
+        <!-- Real transaction search (wired in Stage 3). GET so it's shareable
+             and back-button friendly. -->
+        <form class="admin-search flex-grow-1 me-3" method="get" th:action="@{/admin/search}"
+              style="max-width: 520px;">
+            <div class="input-group input-group-sm">
+                <span class="input-group-text bg-light border-end-0">
+                    <i class="bi bi-search text-muted"></i>
+                </span>
+                <input type="text" name="q" class="form-control border-start-0"
+                       placeholder="Search transactions by ID, item, or party…"
+                       th:value="${searchQuery}">
+            </div>
+        </form>
+
+        <div class="d-flex align-items-center gap-3 ms-auto">
+            <a href="/notifications" class="position-relative text-decoration-none text-secondary"
+               title="Notifications">
+                <i class="bi bi-bell fs-5"></i>
+                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-alarina-gold text-dark"
+                      th:if="${unreadCount != null and unreadCount > 0}"
+                      th:text="${unreadCount}">0</span>
+            </a>
+            <span class="text-secondary small d-none d-md-inline">
+                <i class="bi bi-person-circle me-1"></i>
+                <sec:authentication property="name"/>
+            </span>
+            <form method="post" th:action="@{/auth/logout}" class="d-inline">
+                <button type="submit" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-box-arrow-right me-1"></i>Logout
+                </button>
+            </form>
+        </div>
+    </header>
+
+    <!-- Body: sidebar + content region -->
+    <div class="admin-body d-flex">
+
+        <!-- Sidebar -->
+        <nav class="admin-sidebar bg-white border-end p-3">
+            <div class="text-muted small text-uppercase fw-semibold mb-2 px-2">Admin</div>
+            <ul class="nav flex-column gap-1">
+                <li class="nav-item">
+                    <a th:href="@{/admin/dashboard}" class="nav-link admin-nav-link"
+                       th:classappend="${active == 'dashboard'} ? 'active'">
+                        <i class="bi bi-speedometer2 me-2"></i>Dashboard
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a th:href="@{/admin/users}" class="nav-link admin-nav-link"
+                       th:classappend="${active == 'users'} ? 'active'">
+                        <i class="bi bi-people me-2"></i>User Management
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a th:href="@{/admin/disputes}" class="nav-link admin-nav-link"
+                       th:classappend="${active == 'disputes'} ? 'active'">
+                        <i class="bi bi-exclamation-diamond me-2"></i>Dispute Resolution
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a th:href="@{/admin/fraud}" class="nav-link admin-nav-link"
+                       th:classappend="${active == 'fraud'} ? 'active'">
+                        <i class="bi bi-flag me-2"></i>Fraud Reports
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a th:href="@{/admin/kyc/queue}" class="nav-link admin-nav-link"
+                       th:classappend="${active == 'kyc'} ? 'active'">
+                        <i class="bi bi-person-check me-2"></i>KYC Review Queue
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a th:href="@{/admin/stats}" class="nav-link admin-nav-link"
+                       th:classappend="${active == 'stats'} ? 'active'">
+                        <i class="bi bi-bar-chart-line me-2"></i>Platform Statistics
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a th:href="@{/admin/returns}" class="nav-link admin-nav-link"
+                       th:classappend="${active == 'returns'} ? 'active'">
+                        <i class="bi bi-arrow-return-left me-2"></i>Return Cases
+                    </a>
+                </li>
+            </ul>
+        </nav>
+
+        <!-- Content region opens here; the page fills it, then shell-close
+             closes these divs. -->
+        <main class="admin-main flex-grow-1 p-3 p-lg-4">
+</th:block>
+
+<!-- The frame's CLOSING half: closes <main>, the flex body div. -->
+<th:block th:fragment="shell-close">
+    </main>
+    </div>
+</th:block>
+
+</body>
+</html>
