@@ -167,7 +167,16 @@
 .admin-sidebar {
     width: 240px;
     flex-shrink: 0;
-    min-height: calc(100vh - 56px);
+    /* Stay in view while the content scrolls. Sticky (not fixed) keeps the
+       sidebar in the flex row, so the content width and footer layout we
+       already have stay intact. top: 56px sits it just below the fixed top
+       bar; the height fills the rest of the viewport, and it scrolls
+       internally if its own list ever gets taller than the screen. */
+    position: sticky;
+    top: 56px;
+    align-self: flex-start;
+    height: calc(100vh - 56px);
+    overflow-y: auto;
 }
 .admin-main {
     min-width: 0; /* let content shrink instead of overflowing */
