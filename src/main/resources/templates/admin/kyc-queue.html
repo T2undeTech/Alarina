@@ -70,10 +70,7 @@
         <span th:text="${pendingUsers.size()}">0</span> submission(s) awaiting review.
     </p>
 
-</main>
-
-<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/admin-layout :: shell-close}"></div>
 <div th:replace="~{common/layout :: scripts}"></div>
-
 </body>
 </html>
