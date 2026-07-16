@@ -131,7 +131,9 @@
      content column (so every admin page shows it, consistently), then closes
      the flex body div. -->
 <th:block th:fragment="shell-close">
-    <footer th:replace="~{common/layout :: footer}"></footer>
+    <div class="mt-auto">
+        <footer th:replace="~{common/layout :: footer}"></footer>
+    </div>
     </main>
     </div>
 </th:block>

@@ -172,6 +172,11 @@
 .admin-main {
     min-width: 0; /* let content shrink instead of overflowing */
     background-color: #f8f9fa;
+    /* Full-height flex column so a short page still pushes the footer to the
+       bottom instead of leaving it stranded under the content. */
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100vh - 56px);
 }
 .admin-nav-link {
     color: #495057;
