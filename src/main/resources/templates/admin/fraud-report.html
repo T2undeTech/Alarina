@@ -3,12 +3,10 @@
       xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{common/layout :: head('Fraud Report — Alarina Admin')}"></head>
-<body class="bg-light d-flex flex-column min-vh-100">
-
-<div th:replace="~{common/layout :: navbar}"></div>
-
-<main class="container py-4 flex-grow-1" style="max-width: 720px;"
+<body class="bg-light"
       th:with="fmt=${T(java.time.format.DateTimeFormatter).ofPattern('dd MMM yyyy, HH:mm').withZone(T(java.time.ZoneId).of('Africa/Lagos'))}">
+
+<div th:replace="~{common/admin-layout :: shell('fraud')}"></div>
 
     <div th:replace="~{common/flash :: messages}"></div>
 
