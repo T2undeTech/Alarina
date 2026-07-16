@@ -127,8 +127,11 @@
         <main class="admin-main flex-grow-1 p-3 p-lg-4">
 </th:block>
 
-<!-- The frame's CLOSING half: closes <main>, the flex body div. -->
+<!-- The frame's CLOSING half: closes <main>, adds the shared footer inside the
+     content column (so every admin page shows it, consistently), then closes
+     the flex body div. -->
 <th:block th:fragment="shell-close">
+    <footer th:replace="~{common/layout :: footer}"></footer>
     </main>
     </div>
 </th:block>
