@@ -117,6 +117,94 @@
         </div>
     </div>
 
+    <div class="alarina-card p-4 mb-4">
+        <h5 class="mb-3"><i class="bi bi-truck me-2"></i>Delivery</h5>
+
+        <div class="row g-3 mb-3">
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Delivery mode</div>
+                <div th:switch="${tx.deliveryMode.name()}">
+                    <span th:case="'STANDARD_COURIER'">Standard Courier</span>
+                    <span th:case="'LOCAL_DISPATCH'">Local Dispatch</span>
+                    <span th:case="'PICKUP'"
+                          th:text="${tx.pickupType == null ? 'Buyer Pickup'
+                                   : (tx.pickupType.name() == 'STORE' ? 'Store Pickup' : 'Meetup Pickup')}">Buyer Pickup</span>
+                </div>
+            </div>
+            <div class="col-sm-6">
+                <div class="text-muted small text-uppercase fw-semibold">Delivery deadline</div>
+                <div th:text="${#temporals.format(tx.deliveryDeadline, 'd MMM yyyy')}">1 Jan 2026</div>
+            </div>
+        </div>
+
+        <div class="mb-3" th:if="${tx.deliveryAddress != null}">
+            <div class="text-muted small text-uppercase fw-semibold">Delivery address</div>
+            <div th:text="${tx.deliveryAddress}">Address</div>
+        </div>
+
+        <!-- Pickup split: where the handover happens (store address or agreed
+             meeting place). Captured at creation; the seller's accept attested
+             it. Null on pre-split PICKUP rows, which keep today's plain copy. -->
+        <div class="mb-3" th:if="${tx.pickupLocation != null}">
+            <div class="text-muted small text-uppercase fw-semibold">Collection at</div>
+            <div th:text="${tx.pickupLocation}">Pickup location</div>
+        </div>
+
+        <!-- STANDARD_COURIER tracking — shown once the item is dispatched -->
+        <div th:if="${tx.deliveryMode.name() == 'STANDARD_COURIER' and tx.trackingNumber != null}"
+             class="border rounded p-3 bg-light mb-3">
+            <div class="row g-3">
+                <div class="col-sm-6" th:if="${tx.courierName != null}">
+                    <div class="text-muted small text-uppercase fw-semibold">Courier</div>
+                    <div th:text="${tx.courierName}">Courier</div>
+                </div>
+                <div class="col-sm-6">
+                    <div class="text-muted small text-uppercase fw-semibold">Tracking number</div>
+                    <div class="font-monospace" th:text="${tx.trackingNumber}">TRACK123</div>
+                </div>
+            </div>
+            <div class="small text-muted mt-2 mb-0">
+                Track this shipment on the courier's website using the number above.
+            </div>
+        </div>
+
+        <!-- Mutual Consent panel — Local Dispatch only; status display (consent is
+              given via the Accept gate above and the buyer's Fund gate) -->
+        <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}"
+             th:with="complete=${tx.buyerDispatchConsented and tx.sellerDispatchConsented}"
+             class="border rounded p-3 bg-light">
+            <div class="fw-semibold mb-2"><i class="bi bi-people me-1"></i>Mutual Consent</div>
+            <ul class="list-unstyled mb-2">
+                <li class="mb-1">
+                    <i class="bi me-2"
+                       th:classappend="${tx.buyerDispatchConsented ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                    Buyer
+                    <span th:if="${tx.buyerDispatchConsented}" class="text-success small">— consented</span>
+                </li>
+                <li>
+                    <i class="bi me-2"
+                       th:classappend="${tx.sellerDispatchConsented ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
+                    Seller (you)
+                    <span th:if="${tx.sellerDispatchConsented}" class="text-success small">— consented</span>
+                </li>
+            </ul>
+
+            <div th:if="${complete}" class="small text-success">
+                <i class="bi bi-check2-all me-1"></i>Mutual consent complete<span
+                    th:if="${tx.consentRecordedAt != null}"
+                    th:text="' on ' + ${#temporals.format(tx.consentRecordedAt, 'd MMM yyyy, HH:mm')}"></span>.
+            </div>
+
+            <div th:unless="${complete}" class="small text-muted mb-0">
+                The seller consents before accepting; the buyer consents before funding.
+            </div>
+        </div>
+
+        <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}" class="small text-muted">
+            No mutual consent required for this delivery mode.
+        </div>
+    </div>
+
     <!-- ================================================================ -->
     <!-- RATE — after a concluded transaction, each party may rate the      -->
     <!-- other once. Shown when canRate; otherwise, if this viewer has       -->
@@ -519,94 +607,6 @@
     <!-- DELIVERY — mode + deadline, and (LOCAL_DISPATCH only) the          -->
     <!-- interactive Mutual Consent panel carrying the SELLER's button.    -->
     <!-- ================================================================ -->
-    <div class="alarina-card p-4 mb-4">
-        <h5 class="mb-3"><i class="bi bi-truck me-2"></i>Delivery</h5>
-
-        <div class="row g-3 mb-3">
-            <div class="col-sm-6">
-                <div class="text-muted small text-uppercase fw-semibold">Delivery mode</div>
-                <div th:switch="${tx.deliveryMode.name()}">
-                    <span th:case="'STANDARD_COURIER'">Standard Courier</span>
-                    <span th:case="'LOCAL_DISPATCH'">Local Dispatch</span>
-                    <span th:case="'PICKUP'"
-                          th:text="${tx.pickupType == null ? 'Buyer Pickup'
-                                   : (tx.pickupType.name() == 'STORE' ? 'Store Pickup' : 'Meetup Pickup')}">Buyer Pickup</span>
-                </div>
-            </div>
-            <div class="col-sm-6">
-                <div class="text-muted small text-uppercase fw-semibold">Delivery deadline</div>
-                <div th:text="${#temporals.format(tx.deliveryDeadline, 'd MMM yyyy')}">1 Jan 2026</div>
-            </div>
-        </div>
-
-        <div class="mb-3" th:if="${tx.deliveryAddress != null}">
-            <div class="text-muted small text-uppercase fw-semibold">Delivery address</div>
-            <div th:text="${tx.deliveryAddress}">Address</div>
-        </div>
-
-        <!-- Pickup split: where the handover happens (store address or agreed
-             meeting place). Captured at creation; the seller's accept attested
-             it. Null on pre-split PICKUP rows, which keep today's plain copy. -->
-        <div class="mb-3" th:if="${tx.pickupLocation != null}">
-            <div class="text-muted small text-uppercase fw-semibold">Collection at</div>
-            <div th:text="${tx.pickupLocation}">Pickup location</div>
-        </div>
-
-        <!-- STANDARD_COURIER tracking — shown once the item is dispatched -->
-        <div th:if="${tx.deliveryMode.name() == 'STANDARD_COURIER' and tx.trackingNumber != null}"
-             class="border rounded p-3 bg-light mb-3">
-            <div class="row g-3">
-                <div class="col-sm-6" th:if="${tx.courierName != null}">
-                    <div class="text-muted small text-uppercase fw-semibold">Courier</div>
-                    <div th:text="${tx.courierName}">Courier</div>
-                </div>
-                <div class="col-sm-6">
-                    <div class="text-muted small text-uppercase fw-semibold">Tracking number</div>
-                    <div class="font-monospace" th:text="${tx.trackingNumber}">TRACK123</div>
-                </div>
-            </div>
-            <div class="small text-muted mt-2 mb-0">
-                Track this shipment on the courier's website using the number above.
-            </div>
-        </div>
-
-        <!-- Mutual Consent panel — Local Dispatch only; status display (consent is
-             given via the Accept gate above and the buyer's Fund gate) -->
-        <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}"
-             th:with="complete=${tx.buyerDispatchConsented and tx.sellerDispatchConsented}"
-             class="border rounded p-3 bg-light">
-            <div class="fw-semibold mb-2"><i class="bi bi-people me-1"></i>Mutual Consent</div>
-            <ul class="list-unstyled mb-2">
-                <li class="mb-1">
-                    <i class="bi me-2"
-                       th:classappend="${tx.buyerDispatchConsented ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
-                    Buyer
-                    <span th:if="${tx.buyerDispatchConsented}" class="text-success small">— consented</span>
-                </li>
-                <li>
-                    <i class="bi me-2"
-                       th:classappend="${tx.sellerDispatchConsented ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted'}"></i>
-                    Seller (you)
-                    <span th:if="${tx.sellerDispatchConsented}" class="text-success small">— consented</span>
-                </li>
-            </ul>
-
-            <div th:if="${complete}" class="small text-success">
-                <i class="bi bi-check2-all me-1"></i>Mutual consent complete<span
-                    th:if="${tx.consentRecordedAt != null}"
-                    th:text="' on ' + ${#temporals.format(tx.consentRecordedAt, 'd MMM yyyy, HH:mm')}"></span>.
-            </div>
-
-            <div th:unless="${complete}" class="small text-muted mb-0">
-                The seller consents before accepting; the buyer consents before funding.
-            </div>
-        </div>
-
-        <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}" class="small text-muted">
-            No mutual consent required for this delivery mode.
-        </div>
-    </div>
-
     <!-- ================================================================ -->
     <!-- DISPUTE — raise one while the transaction is disputable, or view   -->
     <!-- an existing dispute's status and resolution. Mirrors the buyer      -->
