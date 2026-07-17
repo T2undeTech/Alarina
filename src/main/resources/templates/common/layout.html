@@ -39,7 +39,24 @@
     <div class="container-fluid px-4">
 
         <!-- Brand -->
-        <a class="navbar-brand fw-bold fs-4 text-alarina-gold" href="/">
+        <!-- Brand links to the viewer's own home, not a fixed URL: a logged-in
+             user clicking the logo should land on their dashboard, not the
+             login page. One link per role (buyer/seller/admin), with a plain
+             link to the landing page for anyone not logged in. -->
+        <a sec:authorize="hasRole('BUYER')"
+           class="navbar-brand fw-bold fs-4 text-alarina-gold" href="/buyer/dashboard">
+            <i class="bi bi-shield-lock-fill me-1"></i>Alarina
+        </a>
+        <a sec:authorize="hasRole('SELLER')"
+           class="navbar-brand fw-bold fs-4 text-alarina-gold" href="/seller/dashboard">
+            <i class="bi bi-shield-lock-fill me-1"></i>Alarina
+        </a>
+        <a sec:authorize="hasRole('ADMIN')"
+           class="navbar-brand fw-bold fs-4 text-alarina-gold" href="/admin/dashboard">
+            <i class="bi bi-shield-lock-fill me-1"></i>Alarina
+        </a>
+        <a sec:authorize="!isAuthenticated()"
+           class="navbar-brand fw-bold fs-4 text-alarina-gold" href="/">
             <i class="bi bi-shield-lock-fill me-1"></i>Alarina
         </a>
 
