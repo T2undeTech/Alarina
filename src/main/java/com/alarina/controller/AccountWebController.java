@@ -3,6 +3,8 @@ package com.alarina.controller;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.model.entity.User;
 import com.alarina.security.UserPrincipal;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletResponse;
 import com.alarina.service.NotificationService;
 import com.alarina.service.UserService;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -82,15 +84,27 @@ public class AccountWebController {
     public String changeEmail(@AuthenticationPrincipal UserPrincipal principal,
                               @RequestParam(required = false) String newEmail,
                               @RequestParam(required = false) String currentPassword,
+                              HttpServletResponse response,
                               RedirectAttributes flash) {
         try {
             userService.changeOwnEmail(principal.getUser().getId(), newEmail, currentPassword);
-            flash.addFlashAttribute("successMessage",
-                    "Your email has been changed. Use the new email next time you sign in.");
         } catch (EntityValidationException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
+            return "redirect:/admin/account/security";
         }
-        return "redirect:/admin/account/security";
+
+        // The login identity just changed. The JWT cookie still holds the OLD
+        // email, so the next request would fail to load the user (the token's
+        // identity no longer matches any account). Clear the cookie and send the
+        // admin to log in fresh with their new email - a re-authentication event,
+        // not an error. Without this, every request 500s until the token expires.
+        Cookie cleared = new Cookie("alarina_jwt", "");
+        cleared.setPath("/");
+        cleared.setHttpOnly(true);
+        cleared.setMaxAge(0);
+        response.addCookie(cleared);
+
+        return "redirect:/auth/login?emailChanged";
     }
 
     /** Shared model attributes the admin layout needs (name badge, unread count). */
