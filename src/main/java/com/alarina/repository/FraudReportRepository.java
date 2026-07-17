@@ -45,6 +45,9 @@ public interface FraudReportRepository extends JpaRepository<FraudReport, Long> 
     /** How many reports have been filed against a user (User Management summary). */
     long countByReported(User reported);
 
+    /** Count reports across several statuses at once — the "open reports" tile. */
+    long countByStatusIn(java.util.Collection<com.alarina.model.enums.FraudReportStatus> statuses);
+
     /** How many reports a user has FILED — lets an admin spot a serial false-reporter. */
     long countByReporter(User reporter);
 

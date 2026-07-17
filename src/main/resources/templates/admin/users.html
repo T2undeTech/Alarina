@@ -3,14 +3,12 @@
       xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{common/layout :: head('User Management — Alarina Admin')}"></head>
-<body class="bg-light d-flex flex-column min-vh-100">
-
-<div th:replace="~{common/layout :: navbar}"></div>
-
-<main class="container py-4 flex-grow-1" style="max-width: 960px;"
+<body class="bg-light"
       th:with="fmt=${T(java.time.format.DateTimeFormatter).ofPattern('dd MMM yyyy').withZone(T(java.time.ZoneId).of('Africa/Lagos'))}">
 
-    <div th:replace="~{common/flash :: messages}"></div>
+<div th:replace="~{common/admin-layout :: shell('users')}"></div>
+
+<div th:replace="~{common/flash :: messages}"></div>
 
     <div class="page-title-bar mb-4">
         <h2><i class="bi bi-people me-2"></i>User Management</h2>
@@ -66,9 +64,7 @@
         </div>
     </div>
 
-</main>
-
-<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/admin-layout :: shell-close}"></div>
 <div th:replace="~{common/layout :: scripts}"></div>
 
 </body>

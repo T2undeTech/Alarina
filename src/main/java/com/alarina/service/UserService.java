@@ -76,4 +76,101 @@ public class UserService {
                 .orElseThrow(() -> new EntityValidationException(
                         "User not found with id: " + id));
     }
+
+    // ── Self-service account management (the caller's own account) ─────────
+
+    /**
+     * Update the caller's own profile fields: full name and phone number.
+     * These are the only editable identity fields in v1. Email changes go
+     * through changeOwnEmail (it's the login identifier, so it needs its own
+     * uniqueness check), and role / KYC / moderation state are never
+     * self-editable.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public User updateOwnProfile(Long userId, String fullName, String phoneNumber) {
+        User user = findById(userId);
+
+        if (fullName == null || fullName.isBlank()) {
+            throw new EntityValidationException("Please enter your full name.");
+        }
+        if (phoneNumber == null || phoneNumber.isBlank()) {
+            throw new EntityValidationException("Please enter your phone number.");
+        }
+
+        user.setFullName(fullName.trim());
+        user.setPhoneNumber(phoneNumber.trim());
+        return userRepository.save(user);
+    }
+
+    /**
+     * Change the caller's own password. Verifies the current password against
+     * the stored BCrypt hash before setting the new one, so knowing the current
+     * password is required — a hijacked session alone can't change it. The new
+     * password and its confirmation must match, and it must differ from the old.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void changeOwnPassword(Long userId, String currentPassword,
+                                  String newPassword, String confirmPassword) {
+        User user = findById(userId);
+
+        if (currentPassword == null
+                || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new EntityValidationException("Your current password is incorrect.");
+        }
+        if (newPassword == null || newPassword.length() < 8) {
+            throw new EntityValidationException("Your new password must be at least 8 characters.");
+        }
+        if (!newPassword.equals(confirmPassword)) {
+            throw new EntityValidationException("The new password and confirmation do not match.");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw new EntityValidationException("Your new password must be different from the current one.");
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+
+        notificationService.createInAppNotification(user,
+                "Your password was changed",
+                "Your account password was just changed. If this wasn't you, contact "
+                        + "support immediately.");
+    }
+
+    /**
+     * Change the caller's own email (their login identifier). Requires the
+     * current password as confirmation, and the new email must not already
+     * belong to another account. Stored lower-cased and trimmed, matching how
+     * registration normalises email.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public User changeOwnEmail(Long userId, String newEmail, String currentPassword) {
+        User user = findById(userId);
+
+        if (currentPassword == null
+                || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new EntityValidationException("Your current password is incorrect.");
+        }
+        if (newEmail == null || newEmail.isBlank()) {
+            throw new EntityValidationException("Please enter a new email address.");
+        }
+
+        String normalised = newEmail.trim().toLowerCase();
+        if (normalised.equals(user.getEmail())) {
+            throw new EntityValidationException("That is already your email address.");
+        }
+        if (userRepository.existsByEmail(normalised)) {
+            throw new EntityValidationException(
+                    "An account with email " + normalised + " already exists.");
+        }
+
+        String oldEmail = user.getEmail();
+        user.setEmail(normalised);
+        User saved = userRepository.save(user);
+
+        notificationService.createInAppNotification(saved,
+                "Your email was changed",
+                "Your account email was changed from " + oldEmail + " to " + normalised
+                        + ". If this wasn't you, contact support immediately.");
+        return saved;
+    }
 }

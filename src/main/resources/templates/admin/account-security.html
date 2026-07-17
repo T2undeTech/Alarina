@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Security — Alarina Admin')}"></head>
+<body class="bg-light">
+
+<div th:replace="~{common/admin-layout :: shell('')}"></div>
+
+<div th:replace="~{common/flash :: messages}"></div>
+
+<div class="page-title-bar mb-4">
+    <h2><i class="bi bi-shield-lock me-2"></i>Security</h2>
+    <p class="mb-0 text-white-50">Change your password or email.</p>
+</div>
+
+<!-- Change password -->
+<div class="alarina-card p-4 mb-4">
+    <h5 class="mb-3"><i class="bi bi-key me-2 text-secondary"></i>Change password</h5>
+    <form th:action="@{/admin/account/password}" method="post">
+        <div class="mb-3">
+            <label for="currentPassword" class="form-label small fw-semibold">Current password</label>
+            <input type="password" id="currentPassword" name="currentPassword"
+                   class="form-control" required>
+        </div>
+        <div class="mb-3">
+            <label for="newPassword" class="form-label small fw-semibold">New password</label>
+            <input type="password" id="newPassword" name="newPassword"
+                   class="form-control" required minlength="8">
+            <div class="form-text">At least 8 characters.</div>
+        </div>
+        <div class="mb-3">
+            <label for="confirmPassword" class="form-label small fw-semibold">Confirm new password</label>
+            <input type="password" id="confirmPassword" name="confirmPassword"
+                   class="form-control" required minlength="8">
+        </div>
+        <button type="submit" class="btn btn-alarina-primary">
+            <i class="bi bi-check-lg me-1"></i>Change password
+        </button>
+    </form>
+</div>
+
+<!-- Change email -->
+<div class="alarina-card p-4">
+    <h5 class="mb-3"><i class="bi bi-envelope me-2 text-secondary"></i>Change email</h5>
+    <p class="text-muted small mb-3">
+        Your email is how you sign in. You'll use the new one next time you log in.
+        Current email: <span class="fw-semibold" th:text="${user.email}">email</span>
+    </p>
+    <form th:action="@{/admin/account/email}" method="post">
+        <div class="mb-3">
+            <label for="newEmail" class="form-label small fw-semibold">New email</label>
+            <input type="email" id="newEmail" name="newEmail" class="form-control" required>
+        </div>
+        <div class="mb-3">
+            <label for="emailCurrentPassword" class="form-label small fw-semibold">
+                Current password <span class="text-muted fw-normal">(to confirm it's you)</span>
+            </label>
+            <input type="password" id="emailCurrentPassword" name="currentPassword"
+                   class="form-control" required>
+        </div>
+        <button type="submit" class="btn btn-alarina-primary">
+            <i class="bi bi-check-lg me-1"></i>Change email
+        </button>
+    </form>
+</div>
+
+<div th:replace="~{common/admin-layout :: shell-close}"></div>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>

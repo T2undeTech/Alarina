@@ -3,112 +3,205 @@
       xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{common/layout :: head('Admin Dashboard — Alarina')}"></head>
-<body class="bg-light d-flex flex-column min-vh-100">
+<body class="bg-light">
 
-<div th:replace="~{common/layout :: navbar}"></div>
+<div th:replace="~{common/admin-layout :: shell('dashboard')}"></div>
 
-<main class="container py-4 flex-grow-1" style="max-width: 960px;">
+<div th:replace="~{common/flash :: messages}"></div>
 
-    <!-- Flash messages -->
-    <div th:replace="~{common/flash :: messages}"></div>
+<div class="page-title-bar mb-4">
+    <h2><i class="bi bi-shield-check me-2"></i>Admin Dashboard</h2>
+    <p class="mb-0 text-white-50">Live platform metrics and oversight.</p>
+</div>
 
-    <!-- Page title -->
-    <div class="page-title-bar mb-4">
-        <h2><i class="bi bi-shield-check me-2"></i>Admin Dashboard</h2>
-        <p class="mb-0 text-white-50">Platform administration and compliance review.</p>
-    </div>
-
-    <!-- Stat cards -->
-    <div class="row g-4 mb-4">
-        <div class="col-md-6 col-lg-4">
-            <div class="alarina-card p-4 h-100 d-flex flex-column">
-                <div class="d-flex align-items-center mb-3">
-                    <div class="rounded-circle bg-warning bg-opacity-10 text-warning
-                                d-inline-flex align-items-center justify-content-center me-3"
-                         style="width: 48px; height: 48px;">
-                        <i class="bi bi-person-check fs-4"></i>
-                    </div>
-                    <div>
-                        <div class="text-muted small text-uppercase fw-semibold">Pending KYC</div>
-                        <div class="fs-3 fw-bold" th:text="${pendingKycCount}">0</div>
-                    </div>
-                </div>
-                <p class="text-muted small mb-3">Identity submissions awaiting your review.</p>
-                <a th:href="@{/admin/kyc/queue}" class="btn btn-alarina-primary mt-auto">
-                    <i class="bi bi-arrow-right-circle me-1"></i>Review Queue
-                </a>
+<!-- Money + key counts. Escrow held and fee revenue load from the JSON
+     feed (they're heavier sums); open disputes and pending KYC are passed
+     straight in by the controller. -->
+<div class="row g-4 mb-4">
+    <div class="col-sm-6 col-lg-3">
+        <div class="alarina-card p-4 h-100 text-center">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">Total Escrow Held</div>
+            <div class="fs-4 fw-bold" id="escrowHeld">
+                <span class="spinner-border spinner-border-sm text-muted"></span>
             </div>
         </div>
     </div>
-
-    <!-- Administration links -->
-    <div class="alarina-card p-4">
-        <h5 class="mb-3"><i class="bi bi-list-ul me-2"></i>Administration</h5>
-        <div class="list-group">
-            <a th:href="@{/admin/kyc/queue}"
-               class="list-group-item list-group-item-action d-flex align-items-center">
-                <i class="bi bi-person-check me-3 text-secondary"></i>
-                <div>
-                    <div class="fw-semibold">KYC Review Queue</div>
-                    <div class="small text-muted">Approve or reject identity verification submissions.</div>
-                </div>
-                <span class="badge bg-warning text-dark rounded-pill ms-auto"
-                      th:if="${pendingKycCount > 0}"
-                      th:text="${pendingKycCount}">0</span>
-            </a>
-            <a th:href="@{/admin/disputes}"
-               class="list-group-item list-group-item-action d-flex align-items-center">
-                <i class="bi bi-exclamation-diamond me-3 text-secondary"></i>
-                <div>
-                    <div class="fw-semibold">Dispute Resolution</div>
-                    <div class="small text-muted">Review and resolve disputes raised against transactions.</div>
-                </div>
-                <i class="bi bi-chevron-right text-muted ms-auto"></i>
-            </a>
-            <a th:href="@{/admin/stats}"
-               class="list-group-item list-group-item-action d-flex align-items-center">
-                <i class="bi bi-bar-chart-line me-3 text-secondary"></i>
-                <div>
-                    <div class="fw-semibold">Platform Statistics</div>
-                    <div class="small text-muted">Live charts of transactions, returns, escrow held, and fee revenue.</div>
-                </div>
-                <i class="bi bi-chevron-right text-muted ms-auto"></i>
-            </a>
-            <a th:href="@{/admin/returns}"
-               class="list-group-item list-group-item-action d-flex align-items-center">
-                <i class="bi bi-arrow-return-left me-3 text-secondary"></i>
-                <div>
-                    <div class="fw-semibold">Return Cases</div>
-                    <div class="small text-muted">Every return in the system, newest first, linked to its dispute.</div>
-                </div>
-                <i class="bi bi-chevron-right text-muted ms-auto"></i>
-            </a>
-            <a th:href="@{/admin/users}"
-               class="list-group-item list-group-item-action d-flex align-items-center">
-                <i class="bi bi-people me-3 text-secondary"></i>
-                <div>
-                    <div class="fw-semibold">User Management</div>
-                    <div class="small text-muted">Warn, restrict, suspend, or deactivate users; view moderation history.</div>
-                </div>
-                <i class="bi bi-chevron-right text-muted ms-auto"></i>
-            </a>
-            <a th:href="@{/admin/fraud}"
-               class="list-group-item list-group-item-action d-flex align-items-center">
-                <i class="bi bi-flag me-3 text-secondary"></i>
-                <div>
-                    <div class="fw-semibold">Fraud Reports</div>
-                    <div class="small text-muted">Reports filed by users against their counterparties.</div>
-                </div>
-                <i class="bi bi-chevron-right text-muted ms-auto"></i>
-            </a>
+    <div class="col-sm-6 col-lg-3">
+        <div class="alarina-card p-4 h-100 text-center">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">Fee Revenue (Completed)</div>
+            <div class="fs-4 fw-bold text-success" id="feeRevenue">
+                <span class="spinner-border spinner-border-sm text-muted"></span>
+            </div>
         </div>
-
     </div>
+    <div class="col-sm-6 col-lg-3">
+        <div class="alarina-card p-4 h-100 text-center">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">Open Disputes</div>
+            <div class="fs-4 fw-bold text-danger" th:text="${openDisputeCount}">0</div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-lg-3">
+        <div class="alarina-card p-4 h-100 text-center">
+            <div class="text-muted small text-uppercase fw-semibold mb-2">Pending KYC</div>
+            <div class="fs-4 fw-bold text-warning" th:text="${pendingKycCount}">0</div>
+        </div>
+    </div>
+</div>
 
-</main>
+<!-- Open work queues — each links to its full list. -->
+<div class="row g-4 mb-4">
+    <div class="col-md-4">
+        <a th:href="@{/admin/disputes}" class="text-decoration-none">
+            <div class="alarina-card p-4 h-100 d-flex align-items-center">
+                <div class="rounded-circle bg-danger bg-opacity-10 text-danger d-inline-flex align-items-center justify-content-center me-3"
+                     style="width: 48px; height: 48px;">
+                    <i class="bi bi-exclamation-diamond fs-4"></i>
+                </div>
+                <div>
+                    <div class="fs-4 fw-bold text-dark" th:text="${openDisputeCount}">0</div>
+                    <div class="text-muted small">Open disputes</div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a th:href="@{/admin/returns}" class="text-decoration-none">
+            <div class="alarina-card p-4 h-100 d-flex align-items-center">
+                <div class="rounded-circle bg-warning bg-opacity-10 text-warning d-inline-flex align-items-center justify-content-center me-3"
+                     style="width: 48px; height: 48px;">
+                    <i class="bi bi-arrow-return-left fs-4"></i>
+                </div>
+                <div>
+                    <div class="fs-4 fw-bold text-dark" th:text="${openReturnCount}">0</div>
+                    <div class="text-muted small">Open returns</div>
+                </div>
+            </div>
+        </a>
+    </div>
+    <div class="col-md-4">
+        <a th:href="@{/admin/fraud}" class="text-decoration-none">
+            <div class="alarina-card p-4 h-100 d-flex align-items-center">
+                <div class="rounded-circle bg-secondary bg-opacity-10 text-secondary d-inline-flex align-items-center justify-content-center me-3"
+                     style="width: 48px; height: 48px;">
+                    <i class="bi bi-flag fs-4"></i>
+                </div>
+                <div>
+                    <div class="fs-4 fw-bold text-dark" th:text="${openFraudCount}">0</div>
+                    <div class="text-muted small">Open fraud reports</div>
+                </div>
+            </div>
+        </a>
+    </div>
+</div>
 
-<footer th:replace="~{common/layout :: footer}"></footer>
+<!-- Charts -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="alarina-card p-4 h-100">
+            <h5 class="mb-3"><i class="bi bi-pie-chart me-2"></i>Transactions by Status</h5>
+            <div style="position: relative; height: 300px;">
+                <canvas id="txnStatusChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="alarina-card p-4 h-100">
+            <h5 class="mb-3"><i class="bi bi-arrow-repeat me-2"></i>Return Cases by Stage</h5>
+            <div style="position: relative; height: 300px;">
+                <canvas id="returnsChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Pending KYC action -->
+<div class="alarina-card p-4">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <div>
+            <h5 class="mb-1"><i class="bi bi-person-check me-2 text-warning"></i>KYC Review Queue</h5>
+            <p class="text-muted small mb-0">
+                <span th:text="${pendingKycCount}">0</span> identity submission(s) awaiting review.
+            </p>
+        </div>
+        <a th:href="@{/admin/kyc/queue}" class="btn btn-alarina-primary">
+            <i class="bi bi-arrow-right-circle me-1"></i>Review Queue
+        </a>
+    </div>
+</div>
+
+<div th:replace="~{common/admin-layout :: shell-close}"></div>
 <div th:replace="~{common/layout :: scripts}"></div>
+
+<!-- Dashboard metrics loader: fills the money cards and draws the two charts
+     from the JSON feed. Runs after the scripts fragment (which loads Chart.js).
+     A failed fetch is logged, not thrown, so the page still renders. -->
+<script th:inline="none">
+    (function () {
+        function fmtNaira(n) {
+            return "NGN " + Number(n).toLocaleString("en-NG", {
+                minimumFractionDigits: 2, maximumFractionDigits: 2
+            });
+        }
+
+        async function loadStats() {
+            try {
+                const res = await fetch("/admin/stats/data");
+                const data = await res.json();
+
+                document.getElementById("escrowHeld").textContent = fmtNaira(data.totalEscrowHeld);
+                document.getElementById("feeRevenue").textContent = fmtNaira(data.feeRevenue);
+
+                const txn = data.transactionsByStatus;
+                new Chart(document.getElementById("txnStatusChart"), {
+                    type: "doughnut",
+                    data: {
+                        labels: Object.keys(txn),
+                        datasets: [{
+                            data: Object.values(txn),
+                            backgroundColor: [
+                                "#B0BEC5", "#4FC3F7", "#E57373", "#FFB74D",
+                                "#9575CD", "#4DB6AC", "#2E7D32", "#90A4AE",
+                                "#F06292", "#5C6BC0"
+                            ],
+                            borderColor: "#ffffff",
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { position: "right" } }
+                    }
+                });
+
+                const ret = data.returnsByStatus;
+                new Chart(document.getElementById("returnsChart"), {
+                    type: "bar",
+                    data: {
+                        labels: Object.keys(ret),
+                        datasets: [{
+                            label: "Return cases",
+                            data: Object.values(ret),
+                            backgroundColor: "#F5A623",
+                            borderColor: "#1A3A6B",
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } },
+                        plugins: { legend: { display: false } }
+                    }
+                });
+            } catch (e) {
+                console.error("Failed to load dashboard metrics:", e);
+            }
+        }
+
+        loadStats();
+    })();
+</script>
 
 </body>
 </html>

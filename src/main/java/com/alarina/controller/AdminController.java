@@ -101,6 +101,15 @@ public class AdminController {
     private static final java.util.Set<DisputeStatus> OPEN_DISPUTE_STATUSES =
             EnumSet.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW, DisputeStatus.DEFERRED);
 
+    /**
+     * The return statuses that count as "open" — the return is still in
+     * progress. Excludes the terminals (COMPLETED, REJECTED, VOIDED,
+     * SELLER_FORFEITED) and ESCALATED (which is counted as an open DISPUTE, not
+     * an open return, to avoid double-counting the same case).
+     */
+    private static final java.util.Set<ReturnStatus> OPEN_RETURN_STATUSES =
+            EnumSet.of(ReturnStatus.REQUESTED, ReturnStatus.ACCEPTED, ReturnStatus.IN_TRANSIT);
+
     public AdminController(KycService kycService, DisputeService disputeService,
                            ReturnService returnService,
                            EvidenceService evidenceService,
@@ -137,26 +146,44 @@ public class AdminController {
                             Model model) {
         model.addAttribute("user", principal.getUser());
         model.addAttribute("pendingKycCount", kycService.getPending().size());
+        model.addAttribute("openDisputeCount",
+                disputeRepository.countByStatusIn(OPEN_DISPUTE_STATUSES));
+        model.addAttribute("openReturnCount",
+                returnRequestRepository.countByStatusIn(OPEN_RETURN_STATUSES));
+        model.addAttribute("openFraudCount", fraudReportService.openReportCount());
         return "admin/dashboard";
     }
 
-    // ── Admin statistics dashboard ───────────────────────────────────────
-
     /**
-     * The statistics page itself. Renders immediately with spinner
-     * placeholders; the charts and money cards are filled in by a background
-     * fetch to /admin/stats/data (below). The two counts that are cheap and
-     * always needed (open disputes, pending KYC) are passed straight in.
+     * Admin transaction search (the top-bar box). Matches the term against
+     * item title, both parties' names and emails, and the exact transaction ID
+     * when the term is numeric. Results are rich rows only — there is no admin
+     * single-transaction page to link to, so an admin who needs to act reaches
+     * a transaction through its dispute or return.
      */
-    @GetMapping("/stats")
-    public String stats(@AuthenticationPrincipal UserPrincipal principal,
-                        Model model) {
-        long openDisputes = disputeRepository.countByStatusIn(OPEN_DISPUTE_STATUSES);
+    @GetMapping("/search")
+    public String search(@RequestParam(required = false) String q,
+                         @AuthenticationPrincipal UserPrincipal principal,
+                         Model model) {
         model.addAttribute("user", principal.getUser());
-        model.addAttribute("openDisputeCount", openDisputes);
-        model.addAttribute("pendingKycCount", kycService.getPending().size());
-        return "admin/stats";
+        String term = (q != null) ? q.trim() : "";
+        model.addAttribute("searchQuery", term);
+
+        if (!term.isEmpty()) {
+            Long idTerm = null;
+            try {
+                idTerm = Long.valueOf(term);
+            } catch (NumberFormatException ignored) {
+                // term isn't a number — search the text fields only
+            }
+            model.addAttribute("results", transactionRepository.searchTransactions(term, idTerm));
+        } else {
+            model.addAttribute("results", java.util.List.of());
+        }
+        return "admin/search-results";
     }
+
+    // ── Admin statistics dashboard ───────────────────────────────────────
 
     /**
      * JSON data feed for the statistics charts, fetched by JavaScript after the

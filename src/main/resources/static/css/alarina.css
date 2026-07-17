@@ -154,3 +154,65 @@
     .delivery-code-box { font-size: 1.2rem; padding: 12px 16px; }
     .page-title-bar h2 { font-size: 1.2rem; }
 }
+
+
+/* ── Admin sidebar layout ─────────────────────────────────────────── */
+.admin-topbar {
+    height: 56px;
+    z-index: 1030;
+}
+.admin-body {
+    min-height: calc(100vh - 56px);
+}
+.admin-sidebar {
+    width: 240px;
+    flex-shrink: 0;
+    /* Stay in view while the content scrolls. Sticky (not fixed) keeps the
+       sidebar in the flex row, so the content width and footer layout we
+       already have stay intact. top: 56px sits it just below the fixed top
+       bar; the height fills the rest of the viewport, and it scrolls
+       internally if its own list ever gets taller than the screen. */
+    position: sticky;
+    top: 56px;
+    align-self: flex-start;
+    height: calc(100vh - 56px);
+    overflow-y: auto;
+}
+.admin-main {
+    min-width: 0; /* let content shrink instead of overflowing */
+    background-color: #f8f9fa;
+    /* Full-height flex column so a short page still pushes the footer to the
+       bottom instead of leaving it stranded under the content. */
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100vh - 56px);
+}
+.admin-nav-link {
+    color: #495057;
+    border-radius: 0.375rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.95rem;
+}
+.admin-nav-link:hover {
+    background-color: rgba(0, 0, 0, 0.04);
+    color: #212529;
+}
+.admin-nav-link.active {
+    background-color: var(--alarina-navy);
+    color: #fff;
+}
+/* On small screens the sidebar stacks above content. */
+@media (max-width: 768px) {
+    .admin-body { flex-direction: column; }
+    .admin-sidebar { width: 100%; min-height: 0; }
+}
+
+
+/* Top bar: fixed-width flanks so the centre search is genuinely centred. */
+.admin-topbar-brand   { width: 200px; flex-shrink: 0; }
+.admin-topbar-actions { width: 200px; flex-shrink: 0; justify-content: flex-end; }
+.admin-search         { width: 100%; max-width: 560px; }
+@media (max-width: 768px) {
+    .admin-topbar-brand, .admin-topbar-actions { width: auto; }
+    .admin-search { max-width: none; margin: 0 0.5rem; }
+}

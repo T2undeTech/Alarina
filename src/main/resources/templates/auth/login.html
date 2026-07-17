@@ -53,6 +53,12 @@
                         <i class="bi bi-check-circle-fill"></i>
                         <span>You have been logged out successfully.</span>
                     </div>
+                    <!-- Email changed: signed out so the new email can be used to log in. -->
+                    <div th:if="${param.emailChanged}"
+                         class="alert alert-alarina-info d-flex align-items-center gap-2 py-2">
+                        <i class="bi bi-info-circle-fill"></i>
+                        <span>Your email was changed. Please sign in with your new email.</span>
+                    </div>
 
                     <!-- Flash success (e.g. from successful registration) -->
                     <div th:if="${successMessage}"
