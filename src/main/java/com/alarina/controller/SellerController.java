@@ -109,13 +109,24 @@ public class SellerController {
         long completedCount = transactions.stream()
                 .filter(t -> t.getStatus() == TransactionStatus.COMPLETED)
                 .count();
-
+        long refundedCount = transactions.stream()
+                .filter(t -> t.getStatus() == TransactionStatus.REFUNDED)
+                .count();
+        long cancelledCount = transactions.stream()
+                .filter(t -> t.getStatus() == TransactionStatus.CANCELLED)
+                .count();
+        long rejectedCount = transactions.stream()
+                .filter(t -> t.getStatus() == TransactionStatus.REJECTED)
+                .count();
         model.addAttribute("user", seller);
         model.addAttribute("transactions", transactions);
         model.addAttribute("totalCount", transactions.size());
         model.addAttribute("pendingAcceptanceCount", pendingAcceptanceCount);
         model.addAttribute("activeCount", activeCount);
         model.addAttribute("completedCount", completedCount);
+        model.addAttribute("refundedCount", refundedCount);
+        model.addAttribute("cancelledCount", cancelledCount);
+        model.addAttribute("rejectedCount", rejectedCount);
         model.addAttribute("overlayMap", buildOverlayMap(seller));
         return "seller/dashboard";
     }
