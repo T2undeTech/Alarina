@@ -73,6 +73,9 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Lo
      */
     long countByStatus(ReturnStatus status);
 
+    /** Count returns across several statuses at once — the "open returns" tile. */
+    long countByStatusIn(java.util.Collection<ReturnStatus> statuses);
+
     /**
      * All return requests, newest first, with the transaction and its buyer/
      * seller eagerly fetched — powers the admin returns oversight table under

@@ -189,6 +189,13 @@ public class FraudReportService {
         return fraudReportRepository.countByReported(user);
     }
 
+    /** How many reports are still open (OPEN or UNDER_REVIEW) — the dashboard tile. */
+    @Transactional(readOnly = true)
+    public long openReportCount() {
+        return fraudReportRepository.countByStatusIn(
+                java.util.EnumSet.of(FraudReportStatus.OPEN, FraudReportStatus.UNDER_REVIEW));
+    }
+
     /** How many reports this user has filed — spots a serial false-reporter. */
     @Transactional(readOnly = true)
     public long countFiledBy(User user) {

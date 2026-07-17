@@ -101,6 +101,15 @@ public class AdminController {
     private static final java.util.Set<DisputeStatus> OPEN_DISPUTE_STATUSES =
             EnumSet.of(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW, DisputeStatus.DEFERRED);
 
+    /**
+     * The return statuses that count as "open" — the return is still in
+     * progress. Excludes the terminals (COMPLETED, REJECTED, VOIDED,
+     * SELLER_FORFEITED) and ESCALATED (which is counted as an open DISPUTE, not
+     * an open return, to avoid double-counting the same case).
+     */
+    private static final java.util.Set<ReturnStatus> OPEN_RETURN_STATUSES =
+            EnumSet.of(ReturnStatus.REQUESTED, ReturnStatus.ACCEPTED, ReturnStatus.IN_TRANSIT);
+
     public AdminController(KycService kycService, DisputeService disputeService,
                            ReturnService returnService,
                            EvidenceService evidenceService,
@@ -137,26 +146,15 @@ public class AdminController {
                             Model model) {
         model.addAttribute("user", principal.getUser());
         model.addAttribute("pendingKycCount", kycService.getPending().size());
+        model.addAttribute("openDisputeCount",
+                disputeRepository.countByStatusIn(OPEN_DISPUTE_STATUSES));
+        model.addAttribute("openReturnCount",
+                returnRequestRepository.countByStatusIn(OPEN_RETURN_STATUSES));
+        model.addAttribute("openFraudCount", fraudReportService.openReportCount());
         return "admin/dashboard";
     }
 
     // ── Admin statistics dashboard ───────────────────────────────────────
-
-    /**
-     * The statistics page itself. Renders immediately with spinner
-     * placeholders; the charts and money cards are filled in by a background
-     * fetch to /admin/stats/data (below). The two counts that are cheap and
-     * always needed (open disputes, pending KYC) are passed straight in.
-     */
-    @GetMapping("/stats")
-    public String stats(@AuthenticationPrincipal UserPrincipal principal,
-                        Model model) {
-        long openDisputes = disputeRepository.countByStatusIn(OPEN_DISPUTE_STATUSES);
-        model.addAttribute("user", principal.getUser());
-        model.addAttribute("openDisputeCount", openDisputes);
-        model.addAttribute("pendingKycCount", kycService.getPending().size());
-        return "admin/stats";
-    }
 
     /**
      * JSON data feed for the statistics charts, fetched by JavaScript after the
