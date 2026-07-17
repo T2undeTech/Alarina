@@ -154,6 +154,35 @@ public class AdminController {
         return "admin/dashboard";
     }
 
+    /**
+     * Admin transaction search (the top-bar box). Matches the term against
+     * item title, both parties' names and emails, and the exact transaction ID
+     * when the term is numeric. Results are rich rows only — there is no admin
+     * single-transaction page to link to, so an admin who needs to act reaches
+     * a transaction through its dispute or return.
+     */
+    @GetMapping("/search")
+    public String search(@RequestParam(required = false) String q,
+                         @AuthenticationPrincipal UserPrincipal principal,
+                         Model model) {
+        model.addAttribute("user", principal.getUser());
+        String term = (q != null) ? q.trim() : "";
+        model.addAttribute("searchQuery", term);
+
+        if (!term.isEmpty()) {
+            Long idTerm = null;
+            try {
+                idTerm = Long.valueOf(term);
+            } catch (NumberFormatException ignored) {
+                // term isn't a number — search the text fields only
+            }
+            model.addAttribute("results", transactionRepository.searchTransactions(term, idTerm));
+        } else {
+            model.addAttribute("results", java.util.List.of());
+        }
+        return "admin/search-results";
+    }
+
     // ── Admin statistics dashboard ───────────────────────────────────────
 
     /**

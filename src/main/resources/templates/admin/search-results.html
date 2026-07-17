@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Search — Alarina Admin')}"></head>
+<body class="bg-light"
+      th:with="fmt=${T(java.time.format.DateTimeFormatter).ofPattern('dd MMM yyyy, HH:mm').withZone(T(java.time.ZoneId).of('Africa/Lagos'))}">
+
+<div th:replace="~{common/admin-layout :: shell('')}"></div>
+
+<div th:replace="~{common/flash :: messages}"></div>
+
+<div class="page-title-bar mb-4">
+    <h2><i class="bi bi-search me-2"></i>Transaction Search</h2>
+    <p class="mb-0 text-white-50"
+       th:if="${searchQuery != null and !searchQuery.isEmpty()}"
+       th:text="${results.size()} + ' result(s) for &quot;' + ${searchQuery} + '&quot;'">results</p>
+    <p class="mb-0 text-white-50" th:unless="${searchQuery != null and !searchQuery.isEmpty()}">
+        Type in the search box above to find a transaction.
+    </p>
+</div>
+
+<!-- Empty query -->
+<div th:if="${searchQuery == null or searchQuery.isEmpty()}" class="alarina-card p-5 text-center text-muted">
+    <i class="bi bi-search fs-1 d-block mb-3"></i>
+    Search by transaction ID, item title, or a party's name or email.
+</div>
+
+<!-- No results -->
+<div th:if="${searchQuery != null and !searchQuery.isEmpty() and results.isEmpty()}"
+     class="alarina-card p-5 text-center text-muted">
+    <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+    No transactions found for "<span th:text="${searchQuery}">term</span>".
+</div>
+
+<!-- Results -->
+<div th:if="${!results.isEmpty()}" class="alarina-card p-4">
+    <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead>
+            <tr class="text-muted small text-uppercase">
+                <th scope="col">ID</th>
+                <th scope="col">Item</th>
+                <th scope="col">Buyer</th>
+                <th scope="col">Seller</th>
+                <th scope="col" class="text-end">Amount</th>
+                <th scope="col">Status</th>
+                <th scope="col">Created</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="t : ${results}">
+                <td class="fw-semibold" th:text="${t.id}">0</td>
+                <td th:text="${t.itemTitle}">Item</td>
+                <td>
+                    <div class="small fw-semibold" th:text="${t.buyer.fullName}">Buyer</div>
+                    <div class="small text-muted" th:text="${t.buyer.email}">email</div>
+                </td>
+                <td>
+                    <div class="small fw-semibold" th:text="${t.seller.fullName}">Seller</div>
+                    <div class="small text-muted" th:text="${t.seller.email}">email</div>
+                </td>
+                <td class="text-end fw-semibold"
+                    th:text="'NGN ' + ${#numbers.formatDecimal(t.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
+                    NGN 0.00
+                </td>
+                <td>
+                        <span class="badge"
+                              th:classappend="'status-' + ${#strings.toLowerCase(t.status)}"
+                              th:text="${t.status}">STATUS</span>
+                </td>
+                <td class="small text-muted" th:text="${fmt.format(t.createdAt)}">date</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div th:replace="~{common/admin-layout :: shell-close}"></div>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>

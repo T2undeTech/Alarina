@@ -87,4 +87,27 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
      */
     @Query("SELECT SUM(t.escrowFee) FROM Transaction t WHERE t.status = :status")
     BigDecimal sumEscrowFeeByStatus(@Param("status") TransactionStatus status);
+
+    /**
+     * Admin transaction search. Matches the term against the item title and
+     * both parties' names and emails (case-insensitive, partial), OR the exact
+     * numeric transaction ID when the term parses as a number (idTerm is that
+     * parsed value, or null when the term isn't numeric). Buyer and seller are
+     * eager-fetched so the results page can show their names outside the
+     * transactional boundary (OSIV is disabled). Newest first.
+     *
+     * <p>A LIKE search is unindexed and fine at the current scale; if the table
+     * grows very large this is the place to revisit (e.g. a full-text index).
+     */
+    @EntityGraph(attributePaths = {"buyer", "seller"})
+    @Query("SELECT t FROM Transaction t "
+            + "WHERE (:idTerm IS NOT NULL AND t.id = :idTerm) "
+            + "   OR LOWER(t.itemTitle)      LIKE LOWER(CONCAT('%', :term, '%')) "
+            + "   OR LOWER(t.buyer.fullName)  LIKE LOWER(CONCAT('%', :term, '%')) "
+            + "   OR LOWER(t.seller.fullName) LIKE LOWER(CONCAT('%', :term, '%')) "
+            + "   OR LOWER(t.buyer.email)     LIKE LOWER(CONCAT('%', :term, '%')) "
+            + "   OR LOWER(t.seller.email)    LIKE LOWER(CONCAT('%', :term, '%')) "
+            + "ORDER BY t.createdAt DESC")
+    List<Transaction> searchTransactions(@Param("term") String term,
+                                         @Param("idTerm") Long idTerm);
 }
