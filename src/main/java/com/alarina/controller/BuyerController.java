@@ -173,7 +173,19 @@ public class BuyerController {
                     "Transaction ID: " + created.getId() + " created and sent to "
                             + created.getSeller().getFullName() + " for acceptance.");
             return "redirect:/buyer/dashboard";
-        } catch (EntityValidationException | InvalidStateException e) {
+        } catch (EntityValidationException e) {
+            model.addAttribute("user", buyer);
+            model.addAttribute("sellers", verifiedSellers());
+            if (e.getField() != null) {
+                // The service named the field this rule concerns, so the message
+                // is shown under that input rather than as a page-level banner.
+                // The rule itself stays defined once, in the service.
+                bindingResult.rejectValue(e.getField(), "invalid", e.getMessage());
+            } else {
+                model.addAttribute("errorMessage", e.getMessage());
+            }
+            return "buyer/transaction-new";
+        } catch (InvalidStateException e) {
             model.addAttribute("user", buyer);
             model.addAttribute("sellers", verifiedSellers());
             model.addAttribute("errorMessage", e.getMessage());

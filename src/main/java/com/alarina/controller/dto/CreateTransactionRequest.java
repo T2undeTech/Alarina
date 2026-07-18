@@ -20,24 +20,26 @@ import java.time.LocalDate;
  */
 public record CreateTransactionRequest(
 
-        @NotNull
+        @NotNull(message = "Please choose a seller")
         Long sellerId,
 
-        @NotBlank
+        @NotBlank(message = "Please enter an item title")
         @Size(max = 200, message = "Title must be at most 200 characters")
         String itemTitle,
 
-        @NotBlank
+        @NotBlank(message = "Please describe the item")
         @Size(max = 2000, message = "Description must be at most 2000 characters")
         String itemDescription,
 
-        @NotNull
+        @NotNull(message = "Please enter the agreed amount")
+        @DecimalMin(value = "1000.00", message = "The amount must be at least NGN 1,000")
+        @DecimalMax(value = "10000000.00", message = "The amount must be at most NGN 10,000,000")
         BigDecimal agreedAmount,
 
-        @NotNull
+        @NotNull(message = "Please choose a delivery mode")
         DeliveryMode deliveryMode,
 
-        @NotNull
+        @NotNull(message = "Please choose a delivery deadline")
         @FutureOrPresent(message = "Delivery deadline cannot be in the past")
         LocalDate deliveryDeadline,
 

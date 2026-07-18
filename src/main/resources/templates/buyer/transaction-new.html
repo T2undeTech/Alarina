@@ -222,14 +222,22 @@
                     </label>
                 </div>
 
+                <div class="invalid-feedback d-block"
+                     th:if="${#fields.hasErrors('pickupType')}"
+                     th:errors="*{pickupType}">Pickup type error</div>
+
                 <label for="pickupLocation" class="form-label fw-bold">Pickup Location</label>
                 <textarea id="pickupLocation"
                           th:field="*{pickupLocation}"
                           class="form-control"
+                          th:classappend="${#fields.hasErrors('pickupLocation')} ? 'is-invalid' : ''"
                           rows="2"
                           maxlength="500"
                           placeholder="The store address, or the meeting place you've agreed — include a landmark."
                           disabled></textarea>
+                <div class="invalid-feedback d-block"
+                     th:if="${#fields.hasErrors('pickupLocation')}"
+                     th:errors="*{pickupLocation}">Pickup location error</div>
                 <div class="form-text text-muted">
                     Shown to the seller before they accept — their acceptance confirms this
                     pickup arrangement.
@@ -416,7 +424,12 @@
                 : v === 'LOCAL_DISPATCH'   ? 'Local Dispatch'
                     : v === 'PICKUP'           ? 'Buyer Pickup' : '—';
             openBtn.addEventListener('click', function() {
-                if (!createForm.checkValidity()) { createForm.reportValidity(); return; }
+                // No checkValidity() gate here on purpose. It fired the browser's
+                // own popups (the inputs still carry required/min/max even though
+                // the form is novalidate), which blocked submission before the
+                // server could return its own per-field messages. The server is
+                // the single source of validation truth: submit, and any problems
+                // come back attached to the field they belong to.
                 const mode = (document.querySelector('input[name="deliveryMode"]:checked') || {}).value;
                 setText('rvSeller', sellerSel.selectedIndex >= 0 ? sellerSel.options[sellerSel.selectedIndex].text : '—');
                 setText('rvItem', titleInput.value || '—');
