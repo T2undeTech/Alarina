@@ -98,7 +98,7 @@ public class TransactionService {
         String deliveryAddress = (request.deliveryAddress() != null && !request.deliveryAddress().isBlank())
                 ? request.deliveryAddress().trim() : null;
         if (request.deliveryMode() != DeliveryMode.PICKUP && deliveryAddress == null) {
-            throw new EntityValidationException(
+            throw EntityValidationException.forField("deliveryAddress",
                     "A delivery address is required for courier and local-dispatch deliveries.");
         }
 
@@ -116,12 +116,12 @@ public class TransactionService {
         PickupType pickupType = request.pickupType();
         if (request.deliveryMode() == DeliveryMode.PICKUP) {
             if (pickupType == null) {
-                throw new EntityValidationException(
+                throw EntityValidationException.forField("pickupType",
                         "Select how the item will be collected — at the seller's store, or at "
                                 + "an agreed meeting place.");
             }
             if (pickupLocation == null) {
-                throw new EntityValidationException(
+                throw EntityValidationException.forField("pickupLocation",
                         "A pickup location is required — the store address, or the meeting "
                                 + "place you've agreed.");
             }
