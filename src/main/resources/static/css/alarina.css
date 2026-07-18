@@ -216,3 +216,29 @@
     .admin-topbar-brand, .admin-topbar-actions { width: auto; }
     .admin-search { max-width: none; margin: 0 0.5rem; }
 }
+
+
+
+
+/* ── Page width ───────────────────────────────────────────────────────
+   Buyer and seller pages set their content width with one of these
+   classes instead of an inline style, so the values live in one place.
+   They replace Bootstrap's .container (which sets its own max-width per
+   breakpoint) and carry the same centring and gutters themselves.
+
+   wide     — dashboards and other table-heavy pages that need the room.
+   standard — a column of cards; wider than this and lines of text get
+              tight to read.
+   narrow   — forms, where stretching the fields helps nobody. */
+.page-wide,
+.page-standard,
+.page-narrow {
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+}
+.page-wide     { max-width: 1400px; }
+.page-standard { max-width: 1000px; }
+.page-narrow   { max-width: 800px; }
