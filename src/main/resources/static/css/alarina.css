@@ -210,7 +210,9 @@
 
 /* Top bar: fixed-width flanks so the centre search is genuinely centred. */
 .admin-topbar-brand   { width: 200px; flex-shrink: 0; }
-.admin-topbar-actions { width: 200px; flex-shrink: 0; justify-content: flex-end; }
+/* The notification badge overhangs its icon's top-right corner, so the bar
+   needs a little room past the icon for it to sit in. */
+.admin-topbar-actions { width: 200px; flex-shrink: 0; justify-content: flex-end; padding-right: 0.75rem; }
 .admin-search         { width: 100%; max-width: 560px; }
 @media (max-width: 768px) {
     .admin-topbar-brand, .admin-topbar-actions { width: auto; }
