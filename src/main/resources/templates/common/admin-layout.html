@@ -32,34 +32,20 @@
          truly centred, actions hard-right. -->
     <header class="admin-topbar d-flex align-items-center px-3 px-lg-4 bg-alarina-navy sticky-top">
 
-        <!-- Left: brand (fixed width so the centre search stays centred) -->
-        <a class="navbar-brand fw-bold fs-5 text-alarina-gold mb-0 admin-topbar-brand" href="/admin/dashboard">
-            <i class="bi bi-shield-lock-fill me-1"></i>Alarina
-        </a>
+        <!-- Left: brand (fixed width so the centre search stays centred).
+             Shared fragment, so the link follows the viewer's role. -->
+        <div class="admin-topbar-brand">
+            <th:block th:replace="~{common/chrome :: brand('navbar-brand fw-bold fs-5 text-alarina-gold mb-0')}"></th:block>
+        </div>
 
         <!-- Centre: real transaction search (wired in Batch D). GET so results
              are shareable and back-button friendly. -->
-        <form class="admin-search mx-auto" method="get" th:action="@{/admin/search}">
-            <div class="input-group input-group-sm">
-                <span class="input-group-text bg-white border-end-0">
-                    <i class="bi bi-search text-muted"></i>
-                </span>
-                <input type="text" name="q" class="form-control border-start-0"
-                       placeholder="Search transactions by ID, item, or party…"
-                       th:value="${searchQuery}">
-            </div>
-        </form>
+        <th:block th:replace="~{common/chrome :: search(@{/admin/search}, 'Search transactions by ID, item, or party…')}"></th:block>
 
         <!-- Right: mail/notifications icon. Logout now lives in the sidebar-
              bottom profile dropdown, not here. -->
         <div class="d-flex align-items-center gap-3 admin-topbar-actions">
-            <a href="/notifications" class="position-relative text-decoration-none text-white"
-               title="Notifications and messages">
-                <i class="bi bi-envelope fs-5"></i>
-                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-alarina-gold text-dark"
-                      th:if="${unreadCount != null and unreadCount > 0}"
-                      th:text="${unreadCount}">0</span>
-            </a>
+            <th:block th:replace="~{common/chrome :: notification-bell('bi-envelope', 'text-decoration-none text-white')}"></th:block>
         </div>
     </header>
 
