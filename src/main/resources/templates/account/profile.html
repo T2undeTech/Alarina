@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('My Profile — Alarina')}"></head>
+<body class="bg-light d-flex flex-column min-vh-100">
+
+<div th:replace="~{common/layout :: navbar}"></div>
+
+<main class="page-standard py-4 flex-grow-1">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-gear me-2"></i>Settings</h2>
+        <p class="mb-0 text-white-50">Your profile and account details.</p>
+    </div>
+
+    <div th:replace="~{account/settings-nav :: nav('profile')}"></div>
+
+    <div class="alarina-card p-4">
+        <h5 class="mb-3"><i class="bi bi-person me-2"></i>My Profile</h5>
+        <form th:action="@{/account/profile}" method="post">
+
+            <div class="mb-3">
+                <label for="fullName" class="form-label small fw-semibold">Full name</label>
+                <input type="text" id="fullName" name="fullName" class="form-control"
+                       th:value="${user.fullName}" required>
+            </div>
+
+            <div class="mb-3">
+                <label for="phoneNumber" class="form-label small fw-semibold">Phone number</label>
+                <input type="text" id="phoneNumber" name="phoneNumber" class="form-control"
+                       th:value="${user.phoneNumber}" required>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label small fw-semibold">Email</label>
+                <input type="text" class="form-control" th:value="${user.email}" disabled>
+                <div class="form-text">
+                    To change your email, go to <a th:href="@{/account/security}">Security</a>.
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label small fw-semibold">Identity verification</label>
+                <div th:switch="${user.kycStatus.name()}">
+                    <span th:case="'VERIFIED'" class="badge bg-success">Verified</span>
+                    <span th:case="'PENDING'" class="badge bg-warning text-dark">Awaiting review</span>
+                    <span th:case="'REJECTED'" class="badge bg-danger">Not accepted — please resubmit</span>
+                    <span th:case="*" class="badge bg-secondary">Not submitted</span>
+                </div>
+                <a th:href="@{/kyc}" class="small">View verification</a>
+            </div>
+
+            <button type="submit" class="btn btn-alarina-primary">
+                <i class="bi bi-check-lg me-1"></i>Save changes
+            </button>
+        </form>
+    </div>
+
+</main>
+
+<div th:replace="~{common/layout :: footer}"></div>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>
