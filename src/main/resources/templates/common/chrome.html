@@ -1,0 +1,89 @@
+<!--
+  Shared chrome fragments — src/main/resources/templates/common/chrome.html
+
+  Pieces of page furniture that carry real behaviour and so must exist in one
+  place: the notification count, the moderation banner, the brand's role-aware
+  target. Each shell (admin's, and the buyer/seller one) composes these rather
+  than keeping its own copy, so a fix to any of them reaches every role.
+
+  What is NOT here: the sidebar's link list, and anything a shell legitimately
+  differs on. Those are the shells' own business.
+-->
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+
+<!-- Brand. Links to the viewer's own home rather than a fixed URL: a signed-in
+     user clicking the logo should land on their dashboard, not the login page.
+     One link per role, plus a plain link to the landing page for visitors.
+     Only one renders for any given viewer. -->
+<th:block th:fragment="brand(cssClass)">
+    <a sec:authorize="hasRole('BUYER')"
+       th:class="${cssClass}" href="/buyer/dashboard">
+        <i class="bi bi-shield-lock-fill me-1"></i>Alarina
+    </a>
+    <a sec:authorize="hasRole('SELLER')"
+       th:class="${cssClass}" href="/seller/dashboard">
+        <i class="bi bi-shield-lock-fill me-1"></i>Alarina
+    </a>
+    <a sec:authorize="hasRole('ADMIN')"
+       th:class="${cssClass}" href="/admin/dashboard">
+        <i class="bi bi-shield-lock-fill me-1"></i>Alarina
+    </a>
+    <a sec:authorize="!isAuthenticated()"
+       th:class="${cssClass}" href="/">
+        <i class="bi bi-shield-lock-fill me-1"></i>Alarina
+    </a>
+</th:block>
+
+<!-- Notification indicator. The unread count comes from the model attribute
+     every page supplies; the icon differs by shell (a bell in the buyer and
+     seller bar, an envelope in the admin one), so it is a parameter. The badge
+     is positioned against the link itself, which is why the link is
+     inline-block - otherwise the badge anchors to a box taller than the icon
+     and floats above it. -->
+<th:block th:fragment="notification-bell(iconClass, linkClass)">
+    <a th:class="${linkClass} + ' position-relative d-inline-block'"
+       href="/notifications" title="Notifications">
+        <i th:class="'bi ' + ${iconClass} + ' fs-5'"></i>
+        <span class="position-absolute badge rounded-pill bg-alarina-gold text-dark"
+              style="top: 0.35rem; left: 1.4rem;"
+              th:if="${unreadCount != null and unreadCount > 0}"
+              th:text="${unreadCount}">0</span>
+    </a>
+</th:block>
+
+<!-- Transaction search box. The chrome is shared; where it posts is not, so
+     the caller passes an already-resolved URL. GET, so results are shareable
+     and the back button behaves. -->
+<th:block th:fragment="search(action, placeholder)">
+    <form class="admin-search mx-auto" method="get" th:action="${action}">
+        <div class="input-group input-group-sm">
+            <span class="input-group-text bg-white border-end-0">
+                <i class="bi bi-search text-muted"></i>
+            </span>
+            <input type="text" name="q" class="form-control border-start-0"
+                   th:placeholder="${placeholder}"
+                   th:value="${searchQuery}">
+        </div>
+    </form>
+</th:block>
+
+<!-- Moderation banner, shown to a user who is currently restricted or
+     suspended. myBlockReason is supplied globally by ModerationBannerAdvice
+     from the same predicate the transaction gates use, so what the user is
+     told and what the system enforces cannot disagree. Renders nothing in the
+     normal case.
+
+     This lives here rather than inside one shell because every shell needs it:
+     a restricted user must be told so on whatever page they are looking at. -->
+<th:block th:fragment="moderation-banner">
+    <div th:if="${myBlockReason != null}"
+         class="alert alert-warning border-0 rounded-0 mb-0 text-center" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+        <span th:text="${myBlockReason}">Your account is currently restricted.</span>
+    </div>
+</th:block>
+
+</body>
+</html>
