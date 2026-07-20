@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{common/layout :: head('New Transaction')}"></head>
-<body class="d-flex flex-column min-vh-100">
+<body class="bg-light">
 
-<div th:replace="~{common/layout :: navbar}"></div>
+<div th:replace="~{common/app-shell :: shell('new')}"></div>
 
-<main class="page-narrow py-4 flex-grow-1">
+<div class="page-narrow">
 
     <div th:replace="~{common/flash :: messages}"></div>
 
@@ -329,9 +329,9 @@
         </div>
     </div>
 
-</main>
+</div>
 
-<div th:replace="~{common/layout :: footer}"></div>
+<div th:replace="~{common/app-shell :: shell-close}"></div>
 <div th:replace="~{common/layout :: scripts}"></div>
 
 <script>

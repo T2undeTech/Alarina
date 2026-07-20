@@ -3,11 +3,9 @@
       xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{common/layout :: head('Transaction — Alarina')}"></head>
-<body class="bg-light d-flex flex-column min-vh-100">
+<body class="bg-light">
 
-<div th:replace="~{common/layout :: navbar}"></div>
-
-<main class="page-standard py-4 flex-grow-1">
+<div th:replace="~{common/app-shell :: shell('dashboard')}"></div>
 
     <!-- Flash messages (success / error from redirected actions) -->
     <div th:replace="~{common/flash :: messages}"></div>
@@ -2005,7 +2003,7 @@
         </ul>
     </div>
 
-</main>
+<div th:replace="~{common/app-shell :: shell-close}"></div>
 
 <!-- Proof-upload (Batch 7): live file-size feedback on every evidence upload
      form on this page. On picking a file, the hint line under the input shows
@@ -2066,7 +2064,6 @@
     })();
 </script>
 
-<footer th:replace="~{common/layout :: footer}"></footer>
 <div th:replace="~{common/layout :: scripts}"></div>
 
 </body>

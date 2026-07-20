@@ -30,11 +30,11 @@
 
     <!-- Top bar: navy, matching the rest of the app. Brand hard-left, search
          truly centred, actions hard-right. -->
-    <header class="admin-topbar d-flex align-items-center px-3 px-lg-4 bg-alarina-navy sticky-top">
+    <header class="app-topbar d-flex align-items-center px-3 px-lg-4 bg-alarina-navy sticky-top">
 
         <!-- Left: brand (fixed width so the centre search stays centred).
              Shared fragment, so the link follows the viewer's role. -->
-        <div class="admin-topbar-brand">
+        <div class="app-topbar-brand">
             <th:block th:replace="~{common/chrome :: brand('navbar-brand fw-bold fs-5 text-alarina-gold mb-0')}"></th:block>
         </div>
 
@@ -44,51 +44,51 @@
 
         <!-- Right: mail/notifications icon. Logout now lives in the sidebar-
              bottom profile dropdown, not here. -->
-        <div class="d-flex align-items-center gap-3 admin-topbar-actions">
+        <div class="d-flex align-items-center gap-3 app-topbar-actions">
             <th:block th:replace="~{common/chrome :: notification-bell('bi-envelope', 'text-decoration-none text-white')}"></th:block>
         </div>
     </header>
 
     <!-- Body: sidebar + content region -->
-    <div class="admin-body d-flex">
+    <div class="app-body d-flex">
 
         <!-- Sidebar -->
-        <nav class="admin-sidebar bg-white border-end p-3 d-flex flex-column">
+        <nav class="app-sidebar bg-white border-end p-3 d-flex flex-column">
             <div class="text-muted small text-uppercase fw-semibold mb-2 px-2">Admin</div>
             <ul class="nav flex-column gap-1">
                 <li class="nav-item">
-                    <a th:href="@{/admin/dashboard}" class="nav-link admin-nav-link"
+                    <a th:href="@{/admin/dashboard}" class="nav-link app-nav-link"
                        th:classappend="${active == 'dashboard'} ? 'active'">
                         <i class="bi bi-speedometer2 me-2"></i>Dashboard
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a th:href="@{/admin/users}" class="nav-link admin-nav-link"
+                    <a th:href="@{/admin/users}" class="nav-link app-nav-link"
                        th:classappend="${active == 'users'} ? 'active'">
                         <i class="bi bi-people me-2"></i>User Management
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a th:href="@{/admin/disputes}" class="nav-link admin-nav-link"
+                    <a th:href="@{/admin/disputes}" class="nav-link app-nav-link"
                        th:classappend="${active == 'disputes'} ? 'active'">
                         <i class="bi bi-exclamation-diamond me-2"></i>Dispute Resolution
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a th:href="@{/admin/fraud}" class="nav-link admin-nav-link"
+                    <a th:href="@{/admin/fraud}" class="nav-link app-nav-link"
                        th:classappend="${active == 'fraud'} ? 'active'">
                         <i class="bi bi-flag me-2"></i>Fraud Reports
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a th:href="@{/admin/kyc/queue}" class="nav-link admin-nav-link"
+                    <a th:href="@{/admin/kyc/queue}" class="nav-link app-nav-link"
                        th:classappend="${active == 'kyc'} ? 'active'">
                         <i class="bi bi-person-check me-2"></i>KYC Review Queue
                     </a>
                 </li>
 
                 <li class="nav-item">
-                    <a th:href="@{/admin/returns}" class="nav-link admin-nav-link"
+                    <a th:href="@{/admin/returns}" class="nav-link app-nav-link"
                        th:classappend="${active == 'returns'} ? 'active'">
                         <i class="bi bi-arrow-return-left me-2"></i>Return Cases
                     </a>
@@ -126,7 +126,7 @@
 
         <!-- Content region opens here; the page fills it, then shell-close
              closes these divs. -->
-        <main class="admin-main flex-grow-1 p-3 p-lg-4">
+        <main class="app-main flex-grow-1 p-3 p-lg-4">
 </th:block>
 
 <!-- The frame's CLOSING half: closes <main>, adds the shared footer inside the
