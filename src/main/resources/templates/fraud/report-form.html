@@ -3,11 +3,9 @@
       xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{common/layout :: head('Report Fraud — Alarina')}"></head>
-<body class="bg-light d-flex flex-column min-vh-100">
-
-<div th:replace="~{common/layout :: navbar}"></div>
-
-<main class="container py-4 flex-grow-1" style="max-width: 620px;">
+<body class="bg-light">
+<div th:replace="~{common/app-shell :: shell('')}"></div>
+<div class="page-narrow">
 
     <div th:replace="~{common/flash :: messages}"></div>
 
@@ -101,9 +99,9 @@
         </form>
     </div>
 
-</main>
+</div>
 
-<footer th:replace="~{common/layout :: footer}"></footer>
+<div th:replace="~{common/app-shell :: shell-close}"></div>
 <div th:replace="~{common/layout :: scripts}"></div>
 
 </body>

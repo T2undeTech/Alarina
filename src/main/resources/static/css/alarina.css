@@ -157,20 +157,17 @@
 
 
 /* ── App shell layout ─────────────────────────────────────────────────
-   Shared by the admin shell and the buyer/seller shell. The .app-* names
-   are the real ones; the .admin-* names are kept alongside them only
-   until the admin shell's markup is renamed, which happens in the same
-   step that retrofits the buyer and seller pages. They must stay
-   identical while both exist - a rule added under one name only would
-   split the two shells apart silently. */
-.app-topbar, .admin-topbar {
+   Shared by both shells - the admin one and the buyer/seller one. They
+   are separate templates because their contents differ, but the frame
+   they sit in is the same, so a fix here reaches both. */
+.app-topbar {
     height: 56px;
     z-index: 1030;
 }
-.app-body, .admin-body {
+.app-body {
     min-height: calc(100vh - 56px);
 }
-.app-sidebar, .admin-sidebar {
+.app-sidebar {
     width: 240px;
     flex-shrink: 0;
     /* Stay in view while the content scrolls. Sticky (not fixed) keeps the
@@ -184,7 +181,7 @@
     height: calc(100vh - 56px);
     overflow-y: auto;
 }
-.app-main, .admin-main {
+.app-main {
     min-width: 0; /* let content shrink instead of overflowing */
     background-color: #f8f9fa;
     /* Full-height flex column so a short page still pushes the footer to the
@@ -193,32 +190,32 @@
     flex-direction: column;
     min-height: calc(100vh - 56px);
 }
-.app-nav-link, .admin-nav-link {
+.app-nav-link {
     color: #495057;
     border-radius: 0.375rem;
     padding: 0.5rem 0.75rem;
     font-size: 0.95rem;
 }
-.app-nav-link:hover, .admin-nav-link:hover {
+.app-nav-link:hover {
     background-color: rgba(0, 0, 0, 0.04);
     color: #212529;
 }
-.app-nav-link.active, .admin-nav-link.active {
+.app-nav-link.active {
     background-color: var(--alarina-navy);
     color: #fff;
 }
 /* On small screens the sidebar stacks above content. */
 @media (max-width: 768px) {
-    .app-body, .admin-body { flex-direction: column; }
-    .app-sidebar, .admin-sidebar { width: 100%; min-height: 0; }
+    .app-body { flex-direction: column; }
+    .app-sidebar { width: 100%; min-height: 0; }
 }
 
 
 /* Top bar: fixed-width flanks so the centre search is genuinely centred. */
-.app-topbar-brand, .admin-topbar-brand   { width: 200px; flex-shrink: 0; }
+.app-topbar-brand   { width: 200px; flex-shrink: 0; }
 /* The notification badge overhangs its icon's top-right corner, so the bar
    needs a little room past the icon for it to sit in. */
-.app-topbar-actions, .admin-topbar-actions { width: 200px; flex-shrink: 0; justify-content: flex-end; padding-right: 0.75rem; }
+.app-topbar-actions { width: 200px; flex-shrink: 0; justify-content: flex-end; padding-right: 0.75rem; }
 .admin-search         { width: 100%; max-width: 560px; }
 @media (max-width: 768px) {
     .app-topbar-brand, .app-topbar-actions,
@@ -250,4 +247,4 @@
 }
 .page-wide     { max-width: 1400px; }
 .page-standard { max-width: 1000px; }
-.page-narrow   { max-width: 800px; }
+.page-narrow   { max-width: 900px; }
