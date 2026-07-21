@@ -26,10 +26,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * <p>The user is taken from the security principal, never from the request,
  * so there is no way to edit someone else's account by changing a parameter.
  *
- * <p>Admins currently have their own copy of these pages under /admin/account
- * so they render inside the admin layout. That copy is scheduled to be
- * retired in favour of this one when the buyer and seller layouts are
- * reworked.
+ * <p>Every role uses these pages, including admins - the page picks whichever
+ * shell suits the viewer, so there is one implementation rather than one per
+ * role.
  */
 @Controller
 @RequestMapping("/account")
