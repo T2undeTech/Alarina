@@ -3,9 +3,13 @@
       xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{common/layout :: head('Notifications — Alarina')}"></head>
-<body class="bg-light d-flex flex-column min-vh-100">
-<div th:replace="~{common/layout :: navbar}"></div>
-<main class="container py-4 flex-grow-1">
+<body class="bg-light">
+<!-- A page any role can reach, so it opens whichever shell suits the viewer.
+     The two shells are separate templates; only one of these renders. -->
+<div sec:authorize="hasRole('ADMIN')"
+     th:replace="~{common/admin-layout :: shell('')}"></div>
+<div sec:authorize="!hasRole('ADMIN')"
+     th:replace="~{common/app-shell :: shell('notifications')}"></div>
 
     <!-- Flash messages (delete / mark-all confirmations) -->
     <div th:replace="~{common/flash :: messages}"></div>
@@ -75,9 +79,10 @@
             </div>
         </div>
     </div>
-</main>
-
-<footer th:replace="~{common/layout :: footer}"></footer>
+<div sec:authorize="hasRole('ADMIN')"
+     th:replace="~{common/admin-layout :: shell-close}"></div>
+<div sec:authorize="!hasRole('ADMIN')"
+     th:replace="~{common/app-shell :: shell-close}"></div>
 <div th:replace="~{common/layout :: scripts}"></div>
 
 </body>

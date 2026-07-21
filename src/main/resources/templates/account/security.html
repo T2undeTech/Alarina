@@ -3,11 +3,14 @@
       xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{common/layout :: head('Security — Alarina')}"></head>
-<body class="bg-light d-flex flex-column min-vh-100">
+<body class="bg-light">
 
-<div th:replace="~{common/layout :: navbar}"></div>
+<div sec:authorize="hasRole('ADMIN')"
+     th:replace="~{common/admin-layout :: shell('')}"></div>
+<div sec:authorize="!hasRole('ADMIN')"
+     th:replace="~{common/app-shell :: shell('account')}"></div>
 
-<main class="page-standard py-4 flex-grow-1">
+<div class="page-standard">
 
     <div th:replace="~{common/flash :: messages}"></div>
 
@@ -70,9 +73,12 @@
         </form>
     </div>
 
-</main>
+</div>
 
-<div th:replace="~{common/layout :: footer}"></div>
+<div sec:authorize="hasRole('ADMIN')"
+     th:replace="~{common/admin-layout :: shell-close}"></div>
+<div sec:authorize="!hasRole('ADMIN')"
+     th:replace="~{common/app-shell :: shell-close}"></div>
 <div th:replace="~{common/layout :: scripts}"></div>
 
 </body>
