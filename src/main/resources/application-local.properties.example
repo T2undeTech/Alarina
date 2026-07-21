@@ -1,0 +1,44 @@
+# ============================================================================
+# ALARINA - local development configuration TEMPLATE
+#
+# Copy this file to application-local.properties in the same directory and
+# fill in each value. That file is not committed; this template is.
+#
+#     cp application-local.properties.example application-local.properties
+#
+# The application will not start until every value below is set, either
+# here or as an environment variable of the same name in upper snake case
+# (for example ALARINA_JWT_SECRET). That is deliberate: a missing key
+# should stop the application, not fall back to one anybody can read.
+# ============================================================================
+
+
+# The MySQL user's password, matching spring.datasource.username in
+# application.properties.
+spring.datasource.password=
+
+# SMTP password. In development this is a Mailtrap sandbox inbox, which
+# captures mail rather than delivering it.
+spring.mail.password=
+
+# Signing key for session tokens. Must base64-decode to at least 64 bytes
+# for HS512.
+#     openssl rand -base64 64
+alarina.jwt.secret=
+
+# Encryption key for the columns holding identity numbers and rating
+# comments. Must base64-decode to exactly 32 bytes; the application
+# checks this at startup and refuses to run otherwise.
+#     openssl rand -base64 32
+#
+# Changing this key makes existing encrypted rows unreadable, so it cannot
+# be rotated without either re-encrypting that data or discarding it.
+alarina.security.aes-key=
+
+# Secret for signing and verifying message authentication codes.
+#     openssl rand -base64 48
+alarina.security.hmac-secret=
+
+# Password for the administrator account created on first startup. Used
+# only when that account does not already exist.
+alarina.admin.password=
