@@ -31,3 +31,8 @@ build/
 
 ### VS Code ###
 .vscode/
+
+
+# Local development configuration. Holds real database and mail
+# credentials and the local signing keys, so it must never be committed.
+src/main/resources/application-local.properties
