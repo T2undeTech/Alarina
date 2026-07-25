@@ -58,6 +58,14 @@ public interface UserRepository extends JpaRepository<User, Long> {
      */
     List<User> findByRole(UserRole role);
 
+    /**
+     * True if any account holds the given role. Used by DataInitializer
+     * to decide whether an administrator needs seeding - the check is on
+     * the role rather than a specific email, because an admin can change
+     * their own email address.
+     */
+    boolean existsByRole(UserRole role);
+
 
     /**
      * Find every user with a given role whose KYC is in a given state.
