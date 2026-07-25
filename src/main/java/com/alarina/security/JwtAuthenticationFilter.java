@@ -20,9 +20,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
-    private static final String AUTH_HEADER   = "Authorization";
-    private static final String BEARER_PREFIX = "Bearer ";
-    private static final String JWT_COOKIE    = "alarina_jwt";
+    private static final String JWT_COOKIE = "alarina_jwt";
 
     private final JwtService jwtService;
     private final CustomUserDetailsService userDetailsService;
@@ -39,16 +37,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             @NonNull HttpServletResponse response,
             @NonNull FilterChain filterChain) throws ServletException, IOException {
 
-        // Try cookie first (browser session via alarina_jwt), then Authorization
-        // header (REST API client via Bearer token). Either path produces the
-        // same JWT and the same downstream validation logic.
+        // Authentication is carried in the alarina_jwt HttpOnly cookie set by
+        // the web chain on login. There is no header-based path: the REST API
+        // that once accepted Bearer tokens was retired, so this filter serves
+        // the cookie-authenticated web chain only.
         String token = extractJwtFromCookie(request);
-        if (token == null) {
-            final String authHeader = request.getHeader(AUTH_HEADER);
-            if (authHeader != null && authHeader.startsWith(BEARER_PREFIX)) {
-                token = authHeader.substring(BEARER_PREFIX.length());
-            }
-        }
 
         // No JWT in either location → not our concern, continue the filter chain.
         // SecurityConfig / WebSecurityConfig will handle the unauthenticated request.
@@ -89,8 +82,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     /**
      * Reads the JWT from the 'alarina_jwt' HttpOnly cookie set by the
      * web chain's JwtCookieAuthenticationSuccessHandler. Returns null
-     * if no such cookie is present (e.g. for REST API requests using
-     * the Authorization header instead).
+     * if no such cookie is present.
      */
     private String extractJwtFromCookie(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
