@@ -5,11 +5,11 @@ import com.alarina.model.entity.InviteLink;
 import com.alarina.model.entity.User;
 import com.alarina.repository.InviteLinkRepository;
 import com.alarina.repository.UserRepository;
-import com.alarina.util.HmacUtil;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.security.SecureRandom;
+import java.util.HexFormat;
 import java.util.Optional;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,25 +42,24 @@ public class InviteService {
     /** How long a link stays valid after creation. */
     private static final int EXPIRY_HOURS = 72;
 
-    /** Length of the human-shareable portion of the token, in hex chars. */
-    private static final int TOKEN_LENGTH = 32;
+    /** Random bytes per token. 16 bytes formats to 32 hex chars. */
+    private static final int TOKEN_BYTES = 16;
+
+    private static final SecureRandom TOKEN_RNG = new SecureRandom();
 
     private final InviteLinkRepository inviteLinkRepository;
     private final TransactionInviteRepository transactionInviteRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
-    private final String hmacSecret;
 
     public InviteService(InviteLinkRepository inviteLinkRepository,
                          TransactionInviteRepository transactionInviteRepository,
                          UserRepository userRepository,
-                         NotificationService notificationService,
-                         @Value("${alarina.security.hmac-secret}") String hmacSecret) {
+                         NotificationService notificationService) {
         this.inviteLinkRepository = inviteLinkRepository;
         this.transactionInviteRepository = transactionInviteRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
-        this.hmacSecret = hmacSecret;
     }
 
     // ── External invite link generation ────────────────────────────────
@@ -68,10 +67,9 @@ public class InviteService {
     /**
      * Generate a fresh single-use invite link for the given user.
      *
-     * <p>Token: 32 hex chars derived from HMAC-SHA512 of
-     * inviter_id + epoch_ms + UUID. 128 bits of entropy — collision-
-     * resistant. A defensive 5-attempt loop guards against the
-     * astronomically unlikely collision.
+     * <p>Token: 32 hex chars from 16 SecureRandom bytes - a full
+     * 128 bits of entropy. A defensive 5-attempt loop guards against
+     * the astronomically unlikely collision.
      *
      * @param inviter the authenticated user
      * @param note    optional context shown to the inviter and stored
@@ -83,7 +81,7 @@ public class InviteService {
                 .orElseThrow(() -> new EntityValidationException(
                         "Inviter not found: " + inviter.getId()));
 
-        String token = generateUniqueToken(managedInviter.getId());
+        String token = generateUniqueToken();
 
         InviteLink link = new InviteLink();
         link.setInviter(managedInviter);
@@ -98,15 +96,15 @@ public class InviteService {
         return saved;
     }
 
-    private String generateUniqueToken(Long inviterId) {
+    private String generateUniqueToken() {
         for (int attempt = 0; attempt < 5; attempt++) {
-            String seed = inviterId + ":" + Instant.now().toEpochMilli()
-                    + ":" + UUID.randomUUID();
-            String token = HmacUtil.computeHmac(seed, hmacSecret).substring(0, TOKEN_LENGTH);
+            byte[] raw = new byte[TOKEN_BYTES];
+            TOKEN_RNG.nextBytes(raw);
+            String token = HexFormat.of().formatHex(raw);
             if (inviteLinkRepository.findByToken(token).isEmpty()) {
                 return token;
             }
-            log.warn("Token collision on attempt {} — retrying", attempt);
+            log.warn("Token collision on attempt {} - retrying", attempt);
         }
         throw new IllegalStateException(
                 "Failed to generate a unique invite token after 5 attempts");

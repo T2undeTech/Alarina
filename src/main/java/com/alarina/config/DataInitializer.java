@@ -40,10 +40,29 @@ public class DataInitializer implements CommandLineRunner {
     public void run(String... args) {
         String email = adminEmail.trim().toLowerCase();
 
-        if (userRepository.existsByEmail(email)) {
-            log.info("Admin account already exists: {} - skipping seed", email);
+        // Deliberately checks the ADMIN role, not a specific email address.
+        // An admin can change their own email, and a guard that watches an
+        // editable value will let a second admin be seeded the moment the
+        // first one renames itself. That is how this platform ended up with
+        // a duplicate admin holding a password from git history.
+        //
+        // This also skips when the only admin exists but is disabled. That is
+        // intended. Recovering from an admin lockout is a deliberate operation,
+        // never an automatic one - auto-creating a privileged account as a
+        // recovery path is the same defect class this guard exists to close.
+        if (userRepository.existsByRole(UserRole.ADMIN)) {
+            log.info("An administrator account already exists - skipping seed");
             return;
         }
+
+        if (userRepository.existsByEmail(email)) {
+            log.warn("Cannot seed the first administrator: {} is already taken by a"
+                    + " non-admin account. Set alarina.admin.email to a free address.", email);
+            return;
+        }
+
+        log.warn("No administrator account found - seeding {} from"
+                + " alarina.admin.password. Change this password immediately.", email);
 
         User admin = new User();
         admin.setEmail(email);
