@@ -21,12 +21,9 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 @EnableMethodSecurity
 public class SecurityConfig {
 
-    private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JwtAuthenticationEntryPoint jwtAuthEntryPoint;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
-                          JwtAuthenticationEntryPoint jwtAuthEntryPoint) {
-        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+    public SecurityConfig(JwtAuthenticationEntryPoint jwtAuthEntryPoint) {
         this.jwtAuthEntryPoint = jwtAuthEntryPoint;
     }
 
@@ -46,14 +43,12 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/health",
                                 "/api/info",
-                                "/api/auth/**",
-                                "/actuator/**"
+                                "/actuator/health",
+                                "/actuator/info"
                         ).permitAll()
-                        .anyRequest().authenticated()
+                        .anyRequest().denyAll()
                 )
-                .exceptionHandling(ex -> ex.authenticationEntryPoint(jwtAuthEntryPoint))
-                .addFilterBefore(jwtAuthenticationFilter,
-                        UsernamePasswordAuthenticationFilter.class);
+                .exceptionHandling(ex -> ex.authenticationEntryPoint(jwtAuthEntryPoint));
 
         return http.build();
     }
@@ -74,12 +69,12 @@ public class SecurityConfig {
 
     /**
      * Disable Spring Boot's automatic servlet-filter registration of
-     * JwtAuthenticationFilter. We invoke it explicitly via .addFilterBefore()
-     * inside the SecurityFilterChain above; without this bean, Spring Boot
-     * would also auto-register it as a generic servlet filter on URL pattern
-     * "/*", causing it to fire twice per request. OncePerRequestFilter would
-     * short-circuit the duplicate work, but it's cleaner to register it once
-     * and only via the security chain.
+     * JwtAuthenticationFilter. The filter is added explicitly to the web
+     * chain via .addFilterBefore() in WebSecurityConfig; without this bean,
+     * Spring Boot would ALSO auto-register the @Component filter as a generic
+     * servlet filter on "/*", firing it twice per request. OncePerRequestFilter
+     * would short-circuit the duplicate, but registering it once via the
+     * security chain only is cleaner.
      */
     @Bean
     public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration(
