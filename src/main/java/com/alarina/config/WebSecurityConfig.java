@@ -3,6 +3,8 @@ package com.alarina.config;
 import com.alarina.security.JwtAuthenticationFilter;
 import com.alarina.security.JwtCookieAuthenticationSuccessHandler;
 import jakarta.servlet.http.Cookie;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -74,17 +76,21 @@ public class WebSecurityConfig {
     private final com.alarina.security.ModerationAwareAuthenticationFailureHandler
             moderationAwareFailureHandler;
     private final com.alarina.security.ModerationEnforcementFilter moderationEnforcementFilter;
+    private final boolean cookieSecure;
 
     public WebSecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                              JwtCookieAuthenticationSuccessHandler successHandler,
                              com.alarina.security.ModerationAwareAuthenticationFailureHandler
                                      moderationAwareFailureHandler,
                              com.alarina.security.ModerationEnforcementFilter
-                                     moderationEnforcementFilter) {
+                                     moderationEnforcementFilter,
+                             @org.springframework.beans.factory.annotation.Value(
+                                     "${alarina.security.cookie-secure}") boolean cookieSecure) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.successHandler = successHandler;
         this.moderationAwareFailureHandler = moderationAwareFailureHandler;
         this.moderationEnforcementFilter = moderationEnforcementFilter;
+        this.cookieSecure = cookieSecure;
     }
 
     @Bean
@@ -96,6 +102,37 @@ public class WebSecurityConfig {
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
                         .ignoringRequestMatchers("/webhooks/**")
+                )
+                .headers(headers -> headers
+                        // Referrer-Policy: send origin (scheme+host) but not the full
+                        // path off-site, so internal URLs with ids don't leak in Referer.
+                        .referrerPolicy(referrer -> referrer
+                                .policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        // Permissions-Policy: the app uses none of these features, so
+                        // deny them outright. StaticHeadersWriter used for a stable,
+                        // version-independent header value.
+                        .addHeaderWriter(new StaticHeadersWriter(
+                                "Permissions-Policy",
+                                "camera=(), microphone=(), geolocation=()"))
+                        // Content-Security-Policy in REPORT-ONLY. The literal header
+                        // name guarantees the browser reports violations but blocks
+                        // nothing. script-src deliberately has NO 'unsafe-inline': every
+                        // inline-script violation reported here is one extraction task
+                        // for the Phase 7 template work, before CSP is enforced at the
+                        // Phase 8 gate. External scripts load from cdn.jsdelivr.net
+                        // (Bootstrap, Chart.js); allowing that host does not allow inline.
+                        .addHeaderWriter(new StaticHeadersWriter(
+                                "Content-Security-Policy-Report-Only",
+                                "default-src 'self'; "
+                                        + "script-src 'self' https://cdn.jsdelivr.net; "
+                                        + "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                                        + "img-src 'self' data: https://res.cloudinary.com; "
+                                        + "font-src 'self' https://cdn.jsdelivr.net; "
+                                        + "connect-src 'self'; "
+                                        + "object-src 'none'; "
+                                        + "frame-ancestors 'none'; "
+                                        + "base-uri 'self'; "
+                                        + "form-action 'self'"))
                 )
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
@@ -130,12 +167,16 @@ public class WebSecurityConfig {
                         .logoutUrl("/auth/logout")
                         .logoutSuccessUrl("/auth/login?logout=true")
                         .addLogoutHandler((request, response, authentication) -> {
-                            // Expire the JWT auth cookie.
+                            // Expire the JWT auth cookie. Attributes mirror the login
+                            // cookie (SameSite, Secure) for consistency and Chrome's
+                            // secure-cookie handling.
                             Cookie jwt = new Cookie(
                                     JwtCookieAuthenticationSuccessHandler.JWT_COOKIE_NAME, "");
                             jwt.setHttpOnly(true);
+                            jwt.setSecure(cookieSecure);
                             jwt.setPath("/");
                             jwt.setMaxAge(0);
+                            jwt.setAttribute("SameSite", "Lax");
                             response.addCookie(jwt);
 
                             // Expire the CSRF cookie too, so the next login
