@@ -2,6 +2,7 @@ package com.alarina.security;
 
 import com.alarina.config.JwtProperties;
 import com.alarina.service.JwtService;
+import org.springframework.beans.factory.annotation.Value;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -27,11 +28,15 @@ public class JwtCookieAuthenticationSuccessHandler implements AuthenticationSucc
 
     private final JwtService jwtService;
     private final long expirationMs;
+    private final boolean cookieSecure;
 
-    public JwtCookieAuthenticationSuccessHandler(JwtService jwtService,
-                                                 JwtProperties jwtProperties) {
+    public JwtCookieAuthenticationSuccessHandler(
+            JwtService jwtService,
+            JwtProperties jwtProperties,
+            @Value("${alarina.security.cookie-secure}") boolean cookieSecure) {
         this.jwtService   = jwtService;
         this.expirationMs = jwtProperties.getAccessTokenExpirationMs();
+        this.cookieSecure = cookieSecure;
     }
 
     @Override
@@ -43,10 +48,12 @@ public class JwtCookieAuthenticationSuccessHandler implements AuthenticationSucc
         String jwt = jwtService.generateToken(userDetails);
 
         Cookie cookie = new Cookie(JWT_COOKIE_NAME, jwt);
-        cookie.setHttpOnly(true);            // JavaScript cannot read this cookie
-        cookie.setSecure(false);             // true in production over HTTPS
+        cookie.setHttpOnly(true);                       // JavaScript cannot read this cookie
+        cookie.setSecure(cookieSecure);                 // HTTPS-only in production; false in dev
         cookie.setPath("/");
         cookie.setMaxAge((int) (expirationMs / 1000));
+        cookie.setAttribute("SameSite", "Lax");         // browser won't send this on cross-site
+        // navigations - defense-in-depth for CSRF
         response.addCookie(cookie);
 
         // Redirect by role. authorities are populated by CustomUserDetailsService
