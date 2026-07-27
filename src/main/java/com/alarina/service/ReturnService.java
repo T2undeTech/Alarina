@@ -94,6 +94,7 @@ public class ReturnService {
     private final DisputeService disputeService;
     private final UserRepository userRepository;
     private final com.alarina.repository.EvidenceFileRepository evidenceFileRepository;
+    private final AuditService auditService;
     private final ReturnService self;
 
     /**
@@ -117,6 +118,7 @@ public class ReturnService {
                          DisputeService disputeService,
                          UserRepository userRepository,
                          com.alarina.repository.EvidenceFileRepository evidenceFileRepository,
+                         AuditService auditService,
                          @Lazy ReturnService self) {
         this.returnRequestRepository = returnRequestRepository;
         this.returnLogisticsRepository = returnLogisticsRepository;
@@ -126,6 +128,7 @@ public class ReturnService {
         this.disputeService = disputeService;
         this.userRepository = userRepository;
         this.evidenceFileRepository = evidenceFileRepository;
+        this.auditService = auditService;
         this.self = self;
     }
 
@@ -850,7 +853,8 @@ public class ReturnService {
     // ── Seller confirms receipt (triggers refund flip) ──────────────────
 
     @Transactional(rollbackFor = Exception.class)
-    public ReturnRequest confirmReceived(Long returnId, User seller, String collectionCode) {
+    public ReturnRequest confirmReceived(Long returnId, User seller, String collectionCode,
+                                         String clientIp) {
         ReturnRequest rr = loadReturn(returnId);
         Transaction tx = rr.getTransaction();
 
@@ -890,8 +894,18 @@ public class ReturnService {
                 throw new EntityValidationException(
                         "Enter the buyer's 8-character return collection code to confirm receipt.");
             }
-            if (rr.getReturnCollectionCode() == null
-                    || !rr.getReturnCollectionCode().equalsIgnoreCase(collectionCode.trim())) {
+            if (rr.getReturnCollectionCode() == null) {
+                // Platform data error, not a seller mistake: a LOCAL_DISPATCH
+                // return in transit is always issued a code at ship time. This
+                // is deliberately NOT recorded as a wrong attempt.
+                throw new IllegalStateException(
+                        "Return " + returnId + " is IN_TRANSIT via LOCAL_DISPATCH but has "
+                                + "no collection code on file.");
+            }
+            if (!rr.getReturnCollectionCode().equalsIgnoreCase(collectionCode.trim())) {
+                auditService.recordVerificationFailure(seller,
+                        "return collection code check",
+                        "return:" + returnId, clientIp);
                 throw new EntityValidationException(
                         "That return collection code doesn't match. Check the code with the "
                                 + "buyer and try again.");

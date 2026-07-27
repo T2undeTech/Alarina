@@ -16,13 +16,16 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final NotificationService notificationService;
+    private final AuditService auditService;
 
     public UserService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
-                       NotificationService notificationService) {
+                       NotificationService notificationService,
+                       AuditService auditService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.notificationService = notificationService;
+        this.auditService = auditService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -110,11 +113,15 @@ public class UserService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void changeOwnPassword(Long userId, String currentPassword,
-                                  String newPassword, String confirmPassword) {
+                                  String newPassword, String confirmPassword,
+                                  String clientIp) {
         User user = findById(userId);
 
         if (currentPassword == null
                 || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            auditService.recordVerificationFailure(user,
+                    "current-password check while changing password",
+                    null, clientIp);
             throw new EntityValidationException("Your current password is incorrect.");
         }
         if (newPassword == null || newPassword.length() < 8) {
@@ -143,11 +150,15 @@ public class UserService {
      * registration normalises email.
      */
     @Transactional(rollbackFor = Exception.class)
-    public User changeOwnEmail(Long userId, String newEmail, String currentPassword) {
+    public User changeOwnEmail(Long userId, String newEmail, String currentPassword,
+                               String clientIp) {
         User user = findById(userId);
 
         if (currentPassword == null
                 || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            auditService.recordVerificationFailure(user,
+                    "current-password check while changing email",
+                    null, clientIp);
             throw new EntityValidationException("Your current password is incorrect.");
         }
         if (newEmail == null || newEmail.isBlank()) {

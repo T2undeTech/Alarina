@@ -17,6 +17,7 @@ import com.alarina.service.EscrowEngineService;
 import com.alarina.service.ReturnService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.util.Comparator;
@@ -503,10 +504,11 @@ public class BuyerController {
     public String confirmReceipt(@AuthenticationPrincipal UserPrincipal principal,
                                  @PathVariable Long id,
                                  @RequestParam(value = "deliveryCode", required = false) String deliveryCode,
+                                 HttpServletRequest request,
                                  RedirectAttributes flash) {
         User buyer = principal.getUser();
         try {
-            escrowEngineService.confirmReceipt(id, buyer, deliveryCode);
+            escrowEngineService.confirmReceipt(id, buyer, deliveryCode, request.getRemoteAddr());
             flash.addFlashAttribute("successMessage",
                     "Receipt confirmed for Transaction ID: " + id
                             + ". Funds have been released to the seller and the transaction is complete.");

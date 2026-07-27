@@ -6,6 +6,7 @@ import com.alarina.security.UserPrincipal;
 import com.alarina.service.NotificationService;
 import com.alarina.service.UserService;
 import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -75,10 +76,12 @@ public class AccountController {
                                  @RequestParam(required = false) String currentPassword,
                                  @RequestParam(required = false) String newPassword,
                                  @RequestParam(required = false) String confirmPassword,
+                                 HttpServletRequest request,
                                  RedirectAttributes flash) {
         try {
             userService.changeOwnPassword(principal.getUser().getId(),
-                    currentPassword, newPassword, confirmPassword);
+                    currentPassword, newPassword, confirmPassword,
+                    request.getRemoteAddr());
             flash.addFlashAttribute("successMessage", "Your password has been changed.");
         } catch (EntityValidationException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
@@ -90,10 +93,12 @@ public class AccountController {
     public String changeEmail(@AuthenticationPrincipal UserPrincipal principal,
                               @RequestParam(required = false) String newEmail,
                               @RequestParam(required = false) String currentPassword,
+                              HttpServletRequest request,
                               HttpServletResponse response,
                               RedirectAttributes flash) {
         try {
-            userService.changeOwnEmail(principal.getUser().getId(), newEmail, currentPassword);
+            userService.changeOwnEmail(principal.getUser().getId(), newEmail, currentPassword,
+                    request.getRemoteAddr());
         } catch (EntityValidationException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
             return "redirect:/account/security";

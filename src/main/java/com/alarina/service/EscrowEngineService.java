@@ -329,7 +329,8 @@ public class EscrowEngineService {
      * the buyer simply never confirms.
      */
     @Transactional(rollbackFor = Exception.class)
-    public Transaction confirmReceipt(Long txId, User buyer, String deliveryCode) {
+    public Transaction confirmReceipt(Long txId, User buyer, String deliveryCode,
+                                      String clientIp) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
@@ -380,7 +381,7 @@ public class EscrowEngineService {
                         "Delivery code is required to confirm receipt of "
                                 + "a LOCAL_DISPATCH transaction");
             }
-            manualDeliveryService.verifyCode(txId, deliveryCode);
+            manualDeliveryService.verifyCode(txId, deliveryCode, buyer, clientIp);
             manualDeliveryService.markDeliveryCompleted(txId);
         }
 
@@ -412,7 +413,8 @@ public class EscrowEngineService {
      * DeliveryConfirmation code is verified (markDeliveryCompleted is not called).
      */
     @Transactional(rollbackFor = Exception.class)
-    public Transaction confirmPickupCollection(Long txId, User seller, String collectionCode) {
+    public Transaction confirmPickupCollection(Long txId, User seller, String collectionCode,
+                                               String clientIp) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
@@ -444,7 +446,7 @@ public class EscrowEngineService {
 
         // Verifies the code against the DeliveryConfirmation (throws on mismatch,
         // incrementing the failed-attempts counter).
-        manualDeliveryService.verifyCode(txId, collectionCode);
+        manualDeliveryService.verifyCode(txId, collectionCode, seller, clientIp);
 
         Instant now = Instant.now();
         tx.setStatus(TransactionStatus.DELIVERED);

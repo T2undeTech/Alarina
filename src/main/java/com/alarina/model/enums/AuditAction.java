@@ -25,6 +25,15 @@ public enum AuditAction {
     LOGIN_FAILED,
 
     /**
+     * An authenticated user failed a secondary secret check: the
+     * current-password gate on account changes, a delivery confirmation
+     * code, or a return collection code. Distinct from LOGIN_FAILED,
+     * which is an unauthenticated identity claim failing. The submitted
+     * secret is never recorded.
+     */
+    VERIFICATION_FAILED,
+
+    /**
      * Any other security-significant system event, e.g. the startup
      * seeder creating an admin account. Actor is NULL for automatic
      * events, per the system-actor rule.

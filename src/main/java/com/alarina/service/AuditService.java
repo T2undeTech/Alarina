@@ -120,6 +120,38 @@ public class AuditService {
     }
 
     /**
+     * Records an authenticated user failing a secondary secret check -
+     * the current-password gate on account changes, a delivery
+     * confirmation code, or a return collection code.
+     *
+     * <p>Unlike LOGIN_FAILED, these attempts have a proven performer:
+     * the caller is logged in, so actor = that user. targetReference
+     * carries the affected entity ("transaction:42", "return:7") on the
+     * code paths; the account operations leave it null because the
+     * target is the actor's own account. The submitted secret is never
+     * passed in and never recorded.
+     */
+    public void recordVerificationFailure(User actor, String operation,
+                                          String targetReference, String clientIp) {
+        try {
+            AuditLog row = new AuditLog();
+            row.setAction(AuditAction.VERIFICATION_FAILED);
+            row.setActor(actor);
+            row.setIpAddress(clamp(clientIp, IP_MAX));
+            row.setTargetReference(clamp(targetReference, TARGET_REFERENCE_MAX));
+            row.setDescription(clamp(
+                    "Verification failed for "
+                            + (actor == null ? "(unknown)" : actor.getEmail())
+                            + ": " + textOrNone(operation),
+                    DESCRIPTION_MAX));
+            auditLogRepository.save(row);
+        } catch (Exception e) {
+            log.error("AUDIT WRITE FAILED - VERIFICATION_FAILED actor={} operation={} ip={}",
+                    actor == null ? "(null)" : actor.getEmail(), operation, clientIp, e);
+        }
+    }
+
+    /**
      * Records the startup seeder creating an administrator account.
      *
      * <p>Actor is NULL per the system-actor rule: the system created the
