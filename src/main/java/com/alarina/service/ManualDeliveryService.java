@@ -6,6 +6,7 @@ import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.DeliveryConfirmation;
 import com.alarina.model.entity.ManualDelivery;
 import com.alarina.model.entity.Transaction;
+import com.alarina.model.entity.User;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.transaction.annotation.Propagation;
 import com.alarina.model.enums.LogisticsStatus;
@@ -39,6 +40,7 @@ public class ManualDeliveryService {
 
     private final ManualDeliveryRepository manualDeliveryRepository;
     private final DeliveryConfirmationRepository deliveryConfirmationRepository;
+    private final AuditService auditService;
 
     /**
      * Self-reference via @Lazy so calls to the REQUIRES_NEW method go
@@ -49,9 +51,11 @@ public class ManualDeliveryService {
 
     public ManualDeliveryService(ManualDeliveryRepository manualDeliveryRepository,
                                  DeliveryConfirmationRepository deliveryConfirmationRepository,
+                                 AuditService auditService,
                                  @Lazy ManualDeliveryService self) {
         this.manualDeliveryRepository = manualDeliveryRepository;
         this.deliveryConfirmationRepository = deliveryConfirmationRepository;
+        this.auditService = auditService;
         this.self = self;
     }
 
@@ -162,7 +166,8 @@ public class ManualDeliveryService {
      * EntityValidationException is thrown.
      */
     @Transactional
-    public DeliveryConfirmation verifyCode(Long txId, String submittedCode) {
+    public DeliveryConfirmation verifyCode(Long txId, String submittedCode,
+                                           User actor, String clientIp) {
         DeliveryConfirmation confirmation = deliveryConfirmationRepository.findByTransactionId(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "No delivery confirmation found for transaction " + txId));
@@ -178,6 +183,9 @@ public class ManualDeliveryService {
             // Persist the increment in a separate transaction; this transaction
             // is about to be rolled back by the exception below.
             self.incrementFailedAttempts(txId);
+            auditService.recordVerificationFailure(actor,
+                    "delivery confirmation code check",
+                    "transaction:" + txId, clientIp);
             throw new EntityValidationException("Invalid delivery code");
         }
 

@@ -14,6 +14,7 @@ import com.alarina.service.DisputeService;
 import com.alarina.service.ReturnService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
+import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -454,10 +455,12 @@ public class SellerController {
     public String confirmCollection(@AuthenticationPrincipal UserPrincipal principal,
                                     @PathVariable Long id,
                                     @RequestParam("collectionCode") String collectionCode,
+                                    HttpServletRequest request,
                                     RedirectAttributes flash) {
         User seller = principal.getUser();
         try {
-            escrowEngineService.confirmPickupCollection(id, seller, collectionCode);
+            escrowEngineService.confirmPickupCollection(id, seller, collectionCode,
+                    request.getRemoteAddr());
             flash.addFlashAttribute("successMessage",
                     "Collection confirmed for Transaction ID: " + id
                             + ". The escrow has been released to you.");
@@ -650,10 +653,12 @@ public class SellerController {
                                 @PathVariable Long id,
                                 @RequestParam("returnId") Long returnId,
                                 @RequestParam(value = "collectionCode", required = false) String collectionCode,
+                                HttpServletRequest request,
                                 RedirectAttributes flash) {
         User seller = principal.getUser();
         try {
-            returnService.confirmReceived(returnId, seller, collectionCode);
+            returnService.confirmReceived(returnId, seller, collectionCode,
+                    request.getRemoteAddr());
             flash.addFlashAttribute("successMessage",
                     "Return receipt confirmed for Transaction ID: " + id
                             + ". The buyer's refund is being processed.");
