@@ -1,13 +1,13 @@
 package com.alarina.security;
 
 import com.alarina.config.JwtProperties;
+import com.alarina.service.AuditService;
 import com.alarina.service.JwtService;
 import org.springframework.beans.factory.annotation.Value;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.stereotype.Component;
 
@@ -27,14 +27,17 @@ public class JwtCookieAuthenticationSuccessHandler implements AuthenticationSucc
     public static final String JWT_COOKIE_NAME = "alarina_jwt";
 
     private final JwtService jwtService;
+    private final AuditService auditService;
     private final long expirationMs;
     private final boolean cookieSecure;
 
     public JwtCookieAuthenticationSuccessHandler(
             JwtService jwtService,
+            AuditService auditService,
             JwtProperties jwtProperties,
             @Value("${alarina.security.cookie-secure}") boolean cookieSecure) {
         this.jwtService   = jwtService;
+        this.auditService = auditService;
         this.expirationMs = jwtProperties.getAccessTokenExpirationMs();
         this.cookieSecure = cookieSecure;
     }
@@ -44,8 +47,8 @@ public class JwtCookieAuthenticationSuccessHandler implements AuthenticationSucc
                                         HttpServletResponse response,
                                         Authentication authentication) throws IOException {
 
-        UserDetails userDetails = (UserDetails) authentication.getPrincipal();
-        String jwt = jwtService.generateToken(userDetails);
+        UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+        String jwt = jwtService.generateToken(principal);
 
         Cookie cookie = new Cookie(JWT_COOKIE_NAME, jwt);
         cookie.setHttpOnly(true);                       // JavaScript cannot read this cookie
@@ -55,6 +58,11 @@ public class JwtCookieAuthenticationSuccessHandler implements AuthenticationSucc
         cookie.setAttribute("SameSite", "Lax");         // browser won't send this on cross-site
         // navigations - defense-in-depth for CSRF
         response.addCookie(cookie);
+
+        auditService.recordLoginSuccess(
+                principal.getUser(),
+                request.getRemoteAddr(),
+                request.getHeader("User-Agent"));
 
         // Redirect by role. authorities are populated by CustomUserDetailsService
         // as ROLE_ADMIN / ROLE_BUYER / ROLE_SELLER.

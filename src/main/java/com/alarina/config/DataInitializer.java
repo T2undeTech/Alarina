@@ -4,6 +4,7 @@ import com.alarina.model.entity.User;
 import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.UserRole;
 import com.alarina.repository.UserRepository;
+import com.alarina.service.AuditService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,6 +19,7 @@ public class DataInitializer implements CommandLineRunner {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AuditService auditService;
 
     @Value("${alarina.admin.email}")
     private String adminEmail;
@@ -31,9 +33,12 @@ public class DataInitializer implements CommandLineRunner {
     @Value("${alarina.admin.phone}")
     private String adminPhone;
 
-    public DataInitializer(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public DataInitializer(UserRepository userRepository,
+                           PasswordEncoder passwordEncoder,
+                           AuditService auditService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.auditService = auditService;
     }
 
     @Override
@@ -74,7 +79,8 @@ public class DataInitializer implements CommandLineRunner {
         admin.setEnabled(true);
         admin.setUnpaidFeeCount(0);
 
-        userRepository.save(admin);
+        User saved = userRepository.save(admin);
+        auditService.recordAdminSeeded(saved);
         log.info("Seeded admin account: {} (role=ADMIN, kyc=VERIFIED)", email);
     }
 }

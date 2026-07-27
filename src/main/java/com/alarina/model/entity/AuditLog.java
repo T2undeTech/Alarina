@@ -61,6 +61,16 @@ public class AuditLog {
     @Column(length = 100)
     private String targetReference;
 
+    /**
+     * Source IP of the request that produced this event, when there is
+     * one. Nullable: system-generated events (startup seeding) have no
+     * request. VARCHAR(45) fits the longest IPv6 textual form. A
+     * structured column, not free text, because "all events from this
+     * IP" is the most common forensic query and must be WHERE-able.
+     */
+    @Column(name = "ip_address", length = 45)
+    private String ipAddress;
+
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -85,6 +95,9 @@ public class AuditLog {
 
     public String getTargetReference() { return targetReference; }
     public void setTargetReference(String targetReference) { this.targetReference = targetReference; }
+
+    public String getIpAddress() { return ipAddress; }
+    public void setIpAddress(String ipAddress) { this.ipAddress = ipAddress; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
