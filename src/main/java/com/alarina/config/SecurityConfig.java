@@ -2,6 +2,7 @@ package com.alarina.config;
 
 import com.alarina.security.JwtAuthenticationEntryPoint;
 import com.alarina.security.JwtAuthenticationFilter;
+import com.alarina.security.ModerationEnforcementFilter;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -80,6 +81,23 @@ public class SecurityConfig {
     public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration(
             JwtAuthenticationFilter filter) {
         FilterRegistrationBean<JwtAuthenticationFilter> registration =
+                new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    /**
+     * Same treatment for ModerationEnforcementFilter - a pre-existing gap
+     * found during the rate-limit branch. The filter is a @Component that
+     * is added explicitly to the web chain via .addFilterAfter() in
+     * WebSecurityConfig, so without this bean Spring Boot ALSO
+     * auto-registers it as a generic servlet filter on "/*", running a
+     * second copy outside the security chain on every request.
+     */
+    @Bean
+    public FilterRegistrationBean<ModerationEnforcementFilter> moderationFilterRegistration(
+            ModerationEnforcementFilter filter) {
+        FilterRegistrationBean<ModerationEnforcementFilter> registration =
                 new FilterRegistrationBean<>(filter);
         registration.setEnabled(false);
         return registration;
