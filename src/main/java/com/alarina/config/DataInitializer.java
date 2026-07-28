@@ -66,6 +66,15 @@ public class DataInitializer implements CommandLineRunner {
             return;
         }
 
+        java.util.List<String> seedPwViolations =
+                com.alarina.validation.PasswordPolicy.validate(adminPassword);
+        if (!seedPwViolations.isEmpty()) {
+            throw new IllegalStateException(
+                    "Cannot seed the administrator: alarina.admin.password does not meet "
+                            + "the password policy: " + String.join(" ", seedPwViolations)
+                            + " Set a compliant value and restart.");
+        }
+
         log.warn("No administrator account found - seeding {} from"
                 + " alarina.admin.password. Change this password immediately.", email);
 

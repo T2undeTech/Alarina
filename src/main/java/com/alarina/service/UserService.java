@@ -124,8 +124,10 @@ public class UserService {
                     null, clientIp);
             throw new EntityValidationException("Your current password is incorrect.");
         }
-        if (newPassword == null || newPassword.length() < 8) {
-            throw new EntityValidationException("Your new password must be at least 8 characters.");
+        java.util.List<String> pwViolations =
+                com.alarina.validation.PasswordPolicy.validate(newPassword);
+        if (!pwViolations.isEmpty()) {
+            throw new EntityValidationException(pwViolations.get(0));
         }
         if (!newPassword.equals(confirmPassword)) {
             throw new EntityValidationException("The new password and confirmation do not match.");

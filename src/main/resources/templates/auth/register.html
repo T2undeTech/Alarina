@@ -49,9 +49,12 @@
                     </div>
 
                     <!-- Registration form -->
-                    <form method="post" th:action="@{/auth/register}">
+                    <form method="post" th:action="@{/auth/register}"
+                          th:object="${registerRequest}" novalidate>
 
-                        <!-- Preserve invite token (Phase 4.5 Addendum) -->
+                        <!-- Preserve invite token (Phase 4.5 Addendum).
+                             param.token reads POST form params too, so this
+                             hidden field re-renders itself on a failed submit. -->
                         <input type="hidden" name="token"
                                th:if="${param.token}" th:value="${param.token}">
 
@@ -59,27 +62,39 @@
                             <label class="form-label fw-semibold">Full Name</label>
                             <div class="input-group">
                                 <span class="input-group-text"><i class="bi bi-person"></i></span>
-                                <input type="text" name="fullName" class="form-control"
-                                       placeholder="Your full legal name" required>
+                                <input type="text" class="form-control"
+                                       th:field="*{fullName}"
+                                       th:classappend="${#fields.hasErrors('fullName')} ? 'is-invalid'"
+                                       placeholder="Your full legal name">
                             </div>
+                            <div class="invalid-feedback d-block"
+                                 th:if="${#fields.hasErrors('fullName')}" th:errors="*{fullName}">Name error</div>
                         </div>
 
                         <div class="mb-3">
                             <label class="form-label fw-semibold">Email Address</label>
                             <div class="input-group">
                                 <span class="input-group-text"><i class="bi bi-envelope"></i></span>
-                                <input type="email" name="email" class="form-control"
-                                       placeholder="you@example.com" required>
+                                <input type="email" class="form-control"
+                                       th:field="*{email}"
+                                       th:classappend="${#fields.hasErrors('email')} ? 'is-invalid'"
+                                       placeholder="you@example.com">
                             </div>
+                            <div class="invalid-feedback d-block"
+                                 th:if="${#fields.hasErrors('email')}" th:errors="*{email}">Email error</div>
                         </div>
 
                         <div class="mb-3">
                             <label class="form-label fw-semibold">Phone Number</label>
                             <div class="input-group">
                                 <span class="input-group-text"><i class="bi bi-phone"></i></span>
-                                <input type="tel" name="phoneNumber" class="form-control"
-                                       placeholder="08012345678" required>
+                                <input type="tel" class="form-control"
+                                       th:field="*{phoneNumber}"
+                                       th:classappend="${#fields.hasErrors('phoneNumber')} ? 'is-invalid'"
+                                       placeholder="08012345678">
                             </div>
+                            <div class="invalid-feedback d-block"
+                                 th:if="${#fields.hasErrors('phoneNumber')}" th:errors="*{phoneNumber}">Phone error</div>
                         </div>
 
                         <div class="mb-3">
@@ -87,8 +102,12 @@
                             <div class="input-group">
                                 <span class="input-group-text"><i class="bi bi-lock"></i></span>
                                 <input type="password" name="password" class="form-control"
-                                       placeholder="Minimum 8 characters" required minlength="8">
+                                       th:classappend="${#fields.hasErrors('password')} ? 'is-invalid'"
+                                       placeholder="Min 10 characters: upper & lower case, a number, a symbol"
+                                       required minlength="10">
                             </div>
+                            <div class="invalid-feedback d-block"
+                                 th:if="${#fields.hasErrors('password')}" th:errors="*{password}">Password error</div>
                         </div>
 
                         <div class="mb-4">
@@ -96,14 +115,14 @@
                             <div class="d-flex gap-3">
                                 <div class="form-check form-check-inline">
                                     <input class="form-check-input" type="radio"
-                                           name="role" value="BUYER" id="roleBuyer" checked>
+                                           th:field="*{role}" value="BUYER" id="roleBuyer">
                                     <label class="form-check-label fw-semibold" for="roleBuyer">
                                         <i class="bi bi-cart me-1"></i>Buy items (Buyer)
                                     </label>
                                 </div>
                                 <div class="form-check form-check-inline">
                                     <input class="form-check-input" type="radio"
-                                           name="role" value="SELLER" id="roleSeller">
+                                           th:field="*{role}" value="SELLER" id="roleSeller">
                                     <label class="form-check-label fw-semibold" for="roleSeller">
                                         <i class="bi bi-shop me-1"></i>Sell items (Seller)
                                     </label>
