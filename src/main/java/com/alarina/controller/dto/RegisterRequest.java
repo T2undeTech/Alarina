@@ -15,7 +15,7 @@ public record RegisterRequest(
         String email,
 
         @NotBlank
-        @Size(min = 8, max = 100, message = "Password must be 8 to 100 characters")
+        @com.alarina.validation.ValidPassword
         String password,
 
         @NotBlank
