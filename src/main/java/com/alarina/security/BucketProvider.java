@@ -1,51 +1,83 @@
 package com.alarina.security;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;
 import io.github.bucket4j.Refill;
 import java.time.Duration;
-import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Per-client token-bucket store for the rate limiter.
+ * Per-client token-bucket store for the rate limiters.
  *
- * <p>One bucket per client identifier (IP address). Buckets start full
- * and refill linearly: {@code N} tokens over 1 minute. A request
- * consumes 1 token; when the bucket is empty, the request is rejected
- * with HTTP 429 by {@link RateLimitInterceptor}.
+ * <p>Three independent limits, each its own bucket family keyed by a
+ * tagged string so the families never collide:
+ * <ul>
+ *   <li>API flood limit (RateLimitInterceptor) - key "api:" + ip</li>
+ *   <li>Login/registration per-IP flood limit - key "authip:" + ip</li>
+ *   <li>Login per-account guessing brake - key "authacct:" + email</li>
+ * </ul>
  *
- * <p>Storage is an in-memory ConcurrentHashMap — fine for a single
- * instance. For multi-instance deployments, swap in a distributed
- * implementation (Redis-backed bucket4j-redis) later.
+ * <p>Buckets live in a Caffeine cache, NOT an unbounded map: entries
+ * expire 15 minutes after last use and a hard maximum size is enforced,
+ * so an attacker cannot exhaust memory by forcing endless distinct keys
+ * (e.g. minting fake account keys). Evicting a bucket only resets that
+ * one client's window - harmless. Single-instance only; a multi-instance
+ * deployment would swap in a shared store (e.g. bucket4j-redis).
  */
 @Component
 public class BucketProvider {
 
-    private final int requestsPerMinute;
-    private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
+    private final int apiRequestsPerMinute;
+    private final int authPerIpPerMinute;
+    private final int authPerAccountPerMinute;
+
+    private final Cache<String, Bucket> buckets = Caffeine.newBuilder()
+            .maximumSize(100_000)
+            .expireAfterAccess(Duration.ofMinutes(15))
+            .build();
 
     public BucketProvider(
             @Value("${alarina.security.rate-limit-requests-per-minute:60}")
-            int requestsPerMinute) {
-        this.requestsPerMinute = requestsPerMinute;
+            int apiRequestsPerMinute,
+            @Value("${alarina.security.auth-rate-limit-per-ip-per-minute:15}")
+            int authPerIpPerMinute,
+            @Value("${alarina.security.auth-rate-limit-per-account-per-minute:5}")
+            int authPerAccountPerMinute) {
+        this.apiRequestsPerMinute = apiRequestsPerMinute;
+        this.authPerIpPerMinute = authPerIpPerMinute;
+        this.authPerAccountPerMinute = authPerAccountPerMinute;
     }
 
-    /** Returns (or creates on first call) the bucket for this client key. */
-    public Bucket resolveBucket(String clientKey) {
-        return buckets.computeIfAbsent(clientKey, k -> newBucket());
+    /** API flood bucket for this client IP. */
+    public Bucket resolveApiBucket(String clientIp) {
+        return buckets.get("api:" + clientIp,
+                k -> newBucket(apiRequestsPerMinute));
     }
 
-    private Bucket newBucket() {
+    /** Login/registration per-IP flood bucket for this client IP. */
+    public Bucket resolveAuthIpBucket(String clientIp) {
+        return buckets.get("authip:" + clientIp,
+                k -> newBucket(authPerIpPerMinute));
+    }
+
+    /** Login per-account guessing-brake bucket for this account key. */
+    public Bucket resolveAuthAccountBucket(String accountKey) {
+        return buckets.get("authacct:" + accountKey,
+                k -> newBucket(authPerAccountPerMinute));
+    }
+
+    private Bucket newBucket(int perMinute) {
         Bandwidth limit = Bandwidth.classic(
-                requestsPerMinute,
-                Refill.intervally(requestsPerMinute, Duration.ofMinutes(1)));
+                perMinute,
+                Refill.intervally(perMinute, Duration.ofMinutes(1)));
         return Bucket.builder().addLimit(limit).build();
     }
 
-    /** Test/admin helper — clears all buckets. */
+    /** Test/admin helper - clears all buckets. */
     public void clearAll() {
-        buckets.clear();
+        buckets.invalidateAll();
     }
 }
