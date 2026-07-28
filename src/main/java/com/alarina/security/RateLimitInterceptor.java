@@ -35,7 +35,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
                              HttpServletResponse response,
                              Object handler) throws Exception {
         String clientIp = extractClientIp(request);
-        Bucket bucket = bucketProvider.resolveBucket(clientIp);
+        Bucket bucket = bucketProvider.resolveApiBucket(clientIp);
         ConsumptionProbe probe = bucket.tryConsumeAndReturnRemaining(1);
 
         if (probe.isConsumed()) {
@@ -56,17 +56,17 @@ public class RateLimitInterceptor implements HandlerInterceptor {
                 "{\"status\":429,"
                         + "\"error\":\"TooManyRequests\","
                         + "\"message\":\"Rate limit exceeded. Retry after "
-                        + retryAfterSeconds + " seconds.\","
-                        + "\"path\":\"" + request.getRequestURI() + "\"}");
+                        + retryAfterSeconds + " seconds.\"}");
         return false;
     }
 
     private String extractClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            // First IP in the chain is the original client
-            return forwarded.split(",")[0].trim();
-        }
+        // Deliberately IGNORES X-Forwarded-For: that header is plain text
+        // the sender writes, so trusting it lets an attacker mint a fresh
+        // bucket per request (a full bypass, plus unbounded map growth).
+        // Use the connection's real address. Behind the production proxy,
+        // the Phase 9 remote-ip configuration makes this the true client
+        // address - the same gate the audit log's IP column relies on.
         return request.getRemoteAddr();
     }
 }
