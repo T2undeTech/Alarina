@@ -148,6 +148,7 @@ public class WebSecurityConfig {
                                 "/css/**",
                                 "/js/**",
                                 "/images/**",
+                                "/webjars/**",
                                 "/favicon.ico",
                                 "/error",
                                 "/webhooks/**"
