@@ -76,6 +76,7 @@ public class WebSecurityConfig {
     private final com.alarina.security.ModerationAwareAuthenticationFailureHandler
             moderationAwareFailureHandler;
     private final com.alarina.security.ModerationEnforcementFilter moderationEnforcementFilter;
+    private final com.alarina.security.BucketProvider bucketProvider;
     private final boolean cookieSecure;
 
     public WebSecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
@@ -84,12 +85,14 @@ public class WebSecurityConfig {
                                      moderationAwareFailureHandler,
                              com.alarina.security.ModerationEnforcementFilter
                                      moderationEnforcementFilter,
+                             com.alarina.security.BucketProvider bucketProvider,
                              @org.springframework.beans.factory.annotation.Value(
                                      "${alarina.security.cookie-secure}") boolean cookieSecure) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.successHandler = successHandler;
         this.moderationAwareFailureHandler = moderationAwareFailureHandler;
         this.moderationEnforcementFilter = moderationEnforcementFilter;
+        this.bucketProvider = bucketProvider;
         this.cookieSecure = cookieSecure;
     }
 
@@ -189,6 +192,8 @@ public class WebSecurityConfig {
                         })
                         .permitAll()
                 )
+                .addFilterBefore(new com.alarina.security.LoginRateLimitFilter(bucketProvider),
+                        UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter,
                         UsernamePasswordAuthenticationFilter.class)
                 // Runs AFTER the JWT filter, so the user is authenticated by the
