@@ -71,7 +71,11 @@ public class AuthWebController {
     }
 
     @GetMapping("/register")
-    public String showRegisterForm() {
+    public String showRegisterForm(org.springframework.ui.Model model) {
+        if (!model.containsAttribute("registerRequest")) {
+            model.addAttribute("registerRequest",
+                    new RegisterRequest(null, null, null, null, com.alarina.model.enums.UserRole.BUYER));
+        }
         return "auth/register";
     }
 
@@ -80,17 +84,14 @@ public class AuthWebController {
             @Valid @ModelAttribute RegisterRequest request,
             BindingResult binding,
             @RequestParam(value = "token", required = false) String inviteToken,
-            RedirectAttributes ra) {
-
-        String redirectIfFail = "redirect:/auth/register"
-                + (inviteToken != null && !inviteToken.isBlank()
-                ? "?token=" + inviteToken : "");
+            RedirectAttributes ra,
+            org.springframework.ui.Model model) {
 
         if (binding.hasErrors()) {
-            String firstError = binding.getAllErrors().get(0).getDefaultMessage();
-            ra.addFlashAttribute("errorMessage",
-                    firstError != null ? firstError : "Please correct the form errors.");
-            return redirectIfFail;
+            // Return the view (not a redirect) so the BindingResult survives
+            // and th:errors can render per-field. Typed values are preserved
+            // because the bound registerRequest is already in the model.
+            return "auth/register";
         }
 
         try {
@@ -108,8 +109,12 @@ public class AuthWebController {
             return "redirect:/auth/login";
 
         } catch (Exception e) {
-            ra.addFlashAttribute("errorMessage", e.getMessage());
-            return redirectIfFail;
+            // Business failure (e.g. email already registered) is not a field
+            // error - surface it at the top of the form, still returning the
+            // view so the user's typed values are preserved. errorMessage is
+            // read by the same template block that flash used.
+            model.addAttribute("errorMessage", e.getMessage());
+            return "auth/register";
         }
     }
 }
