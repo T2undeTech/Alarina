@@ -119,6 +119,15 @@
             <version>8.9.0</version>
         </dependency>
 
+        <!-- Caffeine: bounded in-memory cache. Backs the rate-limiter's
+             bucket store so it cannot grow without limit (old unused
+             client entries expire and a hard maximum size is enforced). -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+            <version>3.1.8</version>
+        </dependency>
+
         <!-- Apache Tika Core: MIME type detection for file uploads -->
         <dependency>
             <groupId>org.apache.tika</groupId>
