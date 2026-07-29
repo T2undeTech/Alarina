@@ -8,11 +8,12 @@ codebase; where they disagree with the code, the code wins.
 ## Current position
 
 - **Phase 6 — Security.** In progress.
-- **Active work:** Stage 6.3, split into two sequential branches:
-    - Branch 1: `security/password-policy` (this branch) — password rules at
-      every set-point.
-    - Branch 2: `security/token-revocation` — next, `tokenVersion` so a
-      password change kills a stolen session.
+- **Last completed:** Stage 6.3 (both branches merged) — one password policy
+  at every set-point (`security/password-policy`), and `tokenVersion` session
+  revocation so a password change kills a stolen session
+  (`security/token-revocation`).
+- **Next:** Stage 6.4 — but RE-SCOPE FIRST (the MVC/REST error-separation
+  target was deleted with the REST API).
 
 ## Phase checklist
 
@@ -46,8 +47,11 @@ codebase; where they disagree with the code, the code wins.
   (`VERIFICATION_FAILED`)
 - [x] R1 — Login/registration rate limiting (Bucket4j + Caffeine)
 - [x] Fix broken CDN integrity hashes → self-hosted WebJars
-- [~] 6.3 Password policy (Branch 1, in progress) + token revocation
-  (Branch 2, next)
+- [x] 6.3 Password policy (single PasswordPolicy at all 3 set-points) +
+  token revocation (`tokenVersion` stamped at login, compared per request,
+  bumped on password change; null-reads-as-0 so existing sessions survived
+  the deploy). Also excised the dead REST auth service (AuthService + DTOs +
+  refresh-token machinery) - the fourth retired-REST control removed.
 - [ ] 6.4 — RE-SCOPE FIRST: the MVC/REST error-separation target was
   deleted with the REST API; re-scope before executing.
 - [ ] 6.5 — Secrets & dependency audit, including Lombok removal from the
@@ -77,3 +81,26 @@ codebase; where they disagree with the code, the code wins.
   already renders that message — verify the redirect.
 - Register `fullName` has no character constraint at all (accepts digits/
   symbols) — product decision, not security; noted only.
+- Sliding session expiry: active users are logged out ~15 min after login
+  regardless of activity (fixed absolute access-token expiry, no refresh in
+  use). Expected behaviour is "stay logged in while active, log out on
+  inactivity." Pre-existing since project start. Fix: sliding expiry —
+  reissue the cookie with a fresh expiry per authenticated request, carrying
+  the current `tokenVersion` so revocation still holds; review the 15-min
+  value (aggressive for a marketplace). Own branch; verify against real code
+  first. Not urgent.
+- Excision greps must cover `src/test/` too, not just `src/main/` — the
+  AuthService excision compiled clean on main but broke a test that
+  referenced a deleted setter (caught by `test-compile`). Standing rule for
+  any future dead-code removal.
+- Consolidate per-request user work: the moderation filter and the JWT
+  filter's version check each load/parse independently. Target one fresh
+  user-read and one token-parse per request. Same family as the next item.
+- Fix the `ModerationEnforcementFilter` javadoc: its "login-time snapshot"
+  claim is false under stateless JWT (the principal is rebuilt fresh each
+  request), so its fresh re-read is redundant — fold into the consolidation
+  above when that file next opens.
+- Admin force-logout lever: an admin action that bumps a user's
+  `tokenVersion` to revoke all their sessions on demand. The mechanism now
+  exists (revocation via version bump); only the admin-facing trigger is
+  unbuilt. Register-only for now.
