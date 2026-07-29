@@ -82,7 +82,11 @@ public class AccountController {
             userService.changeOwnPassword(principal.getUser().getId(),
                     currentPassword, newPassword, confirmPassword,
                     request.getRemoteAddr());
-            flash.addFlashAttribute("successMessage", "Your password has been changed.");
+            // The password change bumped the user's token version, so this
+            // session's cookie is now revoked. Send them straight to login
+            // with a message - redirecting back to /account/security would
+            // just bounce off the revoked session with an unrendered flash.
+            return "redirect:/auth/login?passwordChanged";
         } catch (EntityValidationException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
