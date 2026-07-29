@@ -54,6 +54,13 @@
                         <span>You have been logged out successfully.</span>
                     </div>
 
+                    <!-- Password changed: session ended, sign in with the new password. -->
+                    <div th:if="${param.passwordChanged}"
+                         class="alert alert-alarina-info d-flex align-items-center gap-2 py-2">
+                        <i class="bi bi-shield-check"></i>
+                        <span>Password changed — please sign in again with your new password.</span>
+                    </div>
+
                     <!-- Too many attempts: rate limiter tripped. -->
                     <div th:if="${param.error != null and #strings.toString(param.error[0]) == 'throttled'}"
                          class="alert alert-alarina-error d-flex align-items-center gap-2 py-2">

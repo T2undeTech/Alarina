@@ -63,7 +63,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             UserDetails userDetails = userDetailsService.loadUserByUsername(email);
 
-            if (jwtService.isTokenValid(token, userDetails)) {
+            if (jwtService.isTokenValid(token, userDetails)
+                    && tokenVersionMatches(token, userDetails)) {
                 UsernamePasswordAuthenticationToken authToken =
                         new UsernamePasswordAuthenticationToken(
                                 userDetails,
@@ -77,6 +78,29 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * True if the token's version claim matches the user's current
+     * tokenVersion. Both sides normalize null to 0, so a legacy token
+     * (no claim) matches a user who has never bumped, and any password
+     * change (which increments the user's version) instantly invalidates
+     * every previously issued token, including legacy ones.
+     *
+     * <p>The principal is always a UserPrincipal: CustomUserDetailsService
+     * is the only source of UserDetails in this application, and it always
+     * returns UserPrincipal. A non-UserPrincipal is therefore unreachable;
+     * we fail closed (no match) rather than invent handling for it.
+     */
+    private boolean tokenVersionMatches(String token, UserDetails userDetails) {
+        if (!(userDetails instanceof UserPrincipal up)) {
+            return false;
+        }
+        Integer tokenVersion = jwtService.extractTokenVersion(token);
+        Integer userVersion = up.getUser().getTokenVersion();
+        int t = tokenVersion == null ? 0 : tokenVersion;
+        int u = userVersion == null ? 0 : userVersion;
+        return t == u;
     }
 
     /**

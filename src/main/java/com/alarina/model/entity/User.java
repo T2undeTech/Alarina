@@ -118,6 +118,16 @@ public class User {
     @Column(columnDefinition = "TEXT")
     private String restrictionReason;
 
+    /**
+     * Token-version counter for session revocation. Stamped into every JWT
+     * at login and compared on each request; incremented on password change
+     * so previously issued tokens (which carry the old value) stop matching.
+     * Nullable: rows predating this column read as null, which the token
+     * check treats as 0, so existing sessions survive the migration.
+     */
+    @Column
+    private Integer tokenVersion;
+
     // ── AUDIT TIMESTAMPS ─────────────────────────────────────────────────
 
     @Column(nullable = false, updatable = false)
@@ -207,6 +217,9 @@ public class User {
 
     public String getRestrictionReason() { return restrictionReason; }
     public void setRestrictionReason(String restrictionReason) { this.restrictionReason = restrictionReason; }
+
+    public Integer getTokenVersion() { return tokenVersion; }
+    public void setTokenVersion(Integer tokenVersion) { this.tokenVersion = tokenVersion; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

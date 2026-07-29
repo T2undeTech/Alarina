@@ -17,6 +17,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtService {
 
+    /** Claim key for the token-version revocation counter. Single source
+     *  of the name - the login handler (writer) and extractTokenVersion
+     *  (reader) both reference this constant, so the string cannot drift. */
+    public static final String CLAIM_TOKEN_VERSION = "tokenVersion";
+
     private final JwtProperties jwtProperties;
     private SecretKey signingKey;
 
@@ -40,9 +45,6 @@ public class JwtService {
         return buildToken(extraClaims, userDetails, jwtProperties.getAccessTokenExpirationMs());
     }
 
-    public String generateRefreshToken(UserDetails userDetails) {
-        return buildToken(new HashMap<>(), userDetails, jwtProperties.getRefreshTokenExpirationMs());
-    }
 
     private String buildToken(Map<String, Object> extraClaims, UserDetails userDetails, long expirationMs) {
         long now = System.currentTimeMillis();
@@ -59,6 +61,18 @@ public class JwtService {
 
     public String extractUsername(String token) {
         return extractClaim(token, Claims::getSubject);
+    }
+
+    /**
+     * Reads the token-version claim, or null for legacy tokens minted
+     * before this claim existed. Reads it as a Number, not Integer: jjwt's
+     * JSON deserialization may surface the value as a Long, and a typed
+     * get(key, Integer.class) would throw on that. The caller normalizes
+     * null to 0.
+     */
+    public Integer extractTokenVersion(String token) {
+        Number n = extractClaim(token, c -> c.get(CLAIM_TOKEN_VERSION, Number.class));
+        return n == null ? null : n.intValue();
     }
 
     public Date extractExpiration(String token) {
