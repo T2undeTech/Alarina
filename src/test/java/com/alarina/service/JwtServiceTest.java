@@ -37,7 +37,6 @@ class JwtServiceTest {
         JwtProperties props = new JwtProperties();
         props.setSecret(TEST_SECRET);
         props.setAccessTokenExpirationMs(900_000L);        // 15 minutes
-        props.setRefreshTokenExpirationMs(604_800_000L);   // 7 days
         jwtService = new JwtService(props);
         jwtService.init();
     }

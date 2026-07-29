@@ -15,9 +15,6 @@ public class JwtProperties {
     @Min(value = 60_000L, message = "alarina.jwt.access-token-expiration-ms must be at least 60000 (1 minute)")
     private long accessTokenExpirationMs;
 
-    @Min(value = 60_000L, message = "alarina.jwt.refresh-token-expiration-ms must be at least 60000 (1 minute)")
-    private long refreshTokenExpirationMs;
-
     public String getSecret() { return secret; }
     public void setSecret(String secret) { this.secret = secret; }
 
@@ -26,8 +23,4 @@ public class JwtProperties {
         this.accessTokenExpirationMs = accessTokenExpirationMs;
     }
 
-    public long getRefreshTokenExpirationMs() { return refreshTokenExpirationMs; }
-    public void setRefreshTokenExpirationMs(long refreshTokenExpirationMs) {
-        this.refreshTokenExpirationMs = refreshTokenExpirationMs;
-    }
 }
