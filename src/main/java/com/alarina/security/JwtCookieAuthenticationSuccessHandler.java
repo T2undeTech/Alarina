@@ -48,7 +48,10 @@ public class JwtCookieAuthenticationSuccessHandler implements AuthenticationSucc
                                         Authentication authentication) throws IOException {
 
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
-        String jwt = jwtService.generateToken(principal);
+        Integer version = principal.getUser().getTokenVersion();
+        java.util.Map<String, Object> claims = new java.util.HashMap<>();
+        claims.put(JwtService.CLAIM_TOKEN_VERSION, version == null ? 0 : version);
+        String jwt = jwtService.generateToken(claims, principal);
 
         Cookie cookie = new Cookie(JWT_COOKIE_NAME, jwt);
         cookie.setHttpOnly(true);                       // JavaScript cannot read this cookie

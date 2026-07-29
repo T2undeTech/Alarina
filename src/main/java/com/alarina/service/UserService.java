@@ -137,6 +137,8 @@ public class UserService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(newPassword));
+        Integer currentVersion = user.getTokenVersion();
+        user.setTokenVersion((currentVersion == null ? 0 : currentVersion) + 1);
         userRepository.save(user);
 
         notificationService.createInAppNotification(user,
