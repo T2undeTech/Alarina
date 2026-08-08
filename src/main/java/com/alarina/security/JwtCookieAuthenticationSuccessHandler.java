@@ -74,10 +74,6 @@ public class JwtCookieAuthenticationSuccessHandler implements AuthenticationSucc
                 .map(a -> a.getAuthority().replace("ROLE_", ""))
                 .orElse("BUYER");
 
-        switch (role) {
-            case "ADMIN"  -> response.sendRedirect("/admin/dashboard");
-            case "SELLER" -> response.sendRedirect("/seller/dashboard");
-            default        -> response.sendRedirect("/buyer/dashboard");
-        }
+        response.sendRedirect(com.alarina.security.RoleDashboards.pathFor(role));
     }
 }

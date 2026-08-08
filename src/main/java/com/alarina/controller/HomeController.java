@@ -25,7 +25,21 @@ public class HomeController {
      *   - feePercent       the platform fee as a percentage string ("2%")
      */
     @GetMapping("/")
-    public String home(Model model) {
+    public String home(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal
+            com.alarina.security.UserPrincipal principal,
+            Model model) {
+
+        // Logged-in users don't want the marketing landing page - send them
+        // to their dashboard. Anonymous users (principal == null) get the
+        // landing page. No moderation handling is needed here: the
+        // ModerationEnforcementFilter does not skip "/", so suspended or
+        // deactivated users are intercepted before reaching this handler.
+        if (principal != null) {
+            return "redirect:" + com.alarina.security.RoleDashboards.pathFor(
+                    principal.getUser().getRole().name());
+        }
+
         model.addAttribute("serverTime",
                 ZonedDateTime.now(ZoneId.of("Africa/Lagos")).format(SERVER_TIME_FORMAT));
         model.addAttribute("inspectionHours", EscrowConstants.INSPECTION_WINDOW_HOURS);
