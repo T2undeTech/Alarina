@@ -2,90 +2,43 @@ package com.alarina.controller;
 
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
-import jakarta.servlet.http.HttpServletRequest;
-import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.authentication.DisabledException;
-import org.springframework.security.core.AuthenticationException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.bind.annotation.ResponseStatus;
 
-@RestControllerAdvice
+/**
+ * Last-resort handler for business exceptions that a controller did NOT
+ * catch locally. Almost every controller action already catches these and
+ * re-renders its form with a flash message - that is the preferred UX and
+ * takes precedence over this advice (a local catch runs first). This exists
+ * so that the rare uncaught case shows a styled error page instead of a raw
+ * stack trace or JSON.
+ *
+ * <p>Scoped to @Controller classes only (like ModerationBannerAdvice), and
+ * returns view names, not JSON: the REST API this once served as
+ * @RestControllerAdvice was retired, so every request here is a browser
+ * request. Authorization errors (AccessDeniedException) are deliberately
+ * NOT handled here - they belong to the security layer, which routes them
+ * to error/403.html via the servlet error dispatch.
+ */
+@ControllerAdvice(annotations = org.springframework.stereotype.Controller.class)
 public class GlobalExceptionHandler {
 
+    /** Invalid input that reached a service uncaught → 400 with the message. */
     @ExceptionHandler(EntityValidationException.class)
-    public ResponseEntity<Map<String, Object>> handleValidation(
-            EntityValidationException ex, HttpServletRequest request) {
-        return build(HttpStatus.BAD_REQUEST, "ValidationError", ex.getMessage(), request);
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public String handleValidation(EntityValidationException ex, Model model) {
+        model.addAttribute("errorMessage", ex.getMessage());
+        return "error/4xx";
     }
 
+    /** An operation attempted in the wrong state, uncaught → 409 with the message. */
     @ExceptionHandler(InvalidStateException.class)
-    public ResponseEntity<Map<String, Object>> handleInvalidState(
-            InvalidStateException ex, HttpServletRequest request) {
-        return build(HttpStatus.CONFLICT, "InvalidState", ex.getMessage(), request);
-    }
-
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, Object>> handleBeanValidation(
-            MethodArgumentNotValidException ex, HttpServletRequest request) {
-        List<String> fieldErrors = ex.getBindingResult().getFieldErrors().stream()
-                .map(fe -> fe.getField() + ": " + fe.getDefaultMessage())
-                .collect(Collectors.toList());
-        Map<String, Object> body = baseBody(
-                HttpStatus.BAD_REQUEST, "ValidationError",
-                "Request validation failed", request);
-        body.put("errors", fieldErrors);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
-    }
-
-    @ExceptionHandler(BadCredentialsException.class)
-    public ResponseEntity<Map<String, Object>> handleBadCredentials(
-            BadCredentialsException ex, HttpServletRequest request) {
-        return build(HttpStatus.UNAUTHORIZED, "Unauthorized",
-                "Invalid email or password", request);
-    }
-
-    @ExceptionHandler(DisabledException.class)
-    public ResponseEntity<Map<String, Object>> handleDisabled(
-            DisabledException ex, HttpServletRequest request) {
-        return build(HttpStatus.FORBIDDEN, "Forbidden",
-                "This account is disabled", request);
-    }
-
-    @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<Map<String, Object>> handleAccessDenied(
-            AccessDeniedException ex, HttpServletRequest request) {
-        return build(HttpStatus.FORBIDDEN, "Forbidden",
-                "You do not have permission to access this resource", request);
-    }
-
-    @ExceptionHandler(AuthenticationException.class)
-    public ResponseEntity<Map<String, Object>> handleAuthentication(
-            AuthenticationException ex, HttpServletRequest request) {
-        return build(HttpStatus.UNAUTHORIZED, "Unauthorized", ex.getMessage(), request);
-    }
-
-    private ResponseEntity<Map<String, Object>> build(
-            HttpStatus status, String error, String message, HttpServletRequest request) {
-        return ResponseEntity.status(status).body(baseBody(status, error, message, request));
-    }
-
-    private Map<String, Object> baseBody(
-            HttpStatus status, String error, String message, HttpServletRequest request) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("status", status.value());
-        body.put("error", error);
-        body.put("message", message);
-        body.put("path", request.getRequestURI());
-        body.put("timestamp", Instant.now().toString());
-        return body;
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public String handleInvalidState(InvalidStateException ex, Model model) {
+        model.addAttribute("errorMessage", ex.getMessage());
+        return "error/4xx";
     }
 }

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Something Went Wrong — Alarina</title>
+    <link rel="stylesheet" th:href="@{/webjars/bootstrap/5.3.3/css/bootstrap.min.css}">
+    <link rel="stylesheet" th:href="@{/webjars/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css}">
+    <link rel="stylesheet" th:href="@{/css/alarina.css}">
+    <style>
+        body { background: linear-gradient(135deg, #1A3A6B 0%, #2E5DA8 100%);
+            min-height: 100vh; display: flex; align-items: center; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="row justify-content-center">
+        <div class="col-md-6 col-lg-5">
+            <div class="text-center mb-4">
+                <i class="bi bi-shield-lock-fill text-alarina-gold fs-1"></i>
+                <h1 class="text-white fw-bold mt-2 fs-3">Alarina</h1>
+            </div>
+            <div class="card border-0 shadow-lg rounded-4">
+                <div class="card-body p-4 text-center">
+                    <i class="bi bi-cone-striped text-alarina-error fs-1 mb-3 d-block"></i>
+                    <h5 class="card-title fw-bold text-alarina-navy mb-2">Something went wrong</h5>
+                    <p class="text-muted mb-4">
+                        Something went wrong on our end. Please try again in a moment.
+                        If it keeps happening, contact support.
+                    </p>
+                    <a th:href="@{/}" class="btn btn-alarina-primary fw-bold px-4">
+                        <i class="bi bi-house me-1"></i>Go home
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>
