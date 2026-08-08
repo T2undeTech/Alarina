@@ -8,12 +8,13 @@ codebase; where they disagree with the code, the code wins.
 ## Current position
 
 - **Phase 6 — Security.** In progress.
-- **Last completed:** Stage 6.4 (`security/stage-6.4-error-pages`, merged) —
-  styled HTML error pages replacing the JSON handler that was left over from
-  the retired REST API, plus an auth-aware landing route (logged-in users go
-  to their dashboard; a shared RoleDashboards helper serves both the login
-  handler and the landing controller).
-- **Next:** Stage 6.5 — secrets & dependency audit, Lombok removal headline.
+- **Last completed:** Stage 6.5 (`security/dependency-audit`, merged) —
+  removed the unused Lombok dependency and its entire build wiring (the
+  versionless processor-paths would have kept it running as a ghost, so the
+  whole compiler-plugin block went); full dependency audit (Lombok the only
+  dead one) and secrets audit (all sensitive values are env-var references)
+  both passed; actuator examined and kept (correctly configured and secured).
+- **Next:** Stage 6.6 — IDOR & money-path audit.
 
 ## Phase checklist
 
@@ -60,10 +61,17 @@ codebase; where they disagree with the code, the code wins.
   each verified dead); auth-aware landing route + shared RoleDashboards
   helper. Catch census showed local catches dominate, so templates-via-error-
   dispatch is the headline and the converted advice is a rare-residual net.
-- [ ] 6.5 — Secrets & dependency audit, including Lombok removal from the
-  classpath (the build still runs a Lombok agent though no code uses
-  it). Now also covers the Bootstrap / Bootstrap-Icons / Chart.js
-  WebJars and the Caffeine dependency.
+- [x] 6.5 — Secrets & dependency audit. Removed Lombok (unused Spring
+  Initializr scaffolding): the dependency, the spring-boot-maven-plugin
+  exclude, and the whole maven-compiler-plugin block (its versionless Lombok
+  processor-paths resolved from Boot's managed list, so a partial removal
+  would have kept the agent alive - the Phase-3-era warnings are now gone,
+  dependency:tree confirms Lombok is out of the whole graph). Every other
+  dependency verified used/scoped (WebJars, jjwt, Bucket4j, Caffeine, Tika,
+  Cloudinary, MySQL, H2-test). Secrets: all env-var references, only literals
+  are the deliberate Phase-7 Paystack placeholders. Actuator kept - config is
+  deliberate (exposure=health,info; details when-authorized; probes on) and
+  secured (/actuator/env returns 401).
 - [ ] 6.6 — IDOR & money-path audit (see findings register).
 - [ ] 6.7 — Corrected Phase 6 checklist.
 
@@ -123,3 +131,14 @@ codebase; where they disagree with the code, the code wins.
   non-shell edge case to pin down during the UI-observations pass - not a
   blanket bug. Now that / is auth-aware, a brand link pointing at / would
   also resolve correctly.
+- Two health front doors: /api/health (static, kept at REST retirement for
+  deployment probes) now duplicates /actuator/health (DB-aware, standard,
+  probe-grouped, returns UP/DOWN with a real database check). Lean: actuator
+  wins; retire HealthController at 6.7 or Phase-9 prep - noting that retiring
+  it empties /api/** (reopens the API chain-shape question) and that
+  /api/info's version/environment output would need actuator info
+  contributors configured, or accept the loss. Deliberate decision, not
+  urgent.
+- Dependency version / CVE-currency pass before launch: jjwt 0.12.3,
+  Bucket4j 8.9.0, Caffeine 3.1.8, Tika 2.9.1, Cloudinary 2.4.0 are pinned.
+  Check for newer/patched versions at Phase 8/9.
