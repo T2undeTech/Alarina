@@ -8,12 +8,12 @@ codebase; where they disagree with the code, the code wins.
 ## Current position
 
 - **Phase 6 — Security.** In progress.
-- **Last completed:** Stage 6.3 (both branches merged) — one password policy
-  at every set-point (`security/password-policy`), and `tokenVersion` session
-  revocation so a password change kills a stolen session
-  (`security/token-revocation`).
-- **Next:** Stage 6.4 — but RE-SCOPE FIRST (the MVC/REST error-separation
-  target was deleted with the REST API).
+- **Last completed:** Stage 6.4 (`security/stage-6.4-error-pages`, merged) —
+  styled HTML error pages replacing the JSON handler that was left over from
+  the retired REST API, plus an auth-aware landing route (logged-in users go
+  to their dashboard; a shared RoleDashboards helper serves both the login
+  handler and the landing controller).
+- **Next:** Stage 6.5 — secrets & dependency audit, Lombok removal headline.
 
 ## Phase checklist
 
@@ -52,8 +52,14 @@ codebase; where they disagree with the code, the code wins.
   bumped on password change; null-reads-as-0 so existing sessions survived
   the deploy). Also excised the dead REST auth service (AuthService + DTOs +
   refresh-token machinery) - the fourth retired-REST control removed.
-- [ ] 6.4 — RE-SCOPE FIRST: the MVC/REST error-separation target was
-  deleted with the REST API; re-scope before executing.
+- [x] 6.4 — Re-scoped: the MVC/REST error-separation target was moot (REST
+  gone). Real fix delivered: converted GlobalExceptionHandler from
+  @RestControllerAdvice (JSON) to @ControllerAdvice returning styled error
+  views; four convention templates (error/403, 404, 4xx, 5xx); deleted the
+  dead handlers (auth trio, MethodArgumentNotValid, AccessDeniedException -
+  each verified dead); auth-aware landing route + shared RoleDashboards
+  helper. Catch census showed local catches dominate, so templates-via-error-
+  dispatch is the headline and the converted advice is a rare-residual net.
 - [ ] 6.5 — Secrets & dependency audit, including Lombok removal from the
   classpath (the build still runs a Lombok agent though no code uses
   it). Now also covers the Bootstrap / Bootstrap-Icons / Chart.js
@@ -104,3 +110,16 @@ codebase; where they disagree with the code, the code wins.
   `tokenVersion` to revoke all their sessions on demand. The mechanism now
   exists (revocation via version bump); only the admin-facing trigger is
   unbuilt. Register-only for now.
+- Phase 8 MockMvc advice-proof test: the converted GlobalExceptionHandler
+  (EntityValidation -> 400, InvalidState -> 409 -> error/4xx.html) is
+  review/compile/regression-verified but has no live trigger - every
+  entity-lookup path probed (admin users, notifications) guards the miss
+  locally. Add a MockMvc test with a stubbed throwing controller as the
+  deterministic proof. Manufactured trigger paths belong in tests, not prod.
+- UI observation #5 (brand logo -> login) re-characterized: the navbar brand
+  fragment in common/chrome.html is ALREADY role-aware inside the logged-in
+  shells (BUYER/SELLER/ADMIN -> correct dashboards via sec:authorize). So the
+  "logo sends logged-in users to login" symptom, if still reproducible, is a
+  non-shell edge case to pin down during the UI-observations pass - not a
+  blanket bug. Now that / is auth-aware, a brand link pointing at / would
+  also resolve correctly.
