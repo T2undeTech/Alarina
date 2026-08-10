@@ -29,6 +29,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -902,7 +903,17 @@ public class ReturnService {
                         "Return " + returnId + " is IN_TRANSIT via LOCAL_DISPATCH but has "
                                 + "no collection code on file.");
             }
+            int returnFailures = rr.getReturnCodeFailedAttempts() == null
+                    ? 0 : rr.getReturnCodeFailedAttempts();
+            if (returnFailures >= EscrowConstants.MAX_WRONG_CODE_ATTEMPTS) {
+                throw new InvalidStateException(
+                        "Too many incorrect attempts. This code is locked - contact support.");
+            }
             if (!rr.getReturnCollectionCode().equalsIgnoreCase(collectionCode.trim())) {
+                // Persist the increment in a separate transaction via the self-
+                // proxy; this transaction rolls back on the throw below. Direct
+                // this.increment(...) would bypass the proxy and be erased.
+                self.incrementReturnCodeFailedAttempts(returnId);
                 auditService.recordVerificationFailure(seller,
                         "return collection code check",
                         "return:" + returnId, clientIp);
@@ -910,6 +921,9 @@ public class ReturnService {
                         "That return collection code doesn't match. Check the code with the "
                                 + "buyer and try again.");
             }
+            // Correct code — clear the wrong-guess counter (same transaction as
+            // the successful completion below, which commits).
+            rr.setReturnCodeFailedAttempts(0);
         }
 
         Instant now = Instant.now();
@@ -2917,6 +2931,28 @@ public class ReturnService {
                         returnId, e.getMessage(), e);
             }
         }
+    }
+
+    /**
+     * Increment the return collection code's wrong-guess counter in its OWN
+     * transaction, so the count survives the rollback that the calling
+     * transaction takes when confirmReceived throws on a wrong code. Must be
+     * invoked via the @Lazy self proxy (self.increment...), never this.: a
+     * direct same-class call bypasses the proxy, the REQUIRES_NEW is ignored,
+     * the increment joins the doomed transaction, and the counter never rises.
+     * Return-leg analogue of ManualDeliveryService.incrementFailedAttempts.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void incrementReturnCodeFailedAttempts(Long returnId) {
+        ReturnRequest rr = returnRequestRepository.findById(returnId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Return not found: " + returnId));
+        int current = rr.getReturnCodeFailedAttempts() == null
+                ? 0 : rr.getReturnCodeFailedAttempts();
+        rr.setReturnCodeFailedAttempts(current + 1);
+        returnRequestRepository.save(rr);
+        log.warn("Invalid return collection code attempt: returnId={}, failedAttempts={}",
+                returnId, current + 1);
     }
 
     /**
