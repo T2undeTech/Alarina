@@ -8,13 +8,15 @@ codebase; where they disagree with the code, the code wins.
 ## Current position
 
 - **Phase 6 — Security.** In progress.
-- **Last completed:** Stage 6.5 (`security/dependency-audit`, merged) —
-  removed the unused Lombok dependency and its entire build wiring (the
-  versionless processor-paths would have kept it running as a ghost, so the
-  whole compiler-plugin block went); full dependency audit (Lombok the only
-  dead one) and secrets audit (all sensitive values are env-var references)
-  both passed; actuator examined and kept (correctly configured and secured).
-- **Next:** Stage 6.6 — IDOR & money-path audit.
+- **Last completed:** Stage 6.6 (IDOR & money-path audit) — the audit itself
+  PASSED with zero authorization findings, and its two register items were
+  resolved: item 1 (delivery-code counter never enforced) was fixed on both
+  legs by `security/delivery-code-lockout` (merged); item 2 (pickup-return
+  rejection) turned out to be a stale note - pickup returns are an
+  intentional, lifecycle-handled case. See the audit verdict below.
+- **Next:** `feature/locked-code-admin-reset` (the elegant admin unlock + a
+  request-unlock signal, promised as the immediate follow-on to the lockout),
+  then Stage 6.7 (corrected Phase 6 checklist).
 
 ## Phase checklist
 
@@ -72,7 +74,20 @@ codebase; where they disagree with the code, the code wins.
   are the deliberate Phase-7 Paystack placeholders. Actuator kept - config is
   deliberate (exposure=health,info; details when-authorized; probes on) and
   secured (/actuator/env returns 401).
-- [ ] 6.6 — IDOR & money-path audit (see findings register).
+- [x] 6.6 — IDOR & money-path audit. PASSED, zero authorization findings.
+  Tier 1 (money movement - fund/dispatch/receipt/collection in
+  EscrowEngineService): all four are true counterparty checks (load THIS
+  transaction, compare caller to ITS buyer/seller). Tier 2 (state
+  transitions): Cancellation via shared requirePartyAndGetCounterparty /
+  requireCounterparty helpers (incl. requester-can't-approve-own); Dispute
+  and Return admin families via first-line shared role-guards. Tier 3
+  (enumeration-complete across all five money services): every by-id method
+  is party-gated, admin-gated, or internal-with-gated-callers -
+  createDisputeForEscalatedReturn confirmed internal-only (three ReturnService
+  callers, zero controllers). Item 1 (failed_attempts) fixed both legs via
+  the delivery-code lockout. Item 2 (pickup-return) was a stale note -
+  corrected. Audit surfaced the LOCAL_DISPATCH code-recipient question
+  (registered).
 - [ ] 6.7 — Corrected Phase 6 checklist.
 
 ## Findings register (open, tracked — fix in their proper stage)
@@ -81,14 +96,18 @@ codebase; where they disagree with the code, the code wins.
   (nothing loads from it after the WebJar migration).
 - CSP inline-`<script>` extraction (Report-Only flags dashboard inline
   scripts) — Phase 7/8 template work; enforcement is a Phase 8 gate.
-- `failed_attempts` on the delivery-confirmation entity is a
-  counter-without-trigger (incremented, never enforced) — enforcement is a
-  6.6 item; count from authoritative state, never from the best-effort
-  audit log.
+- [RESOLVED] `failed_attempts` counter-without-trigger — fixed by
+  `security/delivery-code-lockout` on BOTH legs (forward via the existing
+  DeliveryConfirmation counter; return via a new returnCodeFailedAttempts
+  column). Locks at 5, counts from the row field (not the log), increments
+  survive rollback via REQUIRES_NEW + self-proxy. Verified at the DB level.
 - Legacy tx 28: a PICKUP dispatched before the code feature has no code row
   and cannot complete through code entry (dev data).
-- Pickups have no return path by design — verify the server also *rejects*
-  return creation for pickups, not just a missing button (6.6).
+- [RESOLVED - STALE NOTE] Pickup-return rejection: not a gap. Pickup returns
+  are an intentional, lifecycle-handled case (own fee exemption in
+  markShipped, code-based handover, admin-lever refusals). The original
+  "pickups have no return path" note predated the return system being
+  extended to cover pickups.
 - Stale test returns 31/33 (tx 77/79) sit IN_TRANSIT and spam the stale-
   return monitor every 30s — dev-data cleanup.
 - Change-email may not redirect with `?emailChanged`, though the login page
@@ -142,3 +161,30 @@ codebase; where they disagree with the code, the code wins.
 - Dependency version / CVE-currency pass before launch: jjwt 0.12.3,
   Bucket4j 8.9.0, Caffeine 3.1.8, Tika 2.9.1, Cloudinary 2.4.0 are pinned.
   Check for newer/patched versions at Phase 8/9.
+- Admin reset for locked delivery/return codes + a one-tap "request unlock"
+  signal (B2): the immediate next branch (feature/locked-code-admin-reset).
+  Until it lands, a locked code's recourse is the dispute channel (buyer
+  raises a dispute on the DISPATCHED transaction, admin resolves via dispute
+  levers - money never strands). Admin-home lean: a small "locked codes"
+  queue matching the returns/fraud/KYC queue pattern, showing the 6.2
+  VERIFICATION_FAILED audit context (IP/UA) inline as the identity check.
+  No free-text ticketing.
+- Two-code split for Local Dispatch (and symmetric returns): separate a
+  HANDOVER code (shown to both parties, matched by the rider at delivery,
+  offline) from a CONFIRMATION code (receiver-only, entered on the platform
+  after physical receipt). Resolves the code-recipient finding below. Owner's
+  design; phase-sized; scheduled AFTER the admin-reset branch.
+- Code-recipient finding: PICKUP is sound (buyer receives the collection
+  code, seller enters it - entering proves handover). LOCAL_DISPATCH is
+  ambiguous - the buyer both receives the delivery code AND enters
+  confirmReceipt, so entering does not independently prove receipt. The
+  two-code split above is the fix. Non-security-blocking; the lockout limits
+  guessing regardless.
+- Blank submissions currently count as a wrong delivery-code attempt (a blank
+  isn't a guess). Small refinement; not scoped into the lockout branch.
+- Carrier-details validation in markShipped is unconditional, but pickups
+  have no carrier - verify the pickup return shipping step doesn't demand
+  carrier details (UX-only; authorization and money unaffected).
+- Free-text support ticketing: deliberately NOT built (a locked-code
+  "request unlock" is a structured signal, not a message thread). If real
+  ticketing is ever wanted, it needs its own dedicated design.
