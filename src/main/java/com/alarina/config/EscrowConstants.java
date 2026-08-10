@@ -102,6 +102,15 @@ public class EscrowConstants {
     /** Scheduled monitor execution interval in milliseconds (30 minutes). */
     public static final long MONITOR_INTERVAL_MS = 1_800_000L;
 
+    /**
+     * Wrong delivery/return code guesses before the code locks (Algorithm 3.3,
+     * MAX_WRONG_ATTEMPTS). Fixed (static final, no @Value): an anti-brute-force
+     * security invariant from the design, not an operator-tunable business rule
+     * - mirrors RETURN_REPORT_GRACE_MINUTES's rationale. A code authorizes a
+     * money-releasing confirmation, so the ceiling shouldn't be casually raised.
+     */
+    public static final int MAX_WRONG_CODE_ATTEMPTS = 5;
+
     /** Tolerance for Paystack amount mismatch, in Nigerian Naira. */
     public static final BigDecimal AMOUNT_MISMATCH_TOLERANCE = new BigDecimal("1.00");
 

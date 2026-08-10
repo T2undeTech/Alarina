@@ -585,6 +585,13 @@ public class ReturnRequest {
     @Column(name = "return_collection_code", length = 8)
     private String returnCollectionCode;
 
+    // Wrong-guess counter for the return collection code (return-leg analogue
+    // of DeliveryConfirmation.failedAttempts). Nullable for ddl-auto=update on
+    // existing rows; read as 0 when null. Four fixed bytes - no bearing on the
+    // return_requests row-size ceiling that the TEXT note columns must respect.
+    @Column(name = "return_code_failed_attempts")
+    private Integer returnCodeFailedAttempts;
+
     /** Why the buyer wants to return the item. */
     @Column(nullable = false, length = 2000)
     private String reason;
@@ -752,6 +759,9 @@ public class ReturnRequest {
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
+
+    public Integer getReturnCodeFailedAttempts() { return returnCodeFailedAttempts; }
+    public void setReturnCodeFailedAttempts(Integer returnCodeFailedAttempts) { this.returnCodeFailedAttempts = returnCodeFailedAttempts; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }

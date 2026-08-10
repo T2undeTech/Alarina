@@ -1,5 +1,6 @@
 package com.alarina.service;
 
+import com.alarina.config.EscrowConstants;
 import com.alarina.controller.dto.DispatchRequest;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
@@ -177,6 +178,16 @@ public class ManualDeliveryService {
                     "Delivery has already been confirmed for transaction " + txId);
         }
 
+        // Lockout: too many wrong guesses freezes the code. Read the committed
+        // count from the row (never the audit log - it is best-effort). A blank
+        // submission below is not a guess and is handled separately, so it does
+        // not reach here as a counted attempt.
+        int forwardFailures = confirmation.getFailedAttempts();
+        if (forwardFailures >= EscrowConstants.MAX_WRONG_CODE_ATTEMPTS) {
+            throw new InvalidStateException(
+                    "Too many incorrect attempts. This code is locked - contact support.");
+        }
+
         // Case-insensitive match — codes are aural between buyer and rider
         if (submittedCode == null
                 || !submittedCode.trim().equalsIgnoreCase(confirmation.getDeliveryCode())) {
@@ -191,6 +202,7 @@ public class ManualDeliveryService {
 
         confirmation.setConfirmed(true);
         confirmation.setConfirmedAt(Instant.now());
+        confirmation.setFailedAttempts(0);   // clear the wrong-guess counter on success
         DeliveryConfirmation saved = deliveryConfirmationRepository.save(confirmation);
         log.info("Delivery code confirmed: txId={}", txId);
         return saved;
