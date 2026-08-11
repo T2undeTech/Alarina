@@ -228,6 +228,20 @@ public class SellerController {
             model.addAttribute("collectionCodeLocked", collectionCodeLocked);
             model.addAttribute("collectionUnlockRequested", collectionUnlockRequested);
 
+            // The DeliveryConfirmation for this transaction (LOCAL_DISPATCH), exposed
+            // to the template so the seller's identity-code card can read
+            // confirmation.identityCode. Separate from the PICKUP block above (that
+            // path is gated on PICKUP); null for other modes or when no row exists.
+            com.alarina.model.entity.DeliveryConfirmation confirmationForView = null;
+            if (tx.getDeliveryMode().name().equals("LOCAL_DISPATCH")) {
+                java.util.Optional<com.alarina.model.entity.DeliveryConfirmation> ldOpt =
+                        deliveryConfirmationRepository.findByTransactionId(id);
+                if (ldOpt.isPresent()) {
+                    confirmationForView = ldOpt.get();
+                }
+            }
+            model.addAttribute("confirmation", confirmationForView);
+
             // Return collection-code lock state (LOCAL_DISPATCH return - seller is
             // the enterer, on the ReturnRequest counter).
             ReturnRequest rrForLock = returnSummary

@@ -325,11 +325,16 @@ public class BuyerController {
             // so the confirm-receipt card can morph to a request-unlock control.
             boolean codeLocked = false;
             boolean unlockRequested = false;
+            // The DeliveryConfirmation for this transaction (LOCAL_DISPATCH), exposed
+            // to the template so the identity-code card can read confirmation.identityCode.
+            // Null for non-LOCAL_DISPATCH or when no confirmation row exists yet.
+            com.alarina.model.entity.DeliveryConfirmation confirmationForView = null;
             if (tx.getDeliveryMode().name().equals("LOCAL_DISPATCH")) {
                 java.util.Optional<com.alarina.model.entity.DeliveryConfirmation> dcOpt =
                         deliveryConfirmationRepository.findByTransactionId(id);
                 if (dcOpt.isPresent()) {
                     com.alarina.model.entity.DeliveryConfirmation dc = dcOpt.get();
+                    confirmationForView = dc;
                     codeLocked = dc.getFailedAttempts()
                             >= com.alarina.config.EscrowConstants.MAX_WRONG_CODE_ATTEMPTS;
                     unlockRequested = Boolean.TRUE.equals(dc.getUnlockRequested());
@@ -337,6 +342,7 @@ public class BuyerController {
             }
             model.addAttribute("codeLocked", codeLocked);
             model.addAttribute("unlockRequested", unlockRequested);
+            model.addAttribute("confirmation", confirmationForView);
 
             // Stage 2c: the active delivery hold (if any) for the both-party hold
             // notice in the IN_TRANSIT return branch. Null when no hold is active.
