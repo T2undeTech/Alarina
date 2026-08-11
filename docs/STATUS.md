@@ -7,17 +7,22 @@ codebase; where they disagree with the code, the code wins.
 
 ## Current position
 
-- **Phase 6 — Security. COMPLETE.** All stages (6.0-6.7) and both feature
-  branches (delivery-code lockout, admin-reset + request-unlock) shipped and
-  verified; the last security cleanup (stale CSP entry) is merged. Stage 6.7
-  closed the phase - see the Phase 6 close note below.
-- **Last completed:** Stage 6.7 (Phase 6 close) - confirmed every stage/branch
-  landed and verified, resolved the stale-CSP-entry cleanup on its own branch,
-  and formalized the carried-forward register (deferred items, each with a
-  reason and target phase - not gaps).
-- **Next:** the two-code Local-Dispatch split (HANDOVER code + CONFIRMATION
-  code) as its own task - the agreed post-Phase-6 work that resolves the
-  LOCAL_DISPATCH code-recipient finding. After it, Phase 7 (Paystack).
+- **Phase 6 — Security. COMPLETE.** (See the Phase 6 close note below.)
+- **Two-code Local Dispatch split. COMPLETE** (`feature/handover-code-local-
+  dispatch`, merged). Added the identity code to both legs, corrected the
+  delivery-code copy, and routed each code to the party who uses it. Resolves
+  the LOCAL_DISPATCH code-recipient finding. See the feature note in the
+  register below.
+- **Last completed:** the two-code split - identity code (rider's doorstep
+  check, shown to both parties, never entered, no lock) added alongside the
+  existing delivery/collection code (the receiver's private release key) on the
+  forward AND return legs; the return collection code rerouted to go directly
+  to the seller (the enterer) instead of relayed via the buyer; and a
+  display-scope bug fixed (the forward identity card lingered after a mandated
+  return - now retired the moment a return exists).
+- **Next:** T2unde's call - the options on the table are Phase 7 (Paystack),
+  the trust/moderation + admin-dashboard-redesign track, or the 6 UI
+  observations. No default; pick per priority.
 
 ## Phase checklist
 
@@ -206,17 +211,52 @@ codebase; where they disagree with the code, the code wins.
   VERIFICATION_FAILED audit context as the identity check; reset clears the
   counter + flag and writes a SECURITY_EVENT row. Closed the lockout's
   "contact support" unkept-promise. (Full detail in the stage checklist above.)
-- Two-code split for Local Dispatch (and symmetric returns): separate a
-  HANDOVER code (shown to both parties, matched by the rider at delivery,
-  offline) from a CONFIRMATION code (receiver-only, entered on the platform
-  after physical receipt). Resolves the code-recipient finding below. Owner's
-  design; phase-sized; scheduled AFTER the admin-reset branch.
-- Code-recipient finding: PICKUP is sound (buyer receives the collection
-  code, seller enters it - entering proves handover). LOCAL_DISPATCH is
-  ambiguous - the buyer both receives the delivery code AND enters
-  confirmReceipt, so entering does not independently prove receipt. The
-  two-code split above is the fix. Non-security-blocking; the lockout limits
-  guessing regardless.
+- [RESOLVED] Two-code split for Local Dispatch and symmetric returns
+  (`feature/handover-code-local-dispatch`, merged). Separated an IDENTITY code
+  (shown to both parties, matched by the rider at delivery offline, never
+  entered on the platform, no lock) from the existing DELIVERY/COLLECTION code
+  (the receiver's private release key, entered on the platform, keeping all its
+  lockout/reset/request-unlock machinery). Two locks on two doors: the delivery
+  code stops a receiver falsely denying receipt; the identity code stops the
+  rider handing to the wrong person. Shipped on BOTH legs - forward (seller
+  ships, buyer receives: identity to both, delivery-code copy corrected from the
+  wrong "give it to the rider" to "your private release key, entered here") and
+  return (buyer ships, seller receives, roles flipped: identity to both, and the
+  return collection code rerouted to go DIRECTLY to the seller who enters it,
+  instead of relayed via the buyer). Naming: kept the internal field
+  deliveryCode and user-facing "delivery code" unchanged (only "identity code"
+  is new) to avoid churning the lockout machinery. A display-scope bug caught in
+  UI verification was fixed in the same feature - see the note two items below.
+- [RESOLVED] Code-recipient finding - resolved by the two-code split above.
+  PICKUP was already sound (buyer receives the collection code, seller enters
+  it). LOCAL_DISPATCH is now fixed on both legs: forward, the delivery-code copy
+  no longer says "give it to the rider" (the buyer enters it; the new identity
+  code is the rider-facing one); return, the collection code goes directly to
+  the seller (the enterer) instead of being relayed via the buyer. Each code now
+  reaches the party who uses it.
+- [RESOLVED] Lingering forward identity card after a mandated return (caught in
+  UI verification of the two-code split, fixed in the same feature). A dispute-
+  mandated return leaves the transaction in DISPATCHED, so the forward identity
+  card - gated on DISPATCHED - lingered alongside the new return identity card:
+  two identity codes visible at once. Fixed by gating the forward card on
+  returnRequest == null. The reasoning that makes the simple guard exactly right
+  (not merely adequate): a return can only follow a DELIVERED item (a
+  NOT_DELIVERED buyer's-favour resolution yields a refund, not a return), so any
+  return's existence proves the forward handover already happened and the forward
+  identity code is permanently spent - the card retires the moment the return row
+  is created (at the admin's resolve click), before the buyer ships. A later-
+  voided return does not resurrect the card (correct). The DEFERRED delivery-hold
+  case (no return yet; the rider may still arrive) correctly keeps the forward
+  card visible. Display-scope fix per the display-scope invariant - the identity
+  code has no verification path, so hiding fully retires it; no data nulled
+  (verified: identity_code untouched in the DB after resolve).
+- [OPEN - THESIS] Algorithm 3.3 (Local Dispatch delivery flow) revision. The
+  thesis's delivery-flow algorithm/pseudocode predates the two-code split and
+  describes only the single delivery code. Revise it to include the identity
+  code (the rider's doorstep identity check on both legs) and the corrected code
+  routing (each code to the party who uses it). This is a thesis DOCUMENT edit,
+  not a code change - the code is done and merged. Stays open until the thesis
+  edit is made; do not surface in any current code deliverable.
 - Blank submissions currently count as a wrong delivery-code attempt (a blank
   isn't a guess). Small refinement; not scoped into the lockout branch.
 - Carrier-details validation in markShipped is unconditional, but pickups
