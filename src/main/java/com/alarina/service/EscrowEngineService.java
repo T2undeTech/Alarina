@@ -228,12 +228,17 @@ public class EscrowEngineService {
         // (buyer gives it to the seller at collection). Both reuse the same
         // DeliveryConfirmation machinery; createConfirmation needs no ManualDelivery.
         String deliveryCodeToNotify = null;
+        String identityCodeToNotify = null;
         String pickupCodeToNotify = null;
 
         if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH) {
             manualDeliveryService.createDelivery(tx, details);
             DeliveryConfirmation confirmation = manualDeliveryService.createConfirmation(tx);
             deliveryCodeToNotify = confirmation.getDeliveryCode();
+            // The identity code is the rider's doorstep identity check (LOCAL_DISPATCH
+            // only). PICKUP has no rider, so its identity code - though generated - is
+            // deliberately not surfaced.
+            identityCodeToNotify = confirmation.getIdentityCode();
         } else if (tx.getDeliveryMode() == DeliveryMode.PICKUP) {
             DeliveryConfirmation confirmation = manualDeliveryService.createConfirmation(tx);
             pickupCodeToNotify = confirmation.getDeliveryCode();
@@ -282,12 +287,20 @@ public class EscrowEngineService {
                     + "not released automatically — if you go silent past the delivery "
                     + "deadline, the platform will hold the transaction for review.";
         }
-        // LOCAL_DISPATCH: fold the delivery code into the dispatch message so the buyer
-        // receives it by email too — the parallel of the courier tracking number above.
+        // LOCAL_DISPATCH: fold BOTH codes into the buyer's dispatch message. The
+        // identity code is what the buyer shows the rider at the door (identity
+        // check); the delivery code is the buyer's PRIVATE release key, entered on
+        // the platform after receipt - never given to the rider.
+        if (identityCodeToNotify != null) {
+            dispatchedBody += " When the rider arrives, show them your identity code "
+                    + identityCodeToNotify + " so they can confirm you are the right "
+                    + "recipient before handing over the item.";
+        }
         if (deliveryCodeToNotify != null) {
-            dispatchedBody += " Your delivery code is " + deliveryCodeToNotify
-                    + " — reveal it to the dispatch rider ONLY after you have physically "
-                    + "received the item.";
+            dispatchedBody += " After you have received and checked the item, enter your "
+                    + "delivery code " + deliveryCodeToNotify + " on your transaction page to "
+                    + "release payment. Keep it private - it is your release key, not for the "
+                    + "rider (the rider only needs the identity code above).";
         }
         // PICKUP: fold the collection code into the message too.
         if (pickupCodeToNotify != null) {
@@ -297,13 +310,36 @@ public class EscrowEngineService {
                 tx.getBuyer(), dispatchedTitle, dispatchedBody);
 
         if (deliveryCodeToNotify != null) {
+            // Buyer's private release key - corrected copy (entered on the platform,
+            // NOT given to the rider).
             notificationService.createInAppAndEmailNotification(
                     tx.getBuyer(),
                     "Delivery Code Issued",
                     "Your delivery code for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
                             + ") is: " + deliveryCodeToNotify
-                            + ". Reveal this code to the dispatch rider ONLY when you have "
-                            + "physically received the item.");
+                            + ". After you receive and check the item, enter this code on your "
+                            + "transaction page to release payment. Keep it private - it is your "
+                            + "release key, not for the rider.");
+        }
+
+        if (identityCodeToNotify != null) {
+            // Buyer's copy of the identity code (shown to the rider at the door).
+            notificationService.createInAppAndEmailNotification(
+                    tx.getBuyer(),
+                    "Identity Code Issued",
+                    "Your identity code for \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
+                            + ") is: " + identityCodeToNotify
+                            + ". Show this code to the dispatch rider when they deliver - it "
+                            + "confirms you are the right recipient. This is different from your "
+                            + "delivery code, which you enter yourself to release payment.");
+            // Seller's copy of the identity code (given to the rider at dispatch).
+            notificationService.createInAppAndEmailNotification(
+                    tx.getSeller(),
+                    "Identity Code for Your Rider",
+                    "Give this identity code to your dispatch rider for \"" + tx.getItemTitle()
+                            + "\" (Transaction ID: " + tx.getId() + "): " + identityCodeToNotify
+                            + ". The rider checks it with the buyer at delivery to confirm they "
+                            + "are handing the item to the right person.");
         }
 
         if (pickupCodeToNotify != null) {

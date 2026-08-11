@@ -123,10 +123,14 @@ public class ManualDeliveryService {
         DeliveryConfirmation confirmation = new DeliveryConfirmation();
         confirmation.setTransaction(tx);
         confirmation.setDeliveryCode(generateDeliveryCode());
+        // Independent second draw for the identity code (the rider's doorstep
+        // identity check). Same generator, separate SecureRandom draw, so the
+        // two codes differ. Never entered on the platform - display only.
+        confirmation.setIdentityCode(generateDeliveryCode());
         confirmation.setConfirmed(false);
         confirmation.setFailedAttempts(0);
         DeliveryConfirmation saved = deliveryConfirmationRepository.save(confirmation);
-        log.info("Delivery code issued: txId={}, confirmationId={}",
+        log.info("Delivery + identity codes issued: txId={}, confirmationId={}",
                 tx.getId(), saved.getId());
         return saved;
     }

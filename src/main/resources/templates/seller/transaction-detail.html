@@ -201,10 +201,31 @@
         <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}" class="small text-muted">
             No mutual consent required for this delivery mode.
         </div>
+
+        <!-- IDENTITY CODE (seller) — LOCAL_DISPATCH only, while DISPATCHED.
+             Shown to the seller after dispatch to give to the dispatch rider,
+             who checks it against what the buyer shows at the door before
+             handing over. NEVER entered on the platform - display only, no
+             lock. Auto-hides once the status moves past DISPATCHED. -->
+        <div th:if="${tx.status.name() == 'DISPATCHED'
+                     and tx.deliveryMode.name() == 'LOCAL_DISPATCH'
+                     and confirmation != null and confirmation.identityCode != null}"
+             class="border rounded p-3 mt-3" style="background:#fff8ec;">
+            <div class="fw-semibold mb-1">
+                <i class="bi bi-person-badge me-1"></i>Identity code — give this to your dispatch rider
+            </div>
+            <p class="small text-muted mb-2">
+                Give this identity code to the rider carrying the item. At delivery, the rider checks
+                it against the code the buyer shows, confirming they're handing the item to the right
+                person before releasing it.
+            </p>
+            <div class="font-monospace fs-4 fw-bold text-uppercase"
+                 th:text="${confirmation.identityCode}">K7M2PQR9</div>
+        </div>
     </div>
 
-    <!-- ================================================================ -->
-    <!-- RATE — after a concluded transaction, each party may rate the      -->
+<!-- ================================================================ -->
+<!-- RATE — after a concluded transaction, each party may rate the      -->
     <!-- other once. Shown when canRate; otherwise, if this viewer has       -->
     <!-- already rated, their stars are shown instead.                       -->
     <!-- ================================================================ -->

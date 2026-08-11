@@ -355,17 +355,47 @@
     </div>
 
 
-    <!-- ================================================================ -->
-    <!-- BUYER CONFIRM RECEIPT — shown only while DISPATCHED and the        -->
-    <!-- viewer is the buyer. LOCAL_DISPATCH requires the delivery code     -->
-    <!-- the buyer was sent; other modes are a simple confirm. Either way   -->
-    <!-- this releases the escrow and completes the transaction.            -->
-    <!-- ================================================================ -->
-    <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
+<!-- ================================================================ -->
+<!-- IDENTITY CODE (buyer) — LOCAL_DISPATCH only, while DISPATCHED.     -->
+<!-- Shown to the buyer to present to the dispatch rider at the door as -->
+<!-- an identity check before the rider hands the item over. NEVER      -->
+<!-- entered on the platform - display only, no lock. Its own card,     -->
+<!-- independent of the confirm-receipt card's lockout/dispute gating,  -->
+<!-- because the buyer needs this code to receive the item regardless   -->
+<!-- of the delivery code's state. Auto-hides once the status moves      -->
+<!-- past DISPATCHED (delivery confirmed).                              -->
+<!-- ================================================================ -->
+<div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
+                 and tx.deliveryMode.name() == 'LOCAL_DISPATCH'
+                 and confirmation != null and confirmation.identityCode != null}"
+     class="alarina-card p-4 mb-4">
+    <h5 class="mb-3"><i class="bi bi-person-badge me-2"></i>Identity Code</h5>
+    <div class="border rounded p-3" style="background:#fff8ec;">
+        <div class="fw-semibold mb-1">
+            <i class="bi bi-person-check me-1"></i>Show this to the dispatch rider
+        </div>
+        <p class="small text-muted mb-2">
+            When the rider arrives, show them this identity code before they hand over the item.
+            It confirms to the rider that you are the right person to receive it. This is
+            <span class="fw-semibold">not</span> your delivery code — you never give your delivery
+            code to the rider; you enter that yourself below once you've received the item.
+        </p>
+        <div class="font-monospace fs-4 fw-bold text-uppercase"
+             th:text="${confirmation.identityCode}">K7M2PQR9</div>
+    </div>
+</div>
+
+<!-- ================================================================ -->
+<!-- BUYER CONFIRM RECEIPT — shown only while DISPATCHED and the        -->
+<!-- viewer is the buyer. LOCAL_DISPATCH requires the delivery code     -->
+<!-- the buyer was sent; other modes are a simple confirm. Either way   -->
+<!-- this releases the escrow and completes the transaction.            -->
+<!-- ================================================================ -->
+<div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
                  and tx.deliveryMode.name() != 'PICKUP' and !buyerConfirmBlocked
                  and !confirmReceiptHidden}"
-         class="alarina-card p-4 mb-4">
-        <h5 class="mb-3"><i class="bi bi-check2-square me-2"></i>Confirm Receipt</h5>
+     class="alarina-card p-4 mb-4">
+    <h5 class="mb-3"><i class="bi bi-check2-square me-2"></i>Confirm Receipt</h5>
 
         <!-- Mode-aware reminder of what happens if the buyer never confirms -->
         <div class="small text-muted mb-3">
