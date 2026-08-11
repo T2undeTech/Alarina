@@ -7,16 +7,17 @@ codebase; where they disagree with the code, the code wins.
 
 ## Current position
 
-- **Phase 6 — Security.** In progress.
-- **Last completed:** `feature/locked-code-admin-reset` (merged) — the elegant
-  admin unlock + user request-unlock signal, the promised follow-on to the
-  lockout. This CLOSES the "contact support" unkept-promise the lockout left:
-  a locked code's message now points at a real capability, not just the
-  indirect dispute channel. Covers all three lockable surfaces (buyer-forward,
-  seller-pickup, seller-return). See the feature detail below.
-- **Next:** Stage 6.7 (corrected Phase 6 checklist) — the closing/review stage
-  of Phase 6. After it, Phase 6 is complete and the path moves to Phase 7
-  (Paystack).
+- **Phase 6 — Security. COMPLETE.** All stages (6.0-6.7) and both feature
+  branches (delivery-code lockout, admin-reset + request-unlock) shipped and
+  verified; the last security cleanup (stale CSP entry) is merged. Stage 6.7
+  closed the phase - see the Phase 6 close note below.
+- **Last completed:** Stage 6.7 (Phase 6 close) - confirmed every stage/branch
+  landed and verified, resolved the stale-CSP-entry cleanup on its own branch,
+  and formalized the carried-forward register (deferred items, each with a
+  reason and target phase - not gaps).
+- **Next:** the two-code Local-Dispatch split (HANDOVER code + CONFIRMATION
+  code) as its own task - the agreed post-Phase-6 work that resolves the
+  LOCAL_DISPATCH code-recipient finding. After it, Phase 7 (Paystack).
 
 ## Phase checklist
 
@@ -33,7 +34,7 @@ codebase; where they disagree with the code, the code wins.
   out immediately, suspended users confined) plus the moderation-aware
   login failure handler. This corrects an earlier plan that listed this
   phase as still upcoming; the plan had drifted from the code.
-- [~] Phase 6 — Security. In progress (see below).
+- [x] Phase 6 — Security. COMPLETE (see stage detail below).
 - [ ] Phase 7 — Paystack integration
 - [ ] Phase 8 — Testing
 - [ ] Phase 9 — Deployment
@@ -111,12 +112,27 @@ codebase; where they disagree with the code, the code wins.
       controller never dereferences a lazy proxy, and enterer-resolution logic lives
       in the service where it belongs). Three lazy-loading spots were found and fixed
       during verification.
-- [ ] 6.7 — Corrected Phase 6 checklist.
+- [x] 6.7 — Phase 6 close. Confirmed every stage above (6.0-6.6) and both
+  feature branches (delivery-code lockout, admin-reset + request-unlock)
+  shipped and verified against real behaviour, not just the spec. The stage
+  was scoped as a review/close, not a re-audit: the 6.0 gap table was the
+  problem-snapshot at Phase 6's start, and its resolved half is already in
+  this checklist while its unresolved half is the register below - so
+  re-confirming closed items has no value. One small loose end was closed
+  here on its own branch: the stale cdn.jsdelivr.net entry removed from the
+  Report-Only CSP (all assets now WebJar-hosted; verified no template
+  references it, header confirmed clean, nothing broke). Everything else
+  outstanding is consciously deferred with a reason and target phase - see
+  the register.
 
 ## Findings register (open, tracked — fix in their proper stage)
 
-- Remove the now-stale `cdn.jsdelivr.net` entry from the Report-Only CSP
-  (nothing loads from it after the WebJar migration).
+- [RESOLVED] Stale `cdn.jsdelivr.net` entry removed from the Report-Only CSP
+  (`security/csp-stale-entry`, merged). Verified no template references it
+  (empty grep of templates), removed the host from script-src/style-src/
+  font-src, confirmed the header is clean and pages still render from
+  WebJars. Kept Cloudinary in img-src and 'unsafe-inline' in style-src
+  (separate concerns).
 - CSP inline-`<script>` extraction (Report-Only flags dashboard inline
   scripts) — Phase 7/8 template work; enforcement is a Phase 8 gate.
 - [RESOLVED] `failed_attempts` counter-without-trigger — fixed by
@@ -184,14 +200,12 @@ codebase; where they disagree with the code, the code wins.
 - Dependency version / CVE-currency pass before launch: jjwt 0.12.3,
   Bucket4j 8.9.0, Caffeine 3.1.8, Tika 2.9.1, Cloudinary 2.4.0 are pinned.
   Check for newer/patched versions at Phase 8/9.
-- Admin reset for locked delivery/return codes + a one-tap "request unlock"
-  signal (B2): the immediate next branch (feature/locked-code-admin-reset).
-  Until it lands, a locked code's recourse is the dispute channel (buyer
-  raises a dispute on the DISPATCHED transaction, admin resolves via dispute
-  levers - money never strands). Admin-home lean: a small "locked codes"
-  queue matching the returns/fraud/KYC queue pattern, showing the 6.2
-  VERIFICATION_FAILED audit context (IP/UA) inline as the identity check.
-  No free-text ticketing.
+- [RESOLVED] Admin reset for locked delivery/return codes + one-tap "request
+  unlock" (B2) - shipped as `feature/locked-code-admin-reset` (merged).
+  Covers all three lockable surfaces; admin "Locked Codes" queue with the
+  VERIFICATION_FAILED audit context as the identity check; reset clears the
+  counter + flag and writes a SECURITY_EVENT row. Closed the lockout's
+  "contact support" unkept-promise. (Full detail in the stage checklist above.)
 - Two-code split for Local Dispatch (and symmetric returns): separate a
   HANDOVER code (shown to both parties, matched by the rider at delivery,
   offline) from a CONFIRMATION code (receiver-only, entered on the platform
