@@ -37,6 +37,20 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Lo
     /** All return requests in a given status. */
     List<ReturnRequest> findByStatus(ReturnStatus status);
 
+    // Locked return-collection codes for the admin queue: at or past the wrong
+    // attempt ceiling. Terminal statuses (COMPLETED etc.) are filtered in the
+    // service so a finished return never appears as "locked". Explicit JOIN FETCH
+    // reliably eager-loads transaction + buyer + seller so the controller loop
+    // and template never hit LazyInitializationException under open-in-view=false,
+    // including on the re-render right after a reset POST.
+    @Query("SELECT rr FROM ReturnRequest rr "
+            + "JOIN FETCH rr.transaction t "
+            + "JOIN FETCH t.buyer "
+            + "JOIN FETCH t.seller "
+            + "WHERE rr.returnCodeFailedAttempts >= :threshold")
+    List<ReturnRequest> findByReturnCodeFailedAttemptsGreaterThanEqual(
+            @Param("threshold") int threshold);
+
     /**
      * Whether any return already holds this collection code — the global
      * uniqueness check for the Local Dispatch return collection code (Section

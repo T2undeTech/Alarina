@@ -94,6 +94,13 @@
                         <i class="bi bi-arrow-return-left me-2"></i>Return Cases
                     </a>
                 </li>
+
+                <li class="nav-item">
+                    <a th:href="@{/admin/locked-codes}" class="nav-link app-nav-link"
+                       th:classappend="${active == 'locked-codes'} ? 'active'">
+                        <i class="bi bi-lock me-2"></i>Locked Codes
+                    </a>
+                </li>
             </ul>
 
             <!-- Profile control pinned to the sidebar bottom. mt-auto pushes it

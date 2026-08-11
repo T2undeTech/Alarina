@@ -2,9 +2,7 @@ package com.alarina.controller;
 
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
-import com.alarina.model.entity.Dispute;
-import com.alarina.model.entity.ReturnRequest;
-import com.alarina.model.entity.User;
+import com.alarina.model.entity.*;
 import com.alarina.model.enums.DisputeOutcome;
 import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.EscrowStatus;
@@ -13,8 +11,6 @@ import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.ReturnStatus;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.controller.dto.UserManagementView;
-import com.alarina.model.entity.FraudReport;
-import com.alarina.model.entity.ModerationEvent;
 import com.alarina.service.FraudReportService;
 import com.alarina.repository.DisputeRepository;
 import com.alarina.repository.EscrowRecordRepository;
@@ -23,6 +19,12 @@ import com.alarina.repository.ReturnRequestRepository;
 import com.alarina.repository.TransactionRepository;
 import com.alarina.repository.UserRepository;
 import com.alarina.service.ModerationService;
+import com.alarina.service.LockedCodeAdminService;
+import com.alarina.service.AuditService;
+import com.alarina.repository.DeliveryConfirmationRepository;
+import com.alarina.repository.AuditLogRepository;
+import com.alarina.model.enums.AuditAction;
+import com.alarina.config.EscrowConstants;
 import java.time.Instant;
 import java.util.ArrayList;
 import org.springframework.data.domain.Sort;
@@ -92,6 +94,10 @@ public class AdminController {
     private final ModerationService moderationService;
     private final ModerationEventRepository moderationEventRepository;
     private final FraudReportService fraudReportService;
+    private final LockedCodeAdminService lockedCodeAdminService;
+    private final DeliveryConfirmationRepository deliveryConfirmationRepository;
+    private final AuditLogRepository auditLogRepository;
+    private final com.alarina.service.NotificationService notificationService;
 
     private static final ZoneId WAT = ZoneId.of("Africa/Lagos");
     private static final DateTimeFormatter LOCAL_DT =
@@ -120,7 +126,11 @@ public class AdminController {
                            UserRepository userRepository,
                            ModerationService moderationService,
                            ModerationEventRepository moderationEventRepository,
-                           FraudReportService fraudReportService) {
+                           FraudReportService fraudReportService,
+                           LockedCodeAdminService lockedCodeAdminService,
+                           DeliveryConfirmationRepository deliveryConfirmationRepository,
+                           AuditLogRepository auditLogRepository,
+                           com.alarina.service.NotificationService notificationService) {
         this.kycService = kycService;
         this.disputeService = disputeService;
         this.returnService = returnService;
@@ -133,6 +143,10 @@ public class AdminController {
         this.moderationService = moderationService;
         this.moderationEventRepository = moderationEventRepository;
         this.fraudReportService = fraudReportService;
+        this.lockedCodeAdminService = lockedCodeAdminService;
+        this.deliveryConfirmationRepository = deliveryConfirmationRepository;
+        this.auditLogRepository = auditLogRepository;
+        this.notificationService = notificationService;
     }
 
     /** Bare /admin → canonical dashboard URL. */
@@ -489,6 +503,85 @@ public class AdminController {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
         }
         return "redirect:/admin/fraud/" + reportId;
+    }
+
+    // ── Locked delivery/return codes ────────────────────────────────────
+    // A code locks after MAX_WRONG_CODE_ATTEMPTS wrong guesses. This queue
+    // lists the currently-locked ones so an admin can reset a legitimate
+    // lockout. Each row shows the failed-attempt audit context (IP + time +
+    // description) as the identity check before resetting.
+
+    @GetMapping("/locked-codes")
+    public String lockedCodes(@AuthenticationPrincipal UserPrincipal principal, Model model) {
+        int threshold = EscrowConstants.MAX_WRONG_CODE_ATTEMPTS;
+
+        List<DeliveryConfirmation> lockedDeliveries =
+                deliveryConfirmationRepository
+                        .findByFailedAttemptsGreaterThanEqualAndConfirmedFalse(threshold);
+
+        // Locked returns, minus terminal statuses (a finished return isn't "locked").
+        List<ReturnRequest> lockedReturns =
+                returnRequestRepository.findByReturnCodeFailedAttemptsGreaterThanEqual(threshold)
+                        .stream()
+                        .filter(r -> OPEN_RETURN_STATUSES.contains(r.getStatus()))
+                        .toList();
+
+        // Per-item failed-attempt context (E1b), keyed by target reference.
+        Map<String, List<AuditLog>> failureContext = new HashMap<>();
+        for (DeliveryConfirmation dc : lockedDeliveries) {
+            String key = "transaction:" + dc.getTransaction().getId();
+            failureContext.put(key, auditLogRepository
+                    .findByTargetReferenceAndActionOrderByCreatedAtDesc(
+                            key, AuditAction.VERIFICATION_FAILED));
+        }
+        for (ReturnRequest rr : lockedReturns) {
+            String key = "return:" + rr.getId();
+            failureContext.put(key, auditLogRepository
+                    .findByTargetReferenceAndActionOrderByCreatedAtDesc(
+                            key, AuditAction.VERIFICATION_FAILED));
+        }
+
+        model.addAttribute("user", principal.getUser());
+        model.addAttribute("lockedDeliveries", lockedDeliveries);
+        model.addAttribute("lockedReturns", lockedReturns);
+        model.addAttribute("failureContext", failureContext);
+        return "admin/locked-codes";
+    }
+
+    @PostMapping("/locked-codes/delivery/{txId}/reset")
+    public String resetDeliveryLock(@PathVariable Long txId,
+                                    @AuthenticationPrincipal UserPrincipal principal,
+                                    RedirectAttributes redirectAttributes) {
+        try {
+            User enterer = lockedCodeAdminService.resetForwardLock(txId, principal.getUser());
+            notificationService.createInAppNotification(enterer,
+                    "Delivery code unlocked",
+                    "The code for Transaction ID: " + txId + " has been unlocked. "
+                            + "You can enter it again to confirm.");
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Delivery code unlocked for transaction " + txId + ".");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/locked-codes";
+    }
+
+    @PostMapping("/locked-codes/return/{returnId}/reset")
+    public String resetReturnLock(@PathVariable Long returnId,
+                                  @AuthenticationPrincipal UserPrincipal principal,
+                                  RedirectAttributes redirectAttributes) {
+        try {
+            User enterer = lockedCodeAdminService.resetReturnLock(returnId, principal.getUser());
+            notificationService.createInAppNotification(enterer,
+                    "Return code unlocked",
+                    "The return collection code for return " + returnId
+                            + " has been unlocked. You can enter it again to confirm receipt.");
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "Return code unlocked for return " + returnId + ".");
+        } catch (EntityValidationException | InvalidStateException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return "redirect:/admin/locked-codes";
     }
 
     /** Parse a datetime-local string (WAT) to Instant, mirroring the dispute forms. */

@@ -53,6 +53,12 @@ public class DeliveryConfirmation {
     @Column(nullable = false)
     private int failedAttempts;
 
+    // Set when the locked-out party taps "Request unlock", cleared when an
+    // admin resets the lock. Drives the button state (single source of truth).
+    // Nullable for ddl-auto=update on existing rows; read as false when null.
+    @Column(name = "unlock_requested")
+    private Boolean unlockRequested;
+
     /** When the code was successfully confirmed. Null until confirmed. */
     private Instant confirmedAt;
 
@@ -100,4 +106,7 @@ public class DeliveryConfirmation {
 
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+
+    public Boolean getUnlockRequested() { return unlockRequested; }
+    public void setUnlockRequested(Boolean unlockRequested) { this.unlockRequested = unlockRequested; }
 }

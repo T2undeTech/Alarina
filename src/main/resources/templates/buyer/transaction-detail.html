@@ -391,21 +391,45 @@
 
         <!-- LOCAL_DISPATCH: enter the 8-character delivery code -->
         <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}">
-            <p class="text-muted small mb-3">
-                Once you've physically received the item, enter the 8-character delivery code you were
-                sent at dispatch. Confirming releases the escrow to the seller and completes the transaction.
-            </p>
-            <form th:action="@{/buyer/transactions/{id}/confirm-receipt(id=${tx.id})}" method="post" class="mb-0"
-                  data-confirm="Confirm receipt and release the escrow to the seller? This cannot be undone."
-                  data-confirm-title="Confirm receipt" data-confirm-label="Confirm receipt">
-                <div class="input-group" style="max-width: 360px;">
-                    <input type="text" name="deliveryCode" class="form-control text-uppercase"
-                           maxlength="8" placeholder="e.g. K7M2PQR9" autocomplete="off" required>
-                    <button type="submit" class="btn btn-alarina-primary">
-                        <i class="bi bi-check2 me-1"></i>Confirm receipt
-                    </button>
+            <!-- Locked: too many wrong codes. The code field is replaced by an
+                 unlock-request control (or a "sent" state once requested). -->
+            <div th:if="${codeLocked}">
+                <div class="alert alert-danger small mb-3">
+                    <i class="bi bi-lock me-1"></i>
+                    This delivery code is locked after too many incorrect attempts. Request an
+                    unlock and an admin will review it, or raise a dispute if you can't proceed.
                 </div>
-            </form>
+                <form th:unless="${unlockRequested}"
+                      th:action="@{/buyer/transactions/{id}/request-unlock(id=${tx.id})}" method="post" class="mb-0"
+                      data-confirm="Request an admin unlock this delivery code?"
+                      data-confirm-title="Request unlock" data-confirm-label="Request unlock">
+                    <button type="submit" class="btn btn-outline-danger">
+                        <i class="bi bi-unlock me-1"></i>Request unlock
+                    </button>
+                </form>
+                <button th:if="${unlockRequested}" type="button" class="btn btn-outline-secondary" disabled>
+                    <i class="bi bi-hourglass-split me-1"></i>Request sent
+                </button>
+            </div>
+
+            <!-- Not locked: the normal code entry. -->
+            <div th:unless="${codeLocked}">
+                <p class="text-muted small mb-3">
+                    Once you've physically received the item, enter the 8-character delivery code you were
+                    sent at dispatch. Confirming releases the escrow to the seller and completes the transaction.
+                </p>
+                <form th:action="@{/buyer/transactions/{id}/confirm-receipt(id=${tx.id})}" method="post" class="mb-0"
+                      data-confirm="Confirm receipt and release the escrow to the seller? This cannot be undone."
+                      data-confirm-title="Confirm receipt" data-confirm-label="Confirm receipt">
+                    <div class="input-group" style="max-width: 360px;">
+                        <input type="text" name="deliveryCode" class="form-control text-uppercase"
+                               maxlength="8" placeholder="e.g. K7M2PQR9" autocomplete="off" required>
+                        <button type="submit" class="btn btn-alarina-primary">
+                            <i class="bi bi-check2 me-1"></i>Confirm receipt
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
 
         <!-- STANDARD_COURIER / PICKUP: no code; simple confirm -->

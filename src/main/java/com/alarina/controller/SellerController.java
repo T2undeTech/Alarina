@@ -8,6 +8,7 @@ import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.ReturnShippingMethod;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.security.UserPrincipal;
+import com.alarina.model.entity.ReturnRequest;
 import com.alarina.web.TransactionBadgeHelper;
 import com.alarina.service.CancellationService;
 import com.alarina.service.DisputeService;
@@ -56,6 +57,10 @@ public class SellerController {
     private final TransactionService transactionService;
     private final TransactionFeeService feeService;
     private final EscrowEngineService escrowEngineService;
+    private final com.alarina.repository.DeliveryConfirmationRepository deliveryConfirmationRepository;
+    private final com.alarina.repository.ReturnRequestRepository returnRequestRepository;
+    private final com.alarina.repository.UserRepository userRepository;
+    private final com.alarina.service.NotificationService notificationService;
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
     private final ReturnService returnService;
@@ -73,7 +78,11 @@ public class SellerController {
                             com.alarina.service.EvidenceService evidenceService,
                             com.alarina.web.TransactionBadgeHelper txBadge,
                             com.alarina.service.RatingService ratingService,
-                            com.alarina.service.FraudReportService fraudReportService) {
+                            com.alarina.service.FraudReportService fraudReportService,
+                            com.alarina.repository.DeliveryConfirmationRepository deliveryConfirmationRepository,
+                            com.alarina.repository.ReturnRequestRepository returnRequestRepository,
+                            com.alarina.repository.UserRepository userRepository,
+                            com.alarina.service.NotificationService notificationService) {
         this.transactionService = transactionService;
         this.feeService = feeService;
         this.escrowEngineService = escrowEngineService;
@@ -84,6 +93,10 @@ public class SellerController {
         this.txBadge = txBadge;
         this.ratingService = ratingService;
         this.fraudReportService = fraudReportService;
+        this.deliveryConfirmationRepository = deliveryConfirmationRepository;
+        this.returnRequestRepository = returnRequestRepository;
+        this.userRepository = userRepository;
+        this.notificationService = notificationService;
     }
 
     /** Bare /seller → canonical dashboard URL. */
@@ -197,6 +210,38 @@ public class SellerController {
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             model.addAttribute("returnFeeOwed",
                     returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
+
+            // Pickup collection-code lock state (PICKUP - seller is the enterer,
+            // same DeliveryConfirmation counter as the buyer's forward leg).
+            boolean collectionCodeLocked = false;
+            boolean collectionUnlockRequested = false;
+            if (tx.getDeliveryMode().name().equals("PICKUP")) {
+                java.util.Optional<com.alarina.model.entity.DeliveryConfirmation> dcOpt =
+                        deliveryConfirmationRepository.findByTransactionId(id);
+                if (dcOpt.isPresent()) {
+                    com.alarina.model.entity.DeliveryConfirmation dc = dcOpt.get();
+                    collectionCodeLocked = dc.getFailedAttempts()
+                            >= com.alarina.config.EscrowConstants.MAX_WRONG_CODE_ATTEMPTS;
+                    collectionUnlockRequested = Boolean.TRUE.equals(dc.getUnlockRequested());
+                }
+            }
+            model.addAttribute("collectionCodeLocked", collectionCodeLocked);
+            model.addAttribute("collectionUnlockRequested", collectionUnlockRequested);
+
+            // Return collection-code lock state (LOCAL_DISPATCH return - seller is
+            // the enterer, on the ReturnRequest counter).
+            ReturnRequest rrForLock = returnSummary
+                    .map(ReturnService.ReturnSummary::request).orElse(null);
+            boolean returnCodeLocked = false;
+            boolean returnUnlockRequested = false;
+            if (rrForLock != null) {
+                Integer rc = rrForLock.getReturnCodeFailedAttempts();
+                returnCodeLocked = rc != null
+                        && rc >= com.alarina.config.EscrowConstants.MAX_WRONG_CODE_ATTEMPTS;
+                returnUnlockRequested = Boolean.TRUE.equals(rrForLock.getReturnUnlockRequested());
+            }
+            model.addAttribute("returnCodeLocked", returnCodeLocked);
+            model.addAttribute("returnUnlockRequested", returnUnlockRequested);
 
             // Proof-upload: evidence on the return (empty list when none). The
             // uploader is join-fetched so the template can name them.
@@ -662,6 +707,90 @@ public class SellerController {
             flash.addFlashAttribute("successMessage",
                     "Return receipt confirmed for Transaction ID: " + id
                             + ". The buyer's refund is being processed.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller requests an admin unlock of a locked PICKUP collection code (the
+     * seller is the enterer for pickup; same DeliveryConfirmation counter as the
+     * buyer's forward leg). Three guards: party, locked-state, not-already-
+     * requested.
+     */
+    @PostMapping("/transactions/{id}/request-unlock-collection")
+    public String requestUnlockCollection(@AuthenticationPrincipal UserPrincipal principal,
+                                          @PathVariable Long id, RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            Transaction tx = transactionService.findById(id, seller);
+            com.alarina.model.entity.DeliveryConfirmation dc =
+                    deliveryConfirmationRepository.findByTransactionId(id)
+                            .orElseThrow(() -> new EntityValidationException(
+                                    "No delivery confirmation for this transaction."));
+            if (dc.getFailedAttempts()
+                    < com.alarina.config.EscrowConstants.MAX_WRONG_CODE_ATTEMPTS) {
+                throw new InvalidStateException("This code isn't locked.");
+            }
+            if (Boolean.TRUE.equals(dc.getUnlockRequested())) {
+                throw new InvalidStateException(
+                        "An unlock request is already pending for this code.");
+            }
+            dc.setUnlockRequested(true);
+            deliveryConfirmationRepository.save(dc);
+            for (User admin : userRepository.findByRole(com.alarina.model.enums.UserRole.ADMIN)) {
+                notificationService.createInAppNotification(admin,
+                        "Collection code unlock requested",
+                        "Seller " + seller.getFullName() + " is locked out of the collection "
+                                + "code on Transaction ID: " + id + " and has requested an unlock.");
+            }
+            flash.addFlashAttribute("successMessage",
+                    "Unlock request sent. An admin will review it shortly.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller requests an admin unlock of a locked return collection code (the
+     * seller enters it to confirm receipt of a returned item). Three guards:
+     * party, locked-state, not-already-requested.
+     */
+    @PostMapping("/transactions/{id}/request-unlock-return")
+    public String requestUnlockReturn(@AuthenticationPrincipal UserPrincipal principal,
+                                      @PathVariable Long id,
+                                      @RequestParam("returnId") Long returnId,
+                                      RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            Transaction tx = transactionService.findById(id, seller);
+            ReturnRequest rr = returnRequestRepository.findById(returnId)
+                    .orElseThrow(() -> new EntityValidationException("Return not found."));
+            if (!rr.getTransaction().getId().equals(tx.getId())) {
+                throw new EntityValidationException("That return isn't on this transaction.");
+            }
+            Integer rc = rr.getReturnCodeFailedAttempts();
+            if (rc == null
+                    || rc < com.alarina.config.EscrowConstants.MAX_WRONG_CODE_ATTEMPTS) {
+                throw new InvalidStateException("This code isn't locked.");
+            }
+            if (Boolean.TRUE.equals(rr.getReturnUnlockRequested())) {
+                throw new InvalidStateException(
+                        "An unlock request is already pending for this code.");
+            }
+            rr.setReturnUnlockRequested(true);
+            returnRequestRepository.save(rr);
+            for (User admin : userRepository.findByRole(com.alarina.model.enums.UserRole.ADMIN)) {
+                notificationService.createInAppNotification(admin,
+                        "Return code unlock requested",
+                        "Seller " + seller.getFullName() + " is locked out of the return "
+                                + "collection code on Transaction ID: " + id
+                                + " and has requested an unlock.");
+            }
+            flash.addFlashAttribute("successMessage",
+                    "Unlock request sent. An admin will review it shortly.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
