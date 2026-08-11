@@ -22,6 +22,12 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
     /** All audit entries of a given action category. */
     List<AuditLog> findByAction(AuditAction action);
 
+    // Verification-failure rows for one transaction/return, newest first — the
+    // admin queue shows these (IP/user-agent) as the identity-check context
+    // when deciding whether to reset a locked code.
+    List<AuditLog> findByTargetReferenceAndActionOrderByCreatedAtDesc(
+            String targetReference, AuditAction action);
+
     /**
      * Audit rows record that an event happened, independently of whether
      * the operation around them succeeds. REQUIRES_NEW commits each row

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Locked Codes — Alarina Admin')}"></head>
+<body class="bg-light"
+      th:with="fmt=${T(java.time.format.DateTimeFormatter).ofPattern('dd MMM yyyy, HH:mm').withZone(T(java.time.ZoneId).of('Africa/Lagos'))}">
+
+<div th:replace="~{common/admin-layout :: shell('locked-codes')}"></div>
+
+<div th:replace="~{common/flash :: messages}"></div>
+
+<div class="page-title-bar mb-4">
+    <h2><i class="bi bi-lock me-2"></i>Locked Codes</h2>
+    <p class="mb-0 text-white-50">Delivery and return codes locked after too many
+        wrong attempts. Review the failed-attempt context, then reset to let a
+        legitimate party try again.</p>
+</div>
+
+<!-- Locked forward delivery codes -->
+<div class="alarina-card p-4 mb-4">
+    <h5 class="mb-3">
+        <i class="bi bi-box-arrow-right me-2 text-secondary"></i>Locked delivery codes
+        <span class="badge bg-secondary rounded-pill ms-1"
+              th:text="${lockedDeliveries.size()}">0</span>
+    </h5>
+
+    <div th:if="${lockedDeliveries.isEmpty()}" class="text-muted text-center py-4">
+        <i class="bi bi-inbox fs-3 d-block mb-2"></i>
+        No locked delivery codes.
+    </div>
+
+    <div th:unless="${lockedDeliveries.isEmpty()}" class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead>
+            <tr class="text-muted small text-uppercase">
+                <th scope="col">Transaction</th>
+                <th scope="col">Buyer</th>
+                <th scope="col">Seller</th>
+                <th scope="col">Attempts</th>
+                <th scope="col">Failed-attempt context</th>
+                <th scope="col" class="text-end">Action</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="dc : ${lockedDeliveries}">
+                <td>
+                    <div class="fw-semibold" th:text="${dc.transaction.itemTitle}">Item</div>
+                    <div class="small text-muted"
+                         th:text="'Transaction ID: ' + ${dc.transaction.id}">Transaction ID: 1</div>
+                </td>
+                <td th:text="${dc.transaction.buyer.fullName}">Buyer</td>
+                <td th:text="${dc.transaction.seller.fullName}">Seller</td>
+                <td>
+                        <span class="badge bg-danger rounded-pill"
+                              th:text="${dc.failedAttempts}">5</span>
+                </td>
+                <td class="small">
+                    <div th:with="rows=${failureContext.get('transaction:' + dc.transaction.id)}">
+                        <div th:if="${rows == null or rows.isEmpty()}" class="text-muted">
+                            No recorded attempts.
+                        </div>
+                        <div th:each="row : ${rows}" class="mb-1">
+                            <span class="text-muted" th:text="${fmt.format(row.createdAt)}">time</span>
+                            —
+                            <span th:text="${row.ipAddress != null ? row.ipAddress : 'no IP'}">IP</span>
+                        </div>
+                    </div>
+                </td>
+                <td class="text-end">
+                    <form th:action="@{/admin/locked-codes/delivery/{id}/reset(id=${dc.transaction.id})}"
+                          method="post"
+                          data-confirm="Unlock this delivery code? The buyer will be able to try again."
+                          data-confirm-title="Reset delivery-code lock" data-confirm-label="Reset lock">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                            <i class="bi bi-unlock me-1"></i>Reset lock
+                        </button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Locked return collection codes -->
+<div class="alarina-card p-4">
+    <h5 class="mb-3">
+        <i class="bi bi-arrow-return-left me-2 text-secondary"></i>Locked return codes
+        <span class="badge bg-secondary rounded-pill ms-1"
+              th:text="${lockedReturns.size()}">0</span>
+    </h5>
+
+    <div th:if="${lockedReturns.isEmpty()}" class="text-muted text-center py-4">
+        <i class="bi bi-inbox fs-3 d-block mb-2"></i>
+        No locked return codes.
+    </div>
+
+    <div th:unless="${lockedReturns.isEmpty()}" class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead>
+            <tr class="text-muted small text-uppercase">
+                <th scope="col">Return</th>
+                <th scope="col">Transaction</th>
+                <th scope="col">Seller</th>
+                <th scope="col">Attempts</th>
+                <th scope="col">Failed-attempt context</th>
+                <th scope="col" class="text-end">Action</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="rr : ${lockedReturns}">
+                <td class="fw-semibold" th:text="'Return ID: ' + ${rr.id}">Return ID: 1</td>
+                <td>
+                    <div class="fw-semibold" th:text="${rr.transaction.itemTitle}">Item</div>
+                    <div class="small text-muted"
+                         th:text="'Transaction ID: ' + ${rr.transaction.id}">Transaction ID: 1</div>
+                </td>
+                <td th:text="${rr.transaction.seller.fullName}">Seller</td>
+                <td>
+                        <span class="badge bg-danger rounded-pill"
+                              th:text="${rr.returnCodeFailedAttempts}">5</span>
+                </td>
+                <td class="small">
+                    <div th:with="rows=${failureContext.get('return:' + rr.id)}">
+                        <div th:if="${rows == null or rows.isEmpty()}" class="text-muted">
+                            No recorded attempts.
+                        </div>
+                        <div th:each="row : ${rows}" class="mb-1">
+                            <span class="text-muted" th:text="${fmt.format(row.createdAt)}">time</span>
+                            —
+                            <span th:text="${row.ipAddress != null ? row.ipAddress : 'no IP'}">IP</span>
+                        </div>
+                    </div>
+                </td>
+                <td class="text-end">
+                    <form th:action="@{/admin/locked-codes/return/{id}/reset(id=${rr.id})}"
+                          method="post"
+                          data-confirm="Unlock this return code? The seller will be able to try again."
+                          data-confirm-title="Reset return-code lock" data-confirm-label="Reset lock">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                            <i class="bi bi-unlock me-1"></i>Reset lock
+                        </button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div th:replace="~{common/admin-layout :: shell-close}"></div>
+<div th:replace="~{common/layout :: scripts}"></div>
+</body>
+</html>

@@ -54,6 +54,8 @@ public class BuyerController {
     private final UserRepository userRepository;
     private final TransactionFeeService feeService;
     private final EscrowEngineService escrowEngineService;
+    private final com.alarina.repository.DeliveryConfirmationRepository deliveryConfirmationRepository;
+    private final com.alarina.service.NotificationService notificationService;
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
     private final ReturnService returnService;
@@ -72,7 +74,9 @@ public class BuyerController {
                            com.alarina.service.EvidenceService evidenceService,
                            com.alarina.web.TransactionBadgeHelper txBadge,
                            com.alarina.service.RatingService ratingService,
-                           com.alarina.service.FraudReportService fraudReportService) {
+                           com.alarina.service.FraudReportService fraudReportService,
+                           com.alarina.repository.DeliveryConfirmationRepository deliveryConfirmationRepository,
+                           com.alarina.service.NotificationService notificationService) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
         this.feeService = feeService;
@@ -84,6 +88,8 @@ public class BuyerController {
         this.txBadge = txBadge;
         this.ratingService = ratingService;
         this.fraudReportService = fraudReportService;
+        this.deliveryConfirmationRepository = deliveryConfirmationRepository;
+        this.notificationService = notificationService;
     }
 
     /** Bare /buyer → canonical dashboard URL. */
@@ -314,6 +320,24 @@ public class BuyerController {
                     .orElse(false);
             model.addAttribute("confirmReceiptHidden", returnPending || deliveredDisputeOnHold);
 
+            // Forward delivery-code lock state (LOCAL_DISPATCH): expose whether the
+            // buyer's code is locked and whether an unlock request is already open,
+            // so the confirm-receipt card can morph to a request-unlock control.
+            boolean codeLocked = false;
+            boolean unlockRequested = false;
+            if (tx.getDeliveryMode().name().equals("LOCAL_DISPATCH")) {
+                java.util.Optional<com.alarina.model.entity.DeliveryConfirmation> dcOpt =
+                        deliveryConfirmationRepository.findByTransactionId(id);
+                if (dcOpt.isPresent()) {
+                    com.alarina.model.entity.DeliveryConfirmation dc = dcOpt.get();
+                    codeLocked = dc.getFailedAttempts()
+                            >= com.alarina.config.EscrowConstants.MAX_WRONG_CODE_ATTEMPTS;
+                    unlockRequested = Boolean.TRUE.equals(dc.getUnlockRequested());
+                }
+            }
+            model.addAttribute("codeLocked", codeLocked);
+            model.addAttribute("unlockRequested", unlockRequested);
+
             // Stage 2c: the active delivery hold (if any) for the both-party hold
             // notice in the IN_TRANSIT return branch. Null when no hold is active.
             // Mirrors the seller-side passthrough.
@@ -512,6 +536,47 @@ public class BuyerController {
             flash.addFlashAttribute("successMessage",
                     "Receipt confirmed for Transaction ID: " + id
                             + ". Funds have been released to the seller and the transaction is complete.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
+     * Buyer requests an admin unlock of a locked LOCAL_DISPATCH delivery code.
+     * Three server-side guards: party (the tx must be this buyer's, enforced by
+     * findById), locked-state (the code must actually be locked), and
+     * not-already-requested (one open request per lock). The disabled button is
+     * a convenience, never the guard - a curl re-tap is rejected here.
+     */
+    @PostMapping("/transactions/{id}/request-unlock")
+    public String requestUnlock(@AuthenticationPrincipal UserPrincipal principal,
+                                @PathVariable Long id, RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        try {
+            Transaction tx = transactionService.findById(id, buyer);
+            com.alarina.model.entity.DeliveryConfirmation dc =
+                    deliveryConfirmationRepository.findByTransactionId(id)
+                            .orElseThrow(() -> new EntityValidationException(
+                                    "No delivery confirmation for this transaction."));
+            if (dc.getFailedAttempts()
+                    < com.alarina.config.EscrowConstants.MAX_WRONG_CODE_ATTEMPTS) {
+                throw new InvalidStateException("This code isn't locked.");
+            }
+            if (Boolean.TRUE.equals(dc.getUnlockRequested())) {
+                throw new InvalidStateException(
+                        "An unlock request is already pending for this code.");
+            }
+            dc.setUnlockRequested(true);
+            deliveryConfirmationRepository.save(dc);
+            for (User admin : userRepository.findByRole(com.alarina.model.enums.UserRole.ADMIN)) {
+                notificationService.createInAppNotification(admin,
+                        "Delivery code unlock requested",
+                        "Buyer " + buyer.getFullName() + " is locked out of the delivery code "
+                                + "on Transaction ID: " + id + " and has requested an unlock.");
+            }
+            flash.addFlashAttribute("successMessage",
+                    "Unlock request sent. An admin will review it shortly.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }

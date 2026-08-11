@@ -34,9 +34,10 @@ public enum AuditAction {
     VERIFICATION_FAILED,
 
     /**
-     * Any other security-significant system event, e.g. the startup
-     * seeder creating an admin account. Actor is NULL for automatic
-     * events, per the system-actor rule.
+     * Any other security-significant event, e.g. the startup seeder creating
+     * an admin account, or an admin resetting a locked delivery/return code.
+     * Actor is NULL for automatic events (per the system-actor rule);
+     * admin-performed events carry the acting admin as the actor.
      */
     SECURITY_EVENT
 }

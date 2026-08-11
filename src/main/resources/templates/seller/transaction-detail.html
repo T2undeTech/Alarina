@@ -480,22 +480,46 @@
             <div class="text-muted small text-uppercase fw-semibold">Collection at</div>
             <div th:text="${tx.pickupLocation}">Location</div>
         </div>
-        <p class="text-muted small mb-3">
-            When the buyer comes to collect, ask for their 8-character collection code and enter it
-            here. This confirms they are the buyer and releases the escrow to you — so hand the item
-            over only once the code checks out.
-        </p>
-        <form th:action="@{/seller/transactions/{id}/confirm-collection(id=${tx.id})}" method="post" class="mb-0"
-              data-confirm="Confirm collection and release the escrow to you? This cannot be undone."
-              data-confirm-title="Confirm collection" data-confirm-label="Confirm collection">
-            <div class="input-group" style="max-width: 360px;">
-                <input type="text" name="collectionCode" class="form-control text-uppercase"
-                       maxlength="8" placeholder="e.g. K7M2PQR9" autocomplete="off" required>
-                <button type="submit" class="btn btn-alarina-primary">
-                    <i class="bi bi-check2 me-1"></i>Confirm collection
-                </button>
+        <!-- Locked: too many wrong collection codes. The code field is replaced
+             by an unlock-request control (or "sent" state once requested). -->
+        <div th:if="${collectionCodeLocked}">
+            <div class="alert alert-danger small mb-3">
+                <i class="bi bi-lock me-1"></i>
+                This collection code is locked after too many incorrect attempts. Request an
+                admin unlock, or raise a dispute if you can't proceed.
             </div>
-        </form>
+            <form th:unless="${collectionUnlockRequested}"
+                  th:action="@{/seller/transactions/{id}/request-unlock-collection(id=${tx.id})}" method="post" class="mb-0"
+                  data-confirm="Request an admin unlock this collection code?"
+                  data-confirm-title="Request unlock" data-confirm-label="Request unlock">
+                <button type="submit" class="btn btn-outline-danger">
+                    <i class="bi bi-unlock me-1"></i>Request unlock
+                </button>
+            </form>
+            <button th:if="${collectionUnlockRequested}" type="button" class="btn btn-outline-secondary" disabled>
+                <i class="bi bi-hourglass-split me-1"></i>Request sent
+            </button>
+        </div>
+
+        <!-- Not locked: the normal collection-code entry. -->
+        <div th:unless="${collectionCodeLocked}">
+            <p class="text-muted small mb-3">
+                When the buyer comes to collect, ask for their 8-character collection code and enter it
+                here. This confirms they are the buyer and releases the escrow to you — so hand the item
+                over only once the code checks out.
+            </p>
+            <form th:action="@{/seller/transactions/{id}/confirm-collection(id=${tx.id})}" method="post" class="mb-0"
+                  data-confirm="Confirm collection and release the escrow to you? This cannot be undone."
+                  data-confirm-title="Confirm collection" data-confirm-label="Confirm collection">
+                <div class="input-group" style="max-width: 360px;">
+                    <input type="text" name="collectionCode" class="form-control text-uppercase"
+                           maxlength="8" placeholder="e.g. K7M2PQR9" autocomplete="off" required>
+                    <button type="submit" class="btn btn-alarina-primary">
+                        <i class="bi bi-check2 me-1"></i>Confirm collection
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- ================================================================ -->
@@ -1649,24 +1673,49 @@
                 <div th:if="${returnRequest.shippingMethod != null
                              and returnRequest.shippingMethod.name() == 'LOCAL_DISPATCH'
                              and (dispute == null or dispute.reJudgmentOpenedAt == null)}">
-                    <p class="text-muted small mb-3">
-                        The buyer has shipped the item back via local dispatch. When it arrives and
-                        you've checked it, ask the buyer for their 8-character return collection code
-                        and enter it here to confirm receipt<span th:if="${returnFromDispute}"> — this
-                        releases the buyer's refund and completes the transaction</span>.
-                    </p>
-                    <form th:action="@{/seller/transactions/{id}/return-confirm(id=${tx.id})}" method="post" class="mb-0"
-                          th:attr="data-confirm=|Confirm you've received '${tx.itemTitle}' with this code? This releases the buyer's refund and cannot be undone.|"
-                          data-confirm-title="Confirm return receipt" data-confirm-label="Confirm receipt">
-                        <input type="hidden" name="returnId" th:value="${returnRequest.id}">
-                        <div class="input-group" style="max-width: 360px;">
-                            <input type="text" name="collectionCode" class="form-control text-uppercase"
-                                   maxlength="8" placeholder="e.g. K7M2PQR9" autocomplete="off" required>
-                            <button type="submit" class="btn btn-alarina-primary">
-                                <i class="bi bi-check2-circle me-1"></i>Confirm receipt
-                            </button>
+                    <!-- Locked: too many wrong return codes. The code field is
+                         replaced by an unlock-request control (or "sent" state). -->
+                    <div th:if="${returnCodeLocked}">
+                        <div class="alert alert-danger small mb-3">
+                            <i class="bi bi-lock me-1"></i>
+                            This return collection code is locked after too many incorrect attempts.
+                            Request an admin unlock, or raise a dispute if you can't proceed.
                         </div>
-                    </form>
+                        <form th:unless="${returnUnlockRequested}"
+                              th:action="@{/seller/transactions/{id}/request-unlock-return(id=${tx.id})}" method="post" class="mb-0"
+                              data-confirm="Request an admin unlock this return collection code?"
+                              data-confirm-title="Request unlock" data-confirm-label="Request unlock">
+                            <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                            <button type="submit" class="btn btn-outline-danger">
+                                <i class="bi bi-unlock me-1"></i>Request unlock
+                            </button>
+                        </form>
+                        <button th:if="${returnUnlockRequested}" type="button" class="btn btn-outline-secondary" disabled>
+                            <i class="bi bi-hourglass-split me-1"></i>Request sent
+                        </button>
+                    </div>
+
+                    <!-- Not locked: the normal collection-code entry. -->
+                    <div th:unless="${returnCodeLocked}">
+                        <p class="text-muted small mb-3">
+                            The buyer has shipped the item back via local dispatch. When it arrives and
+                            you've checked it, ask the buyer for their 8-character return collection code
+                            and enter it here to confirm receipt<span th:if="${returnFromDispute}"> — this
+                            releases the buyer's refund and completes the transaction</span>.
+                        </p>
+                        <form th:action="@{/seller/transactions/{id}/return-confirm(id=${tx.id})}" method="post" class="mb-0"
+                              th:attr="data-confirm=|Confirm you've received '${tx.itemTitle}' with this code? This releases the buyer's refund and cannot be undone.|"
+                              data-confirm-title="Confirm return receipt" data-confirm-label="Confirm receipt">
+                            <input type="hidden" name="returnId" th:value="${returnRequest.id}">
+                            <div class="input-group" style="max-width: 360px;">
+                                <input type="text" name="collectionCode" class="form-control text-uppercase"
+                                       maxlength="8" placeholder="e.g. K7M2PQR9" autocomplete="off" required>
+                                <button type="submit" class="btn btn-alarina-primary">
+                                    <i class="bi bi-check2-circle me-1"></i>Confirm receipt
+                                </button>
+                            </div>
+                        </form>
+                    </div>
                 </div>
 
                 <!-- STANDARD_COURIER (or legacy/null method) return: plain confirm.

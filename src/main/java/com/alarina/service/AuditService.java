@@ -174,6 +174,27 @@ public class AuditService {
         }
     }
 
+    /**
+     * Records a security-significant event performed by a KNOWN actor — e.g.
+     * an admin resetting a locked delivery/return code. Unlike recordAdminSeeded
+     * (system-actor, null admin per the system-actor rule), this carries the
+     * acting user. Best-effort: an audit-write failure is logged, never
+     * propagated, so telemetry can't break the operation it records.
+     */
+    public void recordSecurityEvent(User actor, String targetReference, String description) {
+        try {
+            AuditLog row = new AuditLog();
+            row.setAction(AuditAction.SECURITY_EVENT);
+            row.setActor(actor);
+            row.setTargetReference(clamp(targetReference, TARGET_REFERENCE_MAX));
+            row.setDescription(clamp(description, DESCRIPTION_MAX));
+            auditLogRepository.save(row);
+        } catch (Exception e) {
+            log.error("AUDIT WRITE FAILED - SECURITY_EVENT actor={} target={}",
+                    actor == null ? "(null)" : actor.getEmail(), targetReference, e);
+        }
+    }
+
     private static String clamp(String value, int max) {
         if (value == null) {
             return null;

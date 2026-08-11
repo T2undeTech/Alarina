@@ -592,6 +592,11 @@ public class ReturnRequest {
     @Column(name = "return_code_failed_attempts")
     private Integer returnCodeFailedAttempts;
 
+    // Set when the locked-out seller taps "Request unlock" on the return leg,
+    // cleared when an admin resets. Nullable (ddl-safe); read as false when null.
+    @Column(name = "return_unlock_requested")
+    private Boolean returnUnlockRequested;
+
     /** Why the buyer wants to return the item. */
     @Column(nullable = false, length = 2000)
     private String reason;
@@ -762,6 +767,9 @@ public class ReturnRequest {
 
     public Integer getReturnCodeFailedAttempts() { return returnCodeFailedAttempts; }
     public void setReturnCodeFailedAttempts(Integer returnCodeFailedAttempts) { this.returnCodeFailedAttempts = returnCodeFailedAttempts; }
+
+    public Boolean getReturnUnlockRequested() { return returnUnlockRequested; }
+    public void setReturnUnlockRequested(Boolean returnUnlockRequested) { this.returnUnlockRequested = returnUnlockRequested; }
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
