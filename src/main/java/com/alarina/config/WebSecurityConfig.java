@@ -122,15 +122,17 @@ public class WebSecurityConfig {
                         // nothing. script-src deliberately has NO 'unsafe-inline': every
                         // inline-script violation reported here is one extraction task
                         // for the Phase 7 template work, before CSP is enforced at the
-                        // Phase 8 gate. External scripts load from cdn.jsdelivr.net
-                        // (Bootstrap, Chart.js); allowing that host does not allow inline.
+                        // Phase 8 gate. All third-party assets (Bootstrap, Chart.js,
+                        // fonts) are now self-hosted via WebJars under /webjars/**, so
+                        // the former cdn.jsdelivr.net allowances were removed - the
+                        // policy now grants exactly what the app actually loads.
                         .addHeaderWriter(new StaticHeadersWriter(
                                 "Content-Security-Policy-Report-Only",
                                 "default-src 'self'; "
-                                        + "script-src 'self' https://cdn.jsdelivr.net; "
-                                        + "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                                        + "script-src 'self'; "
+                                        + "style-src 'self' 'unsafe-inline'; "
                                         + "img-src 'self' data: https://res.cloudinary.com; "
-                                        + "font-src 'self' https://cdn.jsdelivr.net; "
+                                        + "font-src 'self'; "
                                         + "connect-src 'self'; "
                                         + "object-src 'none'; "
                                         + "frame-ancestors 'none'; "
