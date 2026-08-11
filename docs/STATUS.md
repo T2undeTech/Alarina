@@ -8,15 +8,15 @@ codebase; where they disagree with the code, the code wins.
 ## Current position
 
 - **Phase 6 — Security.** In progress.
-- **Last completed:** Stage 6.6 (IDOR & money-path audit) — the audit itself
-  PASSED with zero authorization findings, and its two register items were
-  resolved: item 1 (delivery-code counter never enforced) was fixed on both
-  legs by `security/delivery-code-lockout` (merged); item 2 (pickup-return
-  rejection) turned out to be a stale note - pickup returns are an
-  intentional, lifecycle-handled case. See the audit verdict below.
-- **Next:** `feature/locked-code-admin-reset` (the elegant admin unlock + a
-  request-unlock signal, promised as the immediate follow-on to the lockout),
-  then Stage 6.7 (corrected Phase 6 checklist).
+- **Last completed:** `feature/locked-code-admin-reset` (merged) — the elegant
+  admin unlock + user request-unlock signal, the promised follow-on to the
+  lockout. This CLOSES the "contact support" unkept-promise the lockout left:
+  a locked code's message now points at a real capability, not just the
+  indirect dispute channel. Covers all three lockable surfaces (buyer-forward,
+  seller-pickup, seller-return). See the feature detail below.
+- **Next:** Stage 6.7 (corrected Phase 6 checklist) — the closing/review stage
+  of Phase 6. After it, Phase 6 is complete and the path moves to Phase 7
+  (Paystack).
 
 ## Phase checklist
 
@@ -88,6 +88,29 @@ codebase; where they disagree with the code, the code wins.
   the delivery-code lockout. Item 2 (pickup-return) was a stale note -
   corrected. Audit surfaced the LOCAL_DISPATCH code-recipient question
   (registered).
+- [x] Locked-code admin reset + user request-unlock (`feature/locked-code-
+  admin-reset`, merged). Closes the lockout's "contact support" unkept-promise
+    - a locked code's message now points at a real capability, not just the
+      indirect dispute channel. All THREE lockable surfaces (buyer-forward and
+      seller-pickup on the shared DeliveryConfirmation counter, seller-return on
+      the ReturnRequest counter) - covering only two would have recreated the
+      partial-coverage gap the lockout fixed, since verifyCode serves the pickup
+      enterer too. User side: the confirm card morphs to "Request unlock" (nullable
+      flag = single source of truth for button state) -> notifies admins -> "Request
+      sent"; three server-side guards per request endpoint (party, locked-state,
+      not-already-requested - the disabled button is never the guard). Admin side: a
+      "Locked Codes" queue showing each locked code's parties + failed-attempt audit
+      context (IP + timestamp) as the identity check; reset clears the counter + flag
+      (two atomic writes) and writes a best-effort SECURITY_EVENT audit row (reused
+      the coarse enum's catch-all, no new value), then notifies the enterer. Verified
+      live end to end on all surfaces. LESSON (durable): under
+      spring.jpa.open-in-view=false, any new page/notification touching lazy
+      associations must load them explicitly - the queue queries use JOIN FETCH (more
+      reliable than @EntityGraph on a derived query for a post-write re-render), and
+      the reset service resolves the notify-target user INSIDE its transaction (so the
+      controller never dereferences a lazy proxy, and enterer-resolution logic lives
+      in the service where it belongs). Three lazy-loading spots were found and fixed
+      during verification.
 - [ ] 6.7 — Corrected Phase 6 checklist.
 
 ## Findings register (open, tracked — fix in their proper stage)
