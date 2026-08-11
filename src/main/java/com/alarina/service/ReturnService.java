@@ -813,9 +813,15 @@ public class ReturnService {
         // tracking number instead — no code. Read the RETURN's own method, not
         // the transaction's forward deliveryMode (independent legs).
         String issuedCode = null;
+        String issuedIdentityCode = null;
         if (rr.getShippingMethod() == ReturnShippingMethod.LOCAL_DISPATCH) {
             issuedCode = generateReturnCollectionCode();
             rr.setReturnCollectionCode(issuedCode);
+            // Second independent draw for the return identity code (the rider's
+            // doorstep identity check). Same generator, separate draw, so the two
+            // codes differ. Never entered on the platform — display only.
+            issuedIdentityCode = generateReturnCollectionCode();
+            rr.setReturnIdentityCode(issuedIdentityCode);
         }
 
         rr.setStatus(ReturnStatus.IN_TRANSIT);
@@ -824,28 +830,45 @@ public class ReturnService {
         log.info("Return shipped: returnId={}, txId={}, carrier={}, localDispatchCode={}",
                 returnId, tx.getId(), carrierName.trim(), issuedCode != null);
 
-        // Seller notification — fold the collection code in for Local Dispatch so
-        // the seller knows to expect it (the buyer conveys the actual code; this
-        // primes them that a code will be required to confirm).
+        // Seller notification — for Local Dispatch, the collection code now goes
+        // DIRECTLY to the seller (the party who enters it), no longer relayed via
+        // the buyer. Mirrors the forward leg, where the delivery code goes straight
+        // to the buyer who enters it. The seller enters this on confirm-receipt to
+        // release the refund.
         String sellerBody = "The buyer has shipped the return for \"" + tx.getItemTitle()
                 + "\" via " + carrierName.trim() + ". ";
         sellerBody += (issuedCode != null)
-                ? "When it arrives, ask the buyer for the 8-character return collection "
-                + "code and enter it to confirm receipt."
+                ? "When it arrives and you've checked it, enter your 8-character return "
+                + "collection code " + issuedCode + " on the transaction page to confirm "
+                + "receipt and release the buyer's refund. Keep it private — it is your "
+                + "release key, not for the rider."
                 : "Confirm receipt once it arrives.";
         notificationService.createInAppAndEmailNotification(
                 tx.getSeller(), "Return Shipped", sellerBody);
 
-        // Buyer notification — for Local Dispatch, give the buyer their code to
-        // convey to the seller, mirroring how forward PICKUP shows the buyer the
-        // collection code.
-        if (issuedCode != null) {
+        // Identity code (Local Dispatch return) — the rider's doorstep identity
+        // check, sent to BOTH parties with roles flipped vs the forward leg: on a
+        // return the BUYER is the sender (gives it to the rider) and the SELLER is
+        // the receiver (shows it at the door). Never entered on the platform.
+        if (issuedIdentityCode != null) {
+            // Buyer's copy — the sender, gives it to the rider.
             notificationService.createInAppAndEmailNotification(
                     tx.getBuyer(),
-                    "Return Collection Code",
-                    "Your return collection code for \"" + tx.getItemTitle() + "\" is: "
-                            + issuedCode + ". Give this to the seller when they receive the "
-                            + "item — they enter it to confirm receipt and release your refund.");
+                    "Return Identity Code",
+                    "Your return identity code for \"" + tx.getItemTitle() + "\" is: "
+                            + issuedIdentityCode + ". Give this to your dispatch rider — the "
+                            + "seller checks it when the item is delivered, to confirm the rider "
+                            + "is handing it to the right person. This is not entered anywhere; "
+                            + "it is just an identity check at the door.");
+            // Seller's copy — the receiver, shows it at the door.
+            notificationService.createInAppAndEmailNotification(
+                    tx.getSeller(),
+                    "Return Identity Code",
+                    "The return identity code for \"" + tx.getItemTitle() + "\" is: "
+                            + issuedIdentityCode + ". When the rider delivers the returned item, "
+                            + "show them this code to confirm you are the right recipient before "
+                            + "they hand it over. This is separate from your return collection "
+                            + "code, which you enter to confirm receipt.");
         }
 
         return saved;

@@ -355,19 +355,20 @@
     </div>
 
 
-<!-- ================================================================ -->
-<!-- IDENTITY CODE (buyer) — LOCAL_DISPATCH only, while DISPATCHED.     -->
-<!-- Shown to the buyer to present to the dispatch rider at the door as -->
-<!-- an identity check before the rider hands the item over. NEVER      -->
-<!-- entered on the platform - display only, no lock. Its own card,     -->
-<!-- independent of the confirm-receipt card's lockout/dispute gating,  -->
-<!-- because the buyer needs this code to receive the item regardless   -->
-<!-- of the delivery code's state. Auto-hides once the status moves      -->
-<!-- past DISPATCHED (delivery confirmed).                              -->
-<!-- ================================================================ -->
-<div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
+    <!-- ================================================================ -->
+    <!-- IDENTITY CODE (buyer) — LOCAL_DISPATCH only, while DISPATCHED.     -->
+    <!-- Shown to the buyer to present to the dispatch rider at the door as -->
+    <!-- an identity check before the rider hands the item over. NEVER      -->
+    <!-- entered on the platform - display only, no lock. Its own card,     -->
+    <!-- independent of the confirm-receipt card's lockout/dispute gating,  -->
+    <!-- because the buyer needs this code to receive the item regardless   -->
+    <!-- of the delivery code's state. Auto-hides once the status moves      -->
+    <!-- past DISPATCHED (delivery confirmed).                              -->
+    <!-- ================================================================ -->
+    <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
                  and tx.deliveryMode.name() == 'LOCAL_DISPATCH'
-                 and confirmation != null and confirmation.identityCode != null}"
+                 and confirmation != null and confirmation.identityCode != null
+                 and returnRequest == null}"
      class="alarina-card p-4 mb-4">
     <h5 class="mb-3"><i class="bi bi-person-badge me-2"></i>Identity Code</h5>
     <div class="border rounded p-3" style="background:#fff8ec;">
@@ -385,13 +386,13 @@
     </div>
 </div>
 
-<!-- ================================================================ -->
-<!-- BUYER CONFIRM RECEIPT — shown only while DISPATCHED and the        -->
-<!-- viewer is the buyer. LOCAL_DISPATCH requires the delivery code     -->
-<!-- the buyer was sent; other modes are a simple confirm. Either way   -->
-<!-- this releases the escrow and completes the transaction.            -->
-<!-- ================================================================ -->
-<div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
+    <!-- ================================================================ -->
+    <!-- BUYER CONFIRM RECEIPT — shown only while DISPATCHED and the        -->
+    <!-- viewer is the buyer. LOCAL_DISPATCH requires the delivery code     -->
+    <!-- the buyer was sent; other modes are a simple confirm. Either way   -->
+    <!-- this releases the escrow and completes the transaction.            -->
+    <!-- ================================================================ -->
+    <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
                  and tx.deliveryMode.name() != 'PICKUP' and !buyerConfirmBlocked
                  and !confirmReceiptHidden}"
      class="alarina-card p-4 mb-4">
@@ -1852,18 +1853,20 @@
                     </span>
                 </div>
 
-                <div th:if="${returnRequest.returnCollectionCode != null}"
+                <div th:if="${returnRequest.returnIdentityCode != null}"
                      class="border rounded p-3 mb-3" style="background:#fff8ec;">
                     <div class="fw-semibold mb-1">
-                        <i class="bi bi-key me-1"></i>Return collection code
+                        <i class="bi bi-person-badge me-1"></i>Return identity code — give this to your dispatch rider
                     </div>
                     <p class="small text-muted mb-2">
-                        Give this code to the seller when they receive the item. They enter it to
-                        confirm receipt and release your refund — so share it once the item is on its
-                        way to them.
+                        Give this identity code to the dispatch rider carrying the item back. When they
+                        deliver it, the seller checks it to confirm the rider is handing the returned
+                        item to the right person. You don't enter this anywhere — it's just an identity
+                        check at the door. The seller has been sent their own collection code, which
+                        they enter to confirm receipt and release your refund.
                     </p>
                     <div class="font-monospace fs-4 fw-bold text-uppercase"
-                         th:text="${returnRequest.returnCollectionCode}">K7M2PQR9</div>
+                         th:text="${returnRequest.returnIdentityCode}">K7M2PQR9</div>
                 </div>
                 <!-- Hidden once a wrong-item report exists: that report asserts the
                      item ARRIVED (and the panel above says the refund is paused), so

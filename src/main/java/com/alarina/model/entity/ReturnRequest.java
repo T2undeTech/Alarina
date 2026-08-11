@@ -585,6 +585,20 @@ public class ReturnRequest {
     @Column(name = "return_collection_code", length = 8)
     private String returnCollectionCode;
 
+    /**
+     * The return identity code — a doorstep identity check the dispatch rider
+     * matches offline for a LOCAL_DISPATCH return. Roles are flipped vs the
+     * forward leg: the BUYER (the sender in the return direction) gives it to
+     * the rider, and the SELLER (the receiver) shows it at the door; the rider
+     * checks they match before handing the returned item over. NEVER entered on
+     * the platform — display only, no verification, no counter, no lock. Bare
+     * 8-char, uppercase, ambiguous chars excluded, mirroring returnCollectionCode.
+     * Null for Standard Courier returns and any non-Local-Dispatch return. Four
+     * fixed bytes — no bearing on the return_requests row-size ceiling.
+     */
+    @Column(name = "return_identity_code", length = 8)
+    private String returnIdentityCode;
+
     // Wrong-guess counter for the return collection code (return-leg analogue
     // of DeliveryConfirmation.failedAttempts). Nullable for ddl-auto=update on
     // existing rows; read as 0 when null. Four fixed bytes - no bearing on the
@@ -764,6 +778,9 @@ public class ReturnRequest {
 
     public String getReturnCollectionCode() { return returnCollectionCode; }
     public void setReturnCollectionCode(String returnCollectionCode) { this.returnCollectionCode = returnCollectionCode; }
+
+    public String getReturnIdentityCode() { return returnIdentityCode; }
+    public void setReturnIdentityCode(String returnIdentityCode) { this.returnIdentityCode = returnIdentityCode; }
 
     public Integer getReturnCodeFailedAttempts() { return returnCodeFailedAttempts; }
     public void setReturnCodeFailedAttempts(Integer returnCodeFailedAttempts) { this.returnCodeFailedAttempts = returnCodeFailedAttempts; }

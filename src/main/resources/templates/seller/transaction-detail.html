@@ -209,7 +209,8 @@
              lock. Auto-hides once the status moves past DISPATCHED. -->
         <div th:if="${tx.status.name() == 'DISPATCHED'
                      and tx.deliveryMode.name() == 'LOCAL_DISPATCH'
-                     and confirmation != null and confirmation.identityCode != null}"
+                     and confirmation != null and confirmation.identityCode != null
+                     and returnRequest == null}"
              class="border rounded p-3 mt-3" style="background:#fff8ec;">
             <div class="fw-semibold mb-1">
                 <i class="bi bi-person-badge me-1"></i>Identity code — give this to your dispatch rider
@@ -1689,6 +1690,30 @@
                         <span class="text-muted small text-uppercase fw-semibold">Description</span>
                         <div class="small" th:text="${tx.itemDescription}">Item description</div>
                     </div>
+                </div>
+
+                <!-- IDENTITY CODE (seller, return leg) — LOCAL_DISPATCH return only.
+                     Roles flipped vs the forward leg: on a return the seller is the
+                     RECEIVER, so they show this to the rider at the door; the buyer
+                     (the sender) gave the rider the matching code. Never entered on
+                     the platform - display only, no lock. Separate from the return
+                     collection code, which the seller enters (from their notification)
+                     to confirm receipt. -->
+                <div th:if="${returnRequest.returnIdentityCode != null
+                             and (dispute == null or dispute.reJudgmentOpenedAt == null)}"
+                     class="border rounded p-3 mb-3" style="background:#fff8ec;">
+                    <div class="fw-semibold mb-1">
+                        <i class="bi bi-person-badge me-1"></i>Return identity code — show this to the dispatch rider
+                    </div>
+                    <p class="small text-muted mb-2">
+                        When the rider delivers the returned item, show them this identity code to
+                        confirm you're the right person to receive it before they hand it over. You
+                        don't enter this anywhere — it's just an identity check at the door. To confirm
+                        receipt and release the refund, enter your return collection code (sent to you
+                        separately) below.
+                    </p>
+                    <div class="font-monospace fs-4 fw-bold text-uppercase"
+                         th:text="${returnRequest.returnIdentityCode}">K7M2PQR9</div>
                 </div>
 
                 <div th:if="${returnRequest.shippingMethod != null
