@@ -502,10 +502,12 @@ public class BuyerController {
     }
 
     /**
-     * Buyer funds the escrow (ACCEPTED → PAID). Delegates to
-     * EscrowEngineService.fundEscrow, which creates the Payment +
-     * EscrowRecord and advances state. The service gates on ACCEPTED
-     * and buyer-identity; no consent check here (consent gates dispatch).
+     * Buyer initiates payment for an ACCEPTED transaction. Delegates to
+     * EscrowEngineService.initiatePayment, which gates (party, ACCEPTED,
+     * LOCAL_DISPATCH consent), creates a PENDING Payment, and returns the
+     * Paystack hosted-checkout URL. We redirect the browser there; nothing is
+     * funded yet - escrow/PAID happen when the webhook/callback confirms the
+     * charge. A gateway failure (PaymentGatewayException) surfaces as an error.
      */
     @PostMapping("/transactions/{id}/fund")
     public String fundEscrow(@AuthenticationPrincipal UserPrincipal principal,
@@ -513,14 +515,16 @@ public class BuyerController {
                              RedirectAttributes flash) {
         User buyer = principal.getUser();
         try {
-            escrowEngineService.fundEscrow(id, buyer);
-            flash.addFlashAttribute("successMessage",
-                    "Payment successful — escrow is now funded and held for Transaction ID: " + id
-                            + ". The seller has been notified to dispatch.");
+            String checkoutUrl = escrowEngineService.initiatePayment(id, buyer);
+            return "redirect:" + checkoutUrl;
+        } catch (com.alarina.exception.PaymentGatewayException e) {
+            flash.addFlashAttribute("errorMessage",
+                    "We couldn't start the payment just now. Please try again in a moment.");
+            return "redirect:/buyer/transactions/" + id;
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
+            return "redirect:/buyer/transactions/" + id;
         }
-        return "redirect:/buyer/transactions/" + id;
     }
 
 

@@ -50,6 +50,18 @@ public class Payment {
     @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
 
+    /**
+     * The Paystack hosted-checkout (authorization) URL for this PENDING payment,
+     * stored at initiate so a repeat "Fund" click redirects to the same checkout
+     * rather than minting a new Payment + a new Paystack initialize each time.
+     * Null once the payment settles (its purpose is spent), and null for legacy
+     * simulated payments. A Paystack reference is single-use, so a stale/expired
+     * URL is never re-initialized under the same reference - the initiate flow
+     * abandons the old Payment and creates a fresh one. Nullable (ddl-auto=update).
+     */
+    @Column(name = "authorization_url", length = 1000)
+    private String authorizationUrl;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private PaymentStatus status;
@@ -91,6 +103,9 @@ public class Payment {
 
     public BigDecimal getAmount() { return amount; }
     public void setAmount(BigDecimal amount) { this.amount = amount; }
+
+    public String getAuthorizationUrl() { return authorizationUrl; }
+    public void setAuthorizationUrl(String authorizationUrl) { this.authorizationUrl = authorizationUrl; }
 
     public PaymentStatus getStatus() { return status; }
     public void setStatus(PaymentStatus status) { this.status = status; }

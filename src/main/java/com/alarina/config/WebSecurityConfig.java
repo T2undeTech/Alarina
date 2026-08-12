@@ -153,7 +153,8 @@ public class WebSecurityConfig {
                                 "/webjars/**",
                                 "/favicon.ico",
                                 "/error",
-                                "/webhooks/**"
+                                "/webhooks/**",
+                                "/payments/*/callback"
                         ).permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .requestMatchers("/buyer/**").hasRole("BUYER")
