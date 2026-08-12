@@ -3,6 +3,7 @@ package com.alarina.service;
 import com.alarina.config.EscrowConstants;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
+import com.alarina.exception.PermanentPaymentException;
 import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Payment;
@@ -22,6 +23,14 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+
+import com.alarina.service.paystack.PaystackInitializeRequest;
+import com.alarina.service.paystack.PaystackInitializeResponse;
+import com.alarina.service.paystack.PaystackService;
+import com.alarina.service.paystack.PaystackInitializeRequest;
+import com.alarina.service.paystack.PaystackInitializeResponse;
+import com.alarina.service.paystack.PaystackVerifyResponse;
+import com.alarina.exception.PermanentPaymentException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
@@ -61,6 +70,11 @@ public class EscrowEngineService {
     private final FeeAgreementService feeAgreementService;
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
+    private final PaystackService paystackService;
+
+    /** Browser-facing base URL for building Paystack's callback_url (ngrok in dev). */
+    @org.springframework.beans.factory.annotation.Value("${alarina.public-base-url}")
+    private String publicBaseUrl;
 
 
     /**
@@ -79,6 +93,7 @@ public class EscrowEngineService {
                                FeeAgreementService feeAgreementService,
                                DisputeService disputeService,
                                CancellationService cancellationService,
+                               PaystackService paystackService,
                                @Lazy EscrowEngineService self) {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
@@ -89,22 +104,47 @@ public class EscrowEngineService {
         this.feeAgreementService = feeAgreementService;
         this.disputeService = disputeService;
         this.cancellationService = cancellationService;
+        this.paystackService = paystackService;
         this.self = self;
     }
 
-    // ── Buyer funds escrow: ACCEPTED → PAID ─────────────────────────────
+    // ── Buyer initiates real payment: creates PENDING Payment, returns checkout URL ──
 
     /**
-     * Buyer confirms payment, escrow becomes HELD. In Phase 4 this is
-     * called directly via the API; in Phase 7, the Paystack webhook
-     * will invoke this method after verifying the gateway charge.
+     * Starts a real Paystack payment for an ACCEPTED transaction and returns the
+     * hosted-checkout URL the controller redirects the buyer to. Replaces the old
+     * synchronous fundEscrow: nothing is funded here - the transaction stays
+     * ACCEPTED and a PENDING Payment is created; escrow/PAID happen later in
+     * confirmPayment when the webhook/callback confirms the charge.
+     *
+     * <p>THE CHARGED AMOUNT (pin: one amount, three places): the buyer total is
+     * agreedAmount + buyerFee - the EXACT computation fundEscrow used. That same
+     * figure is stored on the Payment AND sent to Paystack (as kobo, inside the
+     * adapter). confirmPayment's amount check compares Paystack's verified amount
+     * against payment.getAmount(), so it is only correct if this equality holds:
+     * the amount recorded here must be the amount sent to Paystack here.
+     *
+     * <p>NO DB TRANSACTION ACROSS THE HTTP CALL (pin): this method is deliberately
+     * NOT @Transactional. It does plain-read gates, then (if replacing a stale
+     * PENDING) one small transactional abandon, then the Paystack initialize with
+     * NO transaction open, then one small transactional save of the new Payment.
+     * A failure after initialize is safe: the buyer never received the URL, and
+     * Paystack's unused initialize simply expires.
+     *
+     * <p>REUSE vs ABANDON-AND-REPLACE (pin: Paystack references are single-use):
+     * a repeat Fund click with an existing PENDING Payment that HAS a stored
+     * checkout URL redirects to that same URL (no new row, no new initialize). A
+     * PENDING Payment WITHOUT a stored URL (a prior initiate that failed to save,
+     * or a legacy row) cannot be re-initialized under its single-use reference, so
+     * it is marked ABANDONED and a fresh Payment with a new reference is created.
      */
-    @Transactional(rollbackFor = Exception.class)
-    public Transaction fundEscrow(Long txId, User buyer) {
+    public String initiatePayment(Long txId, User buyer) {
+        // Plain read + gates (no transaction open) - the same gates fundEscrow
+        // enforced: transaction exists, this buyer owns it, it is ACCEPTED, and
+        // (LOCAL_DISPATCH) the buyer has consented.
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
-
         if (!tx.getBuyer().getId().equals(buyer.getId())) {
             throw new AccessDeniedException("Only the buyer can fund the escrow");
         }
@@ -113,28 +153,241 @@ public class EscrowEngineService {
                     "Transaction can only be funded from ACCEPTED state. Current: "
                             + tx.getStatus());
         }
-        // LOCAL_DISPATCH: the buyer must consent before funding — gated in the UI
-        // (disabled Fund button) and enforced here.
         if (tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH
                 && !tx.isBuyerDispatchConsented()) {
             throw new InvalidStateException(
                     "You must consent to Local Dispatch before funding this transaction.");
         }
 
-        Instant now = Instant.now();
-        BigDecimal buyerFee = transactionFeeService.calculateBuyerFee(tx.getAgreedAmount());
-        BigDecimal buyerTotalPayment = tx.getAgreedAmount().add(buyerFee);
+        // Reuse: an existing PENDING payment WITH a stored checkout URL - redirect
+        // to the same Paystack checkout rather than creating another.
+        for (Payment existing : paymentRepository.findByTransaction(tx)) {
+            if (existing.getStatus() == PaymentStatus.PENDING
+                    && existing.getAuthorizationUrl() != null
+                    && !existing.getAuthorizationUrl().isBlank()) {
+                log.info("initiatePayment reuse: txId={} reusing PENDING payment {} checkout URL",
+                        txId, existing.getId());
+                return existing.getAuthorizationUrl();
+            }
+        }
 
-        // Record the payment (simulated — Phase 7 will wire a real Paystack reference)
+        // No reusable PENDING payment. Abandon any stale PENDING rows (single-use
+        // reference can't be re-initialized) in their own transaction, before the
+        // HTTP call.
+        self.abandonStalePendingPayments(tx.getId());
+
+        // Compute the buyer total ONCE (pin: one amount) - agreedAmount + buyerFee,
+        // exactly as fundEscrow computed the charge.
+        BigDecimal buyerFee = transactionFeeService.calculateBuyerFee(tx.getAgreedAmount());
+        BigDecimal buyerTotal = tx.getAgreedAmount().add(buyerFee);
+
+        // A fresh, unique, human-readable reference. The gatewayReference unique
+        // constraint enforces uniqueness; the short UUID suffix avoids collision.
+        String reference = "ALARINA-" + txId + "-"
+                + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+
+        // The browser returns here after checkout (cosmetic - the webhook does the
+        // real funding). Built from the configured public base URL, never hardcoded.
+        String callbackUrl = publicBaseUrl + "/payments/" + txId + "/callback";
+
+        // Paystack initialize - NO transaction open across this HTTP call (pin).
+        // A gateway failure throws PaymentGatewayException, which the controller
+        // surfaces; no Payment row exists yet, so nothing to roll back.
+        PaystackInitializeResponse init = paystackService.initializePayment(
+                new PaystackInitializeRequest(buyerTotal, buyer.getEmail(), reference, callbackUrl));
+
+        // Persist the PENDING Payment (reference + amount + stored checkout URL) in
+        // its own transaction, after the HTTP call succeeded. confirmPayment will
+        // later find this by reference and complete it.
+        self.createPendingPayment(tx.getId(), init.reference(), buyerTotal,
+                init.authorizationUrl());
+
+        log.info("initiatePayment: txId={} reference={} amount={} - PENDING payment created, "
+                + "redirecting to checkout", txId, init.reference(), buyerTotal);
+
+        return init.authorizationUrl();
+    }
+
+    /**
+     * Marks any PENDING payments on a transaction ABANDONED, in its own boundary.
+     * Called before creating a replacement (a single-use Paystack reference can't
+     * be re-initialized, so an un-redirectable PENDING row is abandoned, not reused).
+     * Own transaction so the HTTP call in initiatePayment stays outside any tx.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void abandonStalePendingPayments(Long txId) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+        for (Payment p : paymentRepository.findByTransaction(tx)) {
+            if (p.getStatus() == PaymentStatus.PENDING) {
+                p.setStatus(PaymentStatus.ABANDONED);
+                p.setAuthorizationUrl(null);
+                paymentRepository.save(p);
+                log.info("Abandoned stale PENDING payment {} on txId={}", p.getId(), txId);
+            }
+        }
+    }
+
+    /**
+     * Creates and saves a PENDING Payment for a transaction, in its own boundary.
+     * Called after a successful Paystack initialize, so the HTTP call stays
+     * outside any transaction (pin). The stored authorizationUrl lets a repeat
+     * Fund click reuse the same checkout.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void createPendingPayment(Long txId, String reference, BigDecimal amount,
+                                     String authorizationUrl) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
         Payment payment = new Payment();
         payment.setTransaction(tx);
-        payment.setGatewayReference("SIM-" + UUID.randomUUID());
-        payment.setAmount(buyerTotalPayment);
+        payment.setGatewayReference(reference);
+        payment.setAmount(amount);
+        payment.setStatus(PaymentStatus.PENDING);
+        payment.setAuthorizationUrl(authorizationUrl);
+        paymentRepository.save(payment);
+    }
+
+    // ── Paystack-confirmed funding: ACCEPTED → PAID (webhook/callback funnel) ──
+
+    /**
+     * Confirms a Paystack-verified payment and funds the escrow, keyed by the
+     * gateway reference. This is the SHARED, IDEMPOTENT funnel that BOTH the
+     * webhook (source of truth) and the callback page (backup trigger) call —
+     * whichever arrives first wins; the second is a no-op. It replaces the old
+     * synchronous fundEscrow flip: the transaction stays ACCEPTED from
+     * initiate until a real charge is confirmed here, then flips to PAID.
+     *
+     * <p>The Payment row is created PENDING at initiate (the initiate endpoint);
+     * this method finds it by reference (UNDER A PESSIMISTIC ROW LOCK — see
+     * below) and completes it. Flow:
+     * <ol>
+     *   <li>Find + LOCK the Payment by reference. No match →
+     *       PermanentPaymentException: a retry can never fix a reference we never
+     *       issued (the webhook maps this to 200 + an ERROR log).</li>
+     *   <li>Idempotency: already SUCCESSFUL → no-op return (duplicate delivery).
+     *       FAILED/ABANDONED → no-op return (a settled negative outcome is not
+     *       re-opened by a late duplicate).</li>
+     *   <li>Verify with Paystack (source of truth). Not SUCCESSFUL → do not flip;
+     *       charge failed/abandoned marks the Payment accordingly, anything else
+     *       leaves it PENDING for a later confirmation or reconciliation.</li>
+     *   <li>Amount check: the verified amount must equal the Payment's amount
+     *       (the buyer total charged). Mismatch → loud log, stay PENDING, no
+     *       flip — never fund on a wrong-amount charge.</li>
+     *   <li>On verified success + amount match: Payment SUCCESSFUL, EscrowRecord
+     *       HELD, transaction ACCEPTED → PAID, notify the seller — exactly the
+     *       funding fundEscrow did, now gated on a real confirmed charge.</li>
+     * </ol>
+     *
+     * <p>CONCURRENCY: the webhook and the callback fire near-simultaneously by
+     * design (Paystack sends both at once). A plain check-then-act on the PENDING
+     * status would let BOTH pass the gate and BOTH create an EscrowRecord (double
+     * escrow). So the lookup takes a PESSIMISTIC_WRITE row lock: the first caller
+     * holds the Payment row for its transaction; the second blocks, and when the
+     * first commits (Payment now SUCCESSFUL) the second re-reads, sees non-PENDING,
+     * and no-ops. This row lock is what makes the shared funnel safe under the
+     * deliberate double-delivery.
+     *
+     * <p>Idempotent + row-locked so Paystack's retries are safe (a duplicate is a
+     * no-op), which is what lets the webhook return 500 on a transient failure and
+     * rely on redelivery.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void confirmPayment(String reference) {
+        // PESSIMISTIC_WRITE lookup (not the plain findByGatewayReference): serializes
+        // the webhook/callback race at the row so only one caller funds.
+        Payment payment = paymentRepository.findByGatewayReferenceForUpdate(reference)
+                .orElseThrow(() -> new PermanentPaymentException(
+                        "No payment found for gateway reference: " + reference));
+
+        // Idempotency gate (count-from-committed-state): only a PENDING payment is
+        // actionable. An already-terminal payment (SUCCESSFUL from a prior
+        // delivery, or FAILED/ABANDONED) is left untouched — a duplicate webhook
+        // or a callback racing the webhook must be a no-op, not a re-process. The
+        // second caller in the race re-reads here (post first-committer) and returns.
+        if (payment.getStatus() != PaymentStatus.PENDING) {
+            log.info("confirmPayment no-op: reference={} already {}",
+                    reference, payment.getStatus());
+            return;
+        }
+
+        Transaction tx = payment.getTransaction();
+
+        // Source of truth: verify the charge directly with Paystack. The adapter
+        // returns a canonical status and the amount already converted to Naira.
+        PaystackVerifyResponse verify = paystackService.verifyPayment(reference);
+
+        // Not a success: record a settled negative outcome, or leave PENDING.
+        // valueOf(verify.status()) is safe because the adapter's canonical status
+        // strings ("FAILED"/"ABANDONED") deliberately EQUAL the PaymentStatus enum
+        // names — this coupling is load-bearing (normalizeStatus in PaystackService
+        // must keep mapping to these exact spellings, and PaymentStatus must keep
+        // them, or this valueOf throws).
+        if (!"SUCCESSFUL".equals(verify.status())) {
+            if ("FAILED".equals(verify.status()) || "ABANDONED".equals(verify.status())) {
+                payment.setStatus(PaymentStatus.valueOf(verify.status()));
+                payment.setAuthorizationUrl(null);
+                paymentRepository.save(payment);
+                log.info("confirmPayment: reference={} verified {} — payment marked {}",
+                        reference, verify.status(), verify.status());
+            } else {
+                log.warn("confirmPayment: reference={} verified status={} — leaving PENDING",
+                        reference, verify.status());
+            }
+            return;
+        }
+
+        // Amount check (defense against a tampered/wrong charge): the verified
+        // amount must match exactly what we recorded as due on this Payment (the
+        // buyer total: item price + buyer fee). compareTo, not equals, so scale
+        // differences (e.g. 10100 vs 10100.00) don't false-trip. Mismatch: do NOT
+        // fund — log loudly and leave PENDING for manual reconciliation.
+        if (verify.amount() == null
+                || verify.amount().compareTo(payment.getAmount()) != 0) {
+            log.error("confirmPayment AMOUNT MISMATCH: reference={} verifiedAmount={} "
+                            + "expectedAmount={} — NOT funding, payment left PENDING",
+                    reference, verify.amount(), payment.getAmount());
+            return;
+        }
+
+        Instant now = Instant.now();
+
+        // Charged-but-not-fundable guard. A real timeline reaches here: buyer
+        // initiates (Payment PENDING) → the counterparty unilaterally cancels the
+        // still-ACCEPTED transaction (TransactionService cancel path) → the buyer
+        // pays on Paystack anyway → this confirm arrives. The charge is REAL, but
+        // the transaction is no longer ACCEPTED, so we must not create escrow on a
+        // cancelled deal. We record the truth (the money WAS taken — mark the
+        // Payment SUCCESSFUL + paidAt so the row is honest) and log a grep-able
+        // marker for reconciliation. The buyer is owed a refund; until Stage 3
+        // wires initiateRefund, that refund is a manual reconciliation keyed on
+        // this marker. (Register: "Stage 3 auto-refunds charged-but-not-funded
+        // payments; until then, reconcile via the CHARGED-BUT-NOT-FUNDED marker.")
+        if (tx.getStatus() != TransactionStatus.ACCEPTED) {
+            payment.setStatus(PaymentStatus.SUCCESSFUL);
+            payment.setPaidAt(now);
+            payment.setAuthorizationUrl(null);
+            paymentRepository.save(payment);
+            log.error("CHARGED-BUT-NOT-FUNDED: reference={} txId={} status={} — a real charge "
+                            + "landed on a transaction no longer ACCEPTED (likely cancelled after "
+                            + "initiate). Payment recorded SUCCESSFUL; NO escrow created; buyer is "
+                            + "owed a refund (manual until Stage 3).",
+                    reference, tx.getId(), tx.getStatus());
+            return;
+        }
+
+        // Complete the payment row. Null the checkout URL - the payment has
+        // settled, so the stored authorization URL is spent (and would be a dead
+        // link). Keeps the field honest per its contract.
         payment.setStatus(PaymentStatus.SUCCESSFUL);
         payment.setPaidAt(now);
-        Payment savedPayment = paymentRepository.save(payment);
+        payment.setAuthorizationUrl(null);
+        paymentRepository.save(payment);
 
-        // Create the escrow record (HELD, with the seller's owed portion)
+        // Create the escrow record (HELD, holding the agreed amount — the fee is
+        // not escrowed). Same shape fundEscrow created.
         EscrowRecord escrow = new EscrowRecord();
         escrow.setTransaction(tx);
         escrow.setHeldAmount(tx.getAgreedAmount());
@@ -142,21 +395,20 @@ public class EscrowEngineService {
         escrow.setHeldAt(now);
         EscrowRecord savedEscrow = escrowRecordRepository.save(escrow);
 
-        // Advance the transaction state
+        // Advance the transaction state: ACCEPTED → PAID.
         tx.setStatus(TransactionStatus.PAID);
         tx.setPaidAt(now);
-        Transaction saved = transactionRepository.save(tx);
+        transactionRepository.save(tx);
 
-        log.info("Escrow funded: txId={}, paymentId={}, escrowId={}, buyerPaid={}",
-                txId, savedPayment.getId(), savedEscrow.getId(), buyerTotalPayment);
+        log.info("Escrow funded via Paystack: reference={}, txId={}, paymentId={}, escrowId={}, "
+                        + "amount={}", reference, tx.getId(), payment.getId(), savedEscrow.getId(),
+                payment.getAmount());
 
         notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
                 "Payment Received",
                 "The buyer funded escrow for \"" + tx.getItemTitle()
                         + "\" (Transaction ID: " + tx.getId() + "). You can now dispatch the item.");
-
-        return saved;
     }
 
     // ── Seller dispatches: PAID → DISPATCHED ────────────────────────────

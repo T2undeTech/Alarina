@@ -3,7 +3,11 @@ package com.alarina.repository;
 import com.alarina.model.entity.Payment;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.enums.PaymentStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -20,6 +24,19 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     /** Look up a payment by Paystack's reference — used in webhook handling. */
     Optional<Payment> findByGatewayReference(String gatewayReference);
+
+    /**
+     * Look up a payment by reference UNDER A PESSIMISTIC WRITE LOCK, for the
+     * confirmPayment funnel. The webhook and the callback fire near-simultaneously
+     * (Paystack sends both), so a plain check-then-act on the PENDING status would
+     * let both create an EscrowRecord (double escrow). This lock serializes the two
+     * at the row: the first caller holds it for the duration of its transaction;
+     * the second blocks, then re-reads the now-SUCCESSFUL row and no-ops. Use this
+     * ONLY on the mutating confirm path; non-mutating reads use the plain lookup.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Payment p WHERE p.gatewayReference = :reference")
+    Optional<Payment> findByGatewayReferenceForUpdate(@Param("reference") String reference);
 
     /** All payments currently in a given status. */
     List<Payment> findByStatus(PaymentStatus status);

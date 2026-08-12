@@ -265,3 +265,88 @@ codebase; where they disagree with the code, the code wins.
 - Free-text support ticketing: deliberately NOT built (a locked-code
   "request unlock" is a structured signal, not a message thread). If real
   ticketing is ever wanted, it needs its own dedicated design.
+
+  ## Phase 7 — Paystack Payments
+
+### Stage 1: Funding (real payment in) — [COMPLETE, VERIFIED]
+
+Replaced the simulated `fundEscrow` flip with real Paystack sandbox funding,
+verified end-to-end. Branch: `feature/paystack-payments`.
+
+**What shipped:**
+- Paystack config as env-var references (`application.properties`), values
+  supplied locally. `webhook-secret` defaults to the secret key (Paystack signs
+  webhooks with the secret key — there is no separate webhook secret; the
+  scaffolding's `webhookSecret` property was Stripe-shaped drift, confirmed
+  against Paystack docs).
+- `PaystackService.initializePayment` / `verifyPayment`: real HTTP via
+  `RestClient` (bounded 5s/30s timeouts), Bearer secret key, amount in kobo
+  (`longValueExact()` out, `movePointLeft(2)` in), Paystack envelope parsed via
+  JsonNode, boundary status normalization (Paystack's lowercase `success` →
+  canonical `SUCCESSFUL` — nothing outside `service/paystack/` sees Paystack's
+  spelling), `PaymentGatewayException` on any non-2xx / `status:false` / empty.
+- `EscrowEngineService.initiatePayment(txId, buyer)`: gates (party, ACCEPTED,
+  LOCAL_DISPATCH consent), reuse-or-abandon-and-replace the PENDING Payment
+  (Paystack references are single-use), one-amount computation (agreed + buyer
+  fee, the exact old `fundEscrow` figure) stored on the Payment AND sent to
+  Paystack, `ALARINA-{txId}-{shortUuid}` reference, HTTP call outside any DB
+  transaction (two `@Transactional` write helpers around it), returns the
+  checkout URL. New nullable `Payment.authorizationUrl` column (stored at
+  initiate, redirected-to on repeat-click, nulled at every terminal status).
+- `EscrowEngineService.confirmPayment(reference)`: the shared IDEMPOTENT funnel
+  both the webhook and the callback call. Row-locked lookup
+  (`findByGatewayReferenceForUpdate`, PESSIMISTIC_WRITE — serializes the
+  webhook/callback race so only one caller funds), PENDING-only gate, Paystack
+  verify as source of truth, amount check (verified kobo == Payment amount,
+  `compareTo`), then Payment SUCCESSFUL + EscrowRecord HELD (holds agreed amount,
+  not the fee) + tx ACCEPTED→PAID + seller notified. Charged-but-not-fundable
+  branch (tx no longer ACCEPTED, e.g. cancelled after initiate): records the
+  Payment SUCCESSFUL and logs a grep-able `CHARGED-BUT-NOT-FUNDED` marker; no
+  escrow; buyer owed a refund (manual reconciliation until Stage 3).
+- `WebhookController` (`POST /webhooks/paystack`): raw-body HMAC-SHA512 keyed
+  with the secret key, hex, constant-time (`MessageDigest.isEqual`), verify
+  BEFORE parse. 4-way response: invalid sig → 401; processed/duplicate → 200;
+  `PermanentPaymentException` (reference matches no Payment) → 200 + ERROR log;
+  transient → 500 (Paystack redelivers into the idempotent confirm). Both
+  charge.success and charge.failed funnel through `confirmPayment` (verify-is-
+  truth — never mark FAILED on the event's word, because Paystack allows a
+  declined-card retry under the same reference). CSRF-exempt + permitAll, made
+  legitimate by the HMAC.
+- `PaymentCallbackController` (`GET /payments/{txId}/callback`): cosmetic browser
+  return (Pin 4 — webhook is source of truth). Idempotent backup `confirmPayment`,
+  then an outcome-aware flash read back from the Payment status (SUCCESSFUL →
+  green "escrow is funded"; FAILED/ABANDONED → red "wasn't completed, no money
+  taken"; else neutral). Redirects to the buyer transaction page.
+- Retired the synchronous `fundEscrow` entirely (its only caller rerouted).
+
+**Verified end-to-end (live sandbox, via ngrok):**
+- Success: buyer funds → real Paystack checkout → charge.success webhook (200,
+  HMAC-verified) → tx PAID, EscrowRecord HELD at the agreed amount, seller
+  notified, buyer lands on the transaction page with the green flash.
+- Failure: declined payment → tx stays ACCEPTED, no escrow, no funds moved.
+
+**Known interim (honest):**
+- Charged-but-not-funded payments (charged after the deal left ACCEPTED) are
+  recorded + marked with the `CHARGED-BUT-NOT-FUNDED` log marker and reconciled
+  manually until Stage 3 wires `initiateRefund` to auto-refund them.
+
+**Register (deferred, no code change):**
+- Optional NGN currency assertion in the Paystack adapter.
+- Stale stored checkout URL → abandon old Payment + fresh reference + new
+  initialize (staleness refinement; the reuse path is correct as-is).
+- `confirmPayment` holds the row lock across the verify HTTP call (accepted
+  trade-off for correctness).
+- Two near-simultaneous Fund clicks can both create a PENDING Payment (cosmetic
+  orphan; money-safe via the row lock + ACCEPTED gate; future cleanup sweep).
+- `/payments/*/callback` is an unauthenticated verify-trigger (nuisance-level;
+  future Bucket4j rate-limit sweep if warranted).
+- Paystack source-IP allowlisting (production webhook hardening on top of HMAC).
+
+**Dev-workflow notes (no production impact):**
+- ngrok free-tier URL changes on restart → re-register the webhook +
+  `PUBLIC_BASE_URL` each session.
+- Paystack test mode declines large amounts (~₦707k) → use small amounts (~₦10k)
+  for test payments.
+- Two hostnames in webhook testing (localhost + ngrok); sessions are per-host, so
+  browser flows crossing Paystack must be driven through the ngrok host or the
+  post-callback redirect bounces to login. One hostname in production.
