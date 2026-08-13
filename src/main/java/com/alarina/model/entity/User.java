@@ -128,6 +128,42 @@ public class User {
     @Column
     private Integer tokenVersion;
 
+    // ── PAYOUT (seller bank account → Paystack transfer recipient) ────────
+
+    /**
+     * The seller's bank account number for payouts. Encrypted at rest with the
+     * AES converter, exactly like bvn/nin (house pattern: sensitive numbers are
+     * ciphertext in the DB). Nullable until the seller sets up payout. Buyers
+     * never set this. Displayed masked to the last 4 digits.
+     */
+    @Convert(converter = AesConverter.class)
+    @Column(name = "bank_account_number", length = 255)  // length expanded for ciphertext
+    private String bankAccountNumber;
+
+    /**
+     * The seller's bank code (Paystack's numeric bank identifier, e.g. "058" for
+     * GTBank). A public identifier, stored plaintext. Nullable until setup.
+     */
+    @Column(name = "bank_code", length = 20)
+    private String bankCode;
+
+    /**
+     * The account name Paystack resolved for the account number + bank. Stored
+     * plaintext (it is what the seller confirmed, shown back to them). Nullable
+     * until setup.
+     */
+    @Column(name = "bank_account_name", length = 150)
+    private String bankAccountName;
+
+    /**
+     * The Paystack transfer-recipient code (e.g. "RCP_xxxx") created from the
+     * verified bank account. This is the handle payouts transfer to. A public
+     * handle, stored plaintext. Null until the seller has completed bank setup —
+     * payout is gated on this being present. Nullable for ddl-auto=update.
+     */
+    @Column(name = "paystack_recipient_code", length = 100)
+    private String paystackRecipientCode;
+
     // ── AUDIT TIMESTAMPS ─────────────────────────────────────────────────
 
     @Column(nullable = false, updatable = false)
@@ -220,6 +256,18 @@ public class User {
 
     public Integer getTokenVersion() { return tokenVersion; }
     public void setTokenVersion(Integer tokenVersion) { this.tokenVersion = tokenVersion; }
+
+    public String getBankAccountNumber() { return bankAccountNumber; }
+    public void setBankAccountNumber(String bankAccountNumber) { this.bankAccountNumber = bankAccountNumber; }
+
+    public String getBankCode() { return bankCode; }
+    public void setBankCode(String bankCode) { this.bankCode = bankCode; }
+
+    public String getBankAccountName() { return bankAccountName; }
+    public void setBankAccountName(String bankAccountName) { this.bankAccountName = bankAccountName; }
+
+    public String getPaystackRecipientCode() { return paystackRecipientCode; }
+    public void setPaystackRecipientCode(String paystackRecipientCode) { this.paystackRecipientCode = paystackRecipientCode; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

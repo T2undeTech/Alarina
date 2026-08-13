@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{common/layout :: head('Payout account — Alarina')}"></head>
+<body class="bg-light">
+
+<div th:replace="~{common/app-shell :: shell('bank-account')}"></div>
+
+<!-- Flash messages (success / error from redirected actions) -->
+<div th:replace="~{common/flash :: messages}"></div>
+
+<!-- Back to the seller dashboard -->
+<a th:href="@{/seller/dashboard}" class="btn btn-link text-decoration-none px-0 mb-2">
+    <i class="bi bi-arrow-left me-1"></i>Back to dashboard
+</a>
+
+<div class="page-title-bar mb-4">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+        <div>
+            <h2 class="mb-1"><i class="bi bi-bank me-2"></i>Payout account</h2>
+            <p class="mb-0 text-white-50">Where your completed sales are paid out.</p>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================ -->
+<!-- CURRENT ACCOUNT — shown when a payout account is already set up.  -->
+<!-- Masked to the last 4 digits; the number itself is encrypted at    -->
+<!-- rest and never rendered in full.                                  -->
+<!-- ================================================================ -->
+<div th:if="${hasRecipient}" class="alarina-card p-4 mb-4">
+    <h5 class="mb-3"><i class="bi bi-check-circle-fill text-success me-2"></i>Your payout account</h5>
+    <div class="row g-3">
+        <div class="col-sm-6">
+            <div class="text-muted small text-uppercase fw-semibold">Account name</div>
+            <div class="fw-semibold" th:text="${currentBankName}">Account Name</div>
+        </div>
+        <div class="col-sm-6">
+            <div class="text-muted small text-uppercase fw-semibold">Account number</div>
+            <div class="font-monospace" th:text="${currentMaskedAccount}">······6789</div>
+        </div>
+    </div>
+    <p class="text-muted small mt-3 mb-0">
+        Your completed sales are paid out to this account, minus the 1% platform fee.
+        To change it, verify a new account below — it replaces this one.
+    </p>
+</div>
+
+<!-- ================================================================ -->
+<!-- CONFIRMATION STEP — shown after a successful resolve. The seller  -->
+<!-- reviews the resolved account name, then confirms. The confirm     -->
+<!-- POST re-resolves the account server-side (the account/bank ride   -->
+<!-- back in hidden fields and can't be trusted), so this screen is    -->
+<!-- UX; the re-resolve is the guard.                                  -->
+<!-- ================================================================ -->
+<div th:if="${resolvedName != null}" class="alarina-card p-4 mb-4 border-success border-opacity-25">
+    <h5 class="mb-3"><i class="bi bi-patch-check me-2"></i>Confirm your account</h5>
+    <p class="text-muted small mb-3">
+        We verified this account with your bank. Check the name matches yours, then confirm to
+        save it as your payout account.
+    </p>
+    <div class="border rounded p-3 bg-light mb-3">
+        <div class="text-muted small text-uppercase fw-semibold">Account name</div>
+        <div class="fw-semibold fs-5" th:text="${resolvedName}">Resolved Name</div>
+    </div>
+    <form th:action="@{/seller/bank-account/confirm}" method="post" class="mb-0"
+          data-confirm="Save this as your payout account? Your completed sales will be paid out here."
+          data-confirm-title="Confirm payout account" data-confirm-label="Confirm and save">
+        <input type="hidden" name="accountNumber" th:value="${accountNumber}">
+        <input type="hidden" name="bankCode" th:value="${bankCode}">
+        <input type="hidden" name="confirmedName" th:value="${resolvedName}">
+        <button type="submit" class="btn btn-alarina-primary">
+            <i class="bi bi-check2 me-1"></i>Confirm and save
+        </button>
+        <a th:href="@{/seller/bank-account}" class="btn btn-link text-decoration-none">Start over</a>
+    </form>
+</div>
+
+<!-- ================================================================ -->
+<!-- SETUP FORM — step 1: pick bank + enter account number, then       -->
+<!-- "Verify account" resolves it. Hidden while the confirmation step  -->
+<!-- is showing (resolvedName set), so the seller finishes one flow at -->
+<!-- a time.                                                            -->
+<!-- ================================================================ -->
+<div th:unless="${resolvedName != null}" class="alarina-card p-4 mb-4">
+    <h5 class="mb-3">
+        <i class="bi bi-pencil-square me-2"></i>
+        <span th:text="${hasRecipient} ? 'Change payout account' : 'Set up your payout account'">Set up</span>
+    </h5>
+    <p class="text-muted small mb-3">
+        Choose your bank and enter your account number. We'll verify it with your bank and show
+        you the account name to confirm before saving.
+    </p>
+    <form th:action="@{/seller/bank-account/resolve}" method="post" class="mb-0">
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <label for="bankCode" class="form-label small fw-semibold">Bank</label>
+                <select id="bankCode" name="bankCode" class="form-select" required>
+                    <option value="" selected disabled>Select your bank…</option>
+                    <option th:each="bank : ${banks}"
+                            th:value="${bank.code()}" th:text="${bank.name()}">Bank</option>
+                </select>
+            </div>
+            <div class="col-sm-6">
+                <label for="accountNumber" class="form-label small fw-semibold">Account number</label>
+                <input type="text" id="accountNumber" name="accountNumber" class="form-control"
+                       inputmode="numeric" maxlength="20" autocomplete="off" required
+                       placeholder="10-digit NUBAN">
+            </div>
+        </div>
+        <button type="submit" class="btn btn-alarina-primary mt-3">
+            <i class="bi bi-search me-1"></i>Verify account
+        </button>
+    </form>
+</div>
+
+<div th:replace="~{common/app-shell :: shell-close}"></div>
+
+<div th:replace="~{common/layout :: scripts}"></div>
+
+</body>
+</html>
