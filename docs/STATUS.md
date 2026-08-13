@@ -350,3 +350,141 @@ verified end-to-end. Branch: `feature/paystack-payments`.
 - Two hostnames in webhook testing (localhost + ngrok); sessions are per-host, so
   browser flows crossing Paystack must be driven through the ngrok host or the
   post-callback redirect bounces to login. One hostname in production.
+
+### Stage 2: Seller Payout (real transfer out) — [COMPLETE to the Paystack boundary; permanent-failure path live-tested]
+
+The money-out half of escrow. On completion the seller is paid their net
+(agreed − 1% seller fee) via a Paystack transfer, recorded and reconciled end
+to end. Branch: `feature/paystack-payouts` (merged). Built in three sub-stages:
+(a) seller bank-account setup, (b) payout record + sweep + failure handling,
+(c) the transfer webhook.
+
+**Buyer-vs-seller asymmetry (design decision, not an omission):** only the
+SELLER registers a bank account. The buyer's money came IN as a card charge, so
+a REFUND (Stage 3) reverses that charge back to the buyer's original card via
+Paystack's refund API — no buyer bank account, and not gated by the Registered
+Business requirement below. The seller's money goes OUT as a NEW transfer with
+no prior source to reverse to, so the seller alone must register + verify a bank
+account and get a transfer recipient. Money-in reverses to source; money-out is
+a fresh transfer to a verified destination.
+
+**What shipped:**
+- Seller bank-account setup (sub-stage a): `listBanks` (GET /bank, ~24h cache),
+  `resolveAccountNumber` (verify the account exists — the verify-before-recipient
+  guard), `createTransferRecipient` (→ recipient_code). Two-step resolve-then-
+  confirm with a re-resolve-on-confirm guard (the confirm screen is UX; the
+  server re-resolves the submitted account+bank and refuses on name mismatch).
+  Four new nullable `User` columns; `bankAccountNumber` ENCRYPTED at rest
+  (@Convert AES, {v2} keyring, like bvn/nin); bankCode/bankAccountName/
+  paystackRecipientCode plaintext. New `BankAccountController` (SELLER-only) +
+  `seller/bank-account.html` + a seller-nav link. DB-verified: recipient
+  RCP_..., encrypted account ({v2} prefix).
+- `Payout` entity + `PayoutStatus` (sub-stage b): lifecycle
+  PENDING_SELLER_SETUP → QUEUED → PENDING → SUCCESSFUL/FAILED. Snapshots the
+  recipient code + amount; unique `gatewayTransferReference` as the idempotency
+  key. `PayoutRepository` with a PESSIMISTIC_WRITE-locked lookup by reference.
+- Record-then-sweep (sub-stage b): `completeInternal` only RECORDS a Payout
+  (QUEUED if the seller has a recipient — snapshot it; PENDING_SELLER_SETUP if
+  not — the hold), never touching HTTP inside the escrow-release transaction.
+  Completion is NEVER blocked on the seller's bank setup (the path includes the
+  auto-release monitor). The bank-account confirm handler flips this seller's
+  held payouts to QUEUED (snapshotting the fresh recipient) — the release half
+  of the hold. Amount = `FeeAgreement.getSellerNetAmount()` or the legacy
+  fallback (agreed − calculateSellerFee) — the same math, so legacy rows pay
+  identically. DB-verified (amount 14355.00 for a ₦14,500 deal).
+- Scheduled sweep (`runPayoutSweep`, sub-stage b): selects only QUEUED and
+  initiates the transfer OUTSIDE any DB transaction (mirrors
+  runInspectionWindowMonitor: find IDs, then per-payout via the self proxy).
+  Crash-safe reference sequence: (1) small tx stamps + PERSISTS
+  ALARINA-PAYOUT-{8hex} on the row; (2) NO tx does POST /transfer with that
+  exact reference; (3) small tx marks PENDING. A crash between (2) and (3) is
+  safe — Paystack dedups on the reference, so the retry re-sends the same one
+  and gets the same transfer rather than paying twice. DB-verified (the
+  reference persisted through a real network failure and did NOT retry-double).
+  `initiateTransfer` takes the reference as a PARAMETER (no adapter-side minting,
+  which would defeat the dedup). OTP status is surfaced visibly, never coerced
+  to success.
+- Permanent-vs-transient failure classification (sub-stage b): classify on
+  Paystack's error CODE, not the HTTP status. `PaymentGatewayException` now
+  carries a nullable `gatewayCode`; `PaystackService.post`/`get` extract
+  Paystack's `{code, message}` from a non-2xx body (`extractGatewayError`).
+  Transient (no code — network/timeout/5xx) → stay QUEUED and retry; permanent
+  (any present code, incl. unrecognized 4xx) → mark FAILED, store `[code]
+  message` in `failureReason`, notify admins. FAILED is a REQUEUEABLE DEBT
+  (money still owed), never a closed case. **LIVE-TESTED end to end** against the
+  sandbox: a real `transfer_unavailable` rejection flipped the payout
+  QUEUED→FAILED with the reason, notified the admin (notification confirmed), and
+  did NOT retry on subsequent sweeps.
+- Transfer webhook (sub-stage c): `verifyTransfer` (GET /transfer/verify/{ref},
+  the verifyPayment mirror) + `confirmPayout` routed from the existing HMAC-
+  verified WebhookController (a new `transfer.success`/`transfer.failed`/
+  `transfer.reversed` case + `confirmPayoutThroughFunnel`, mirroring the funding
+  funnel's 4-way response). `confirmPayout` is row-locked, verifies with Paystack
+  (source of truth — no amount check, because unlike a charge the transfer amount
+  was set by US at initiate, not by an external checkout), then SUCCESSFUL →
+  paidAt + notify seller / FAILED → notify admins. Handles REVERSAL AFTER SUCCESS:
+  a `transfer.reversed` arriving on an already-SUCCESSFUL payout re-verifies and,
+  if REVERSED, flips SUCCESSFUL→FAILED (clears paidAt — the money returned to the
+  platform balance, seller owed again).
+
+**Verified:** bank setup + recipient + encrypted storage (DB); payout recording
+with the correct net amount (DB); the sweep initiating a real transfer to
+Paystack with the right reference (live sandbox); the permanent-failure path end
+to end (live sandbox — real rejection → FAILED with reason → admin notified → no
+retry).
+
+**Known limitation — LAUNCH-BLOCKING (external compliance dependency):** Paystack
+blocks the Transfers API for STARTER businesses (`400 transfer_unavailable`). A
+live *successful* transfer requires upgrading to a REGISTERED BUSINESS (submit
+CAC docs). The pipeline is verified to this boundary; the success + reversal
+webhook paths are built + code-reviewed as line-for-line mirrors of the already-
+live-verified funding webhook (same HMAC check, same verify-is-truth, same row-
+locked idempotency) and will be live-tested post-upgrade. Action: start the
+Registered Business upgrade; also ask Paystack support whether test-mode transfer
+access can be granted without full registration (check, don't assume).
+
+**Payout requeue (v1 — documented SQL flip; the future admin "retry payout"
+lever inherits this):** a FAILED payout is money still owed — requeue by flipping
+to QUEUED. TWO cases:
+- Failed at initiate (reference NEVER accepted by Paystack):
+  `UPDATE payouts SET status='QUEUED' WHERE id=?;` — KEEP the reference
+  (Paystack dedups on re-send).
+- Reversed after success (reference WAS accepted):
+  `UPDATE payouts SET status='QUEUED', gateway_transfer_reference=NULL WHERE
+  id=?;` — NULL the reference so the sweep stamps a FRESH one (re-sending an
+  accepted reference returns the old reversed transfer and pays nobody).
+
+**Register (deferred):**
+- [LAUNCH-BLOCKING] Payout account-ownership verification: `resolveAccountNumber`
+  proves an account EXISTS, not that the seller OWNS it — a seller can currently
+  register any resolvable account. Before production: verify the resolved account
+  name against the seller's KYC name (BVN-linkage as an upgrade IF Paystack grants
+  access — their BVN endpoints are restricted; verify availability, don't assume).
+  Must apply RETROACTIVELY to recipients registered before it ships (re-verify or
+  force re-setup — no grandfathering). Name-match strength is bounded by KYC name
+  quality; note in the hardening design. (Deferred deliberately: a KYC name-match
+  built now would reject every sandbox "Test" account and block sandbox payout
+  testing; a test-mode bypass is a worse foundation than a loud deferral.)
+- Admin "retry payout" lever (FAILED → QUEUED) for the admin dashboard — v1 is
+  the documented SQL flip above (both variants). Register-only for now.
+- Optional: server-side 10-digit NUBAN format check in BankAccountController
+  before resolve (fail-fast convenience only; Paystack's resolve rejects
+  malformed input authoritatively).
+- Held-payout release query optimization (findByStatusAndTransactionSeller, or a
+  seller-scoped query) if payout volume grows — the current release filters
+  PENDING_SELLER_SETUP payouts in Java by seller.
+- `requireOk`'s `status:false` (200-with-false) path could also carry a
+  `gatewayCode` if such a case ever surfaces — currently only 4xx bodies carry
+  codes via `extractGatewayError`.
+
+**Dev-workflow notes (no production impact):**
+- Disable transfer OTP in the Paystack TEST dashboard before sandbox payout
+  testing — otherwise POST /transfer returns `status: otp` and the payout holds
+  at OTP instead of advancing (the code surfaces OTP visibly, never fakes success).
+- Paystack test transfers/resolve need DESIGNATED test accounts (Zenith
+  `0000000000` / bank code `057`); only designated accounts resolve. The test
+  balance must be funded ≥ the payout amount (transfers draw from `source:
+  balance`).
+- A dev machine sleeping/waking or a network transition can make the timed sweep
+  hit `UnknownHostException` (DNS fails while offline) — keep the machine awake /
+  on a stable network during payout tests. Retry-safe (reuses the same reference).
