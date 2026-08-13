@@ -64,6 +64,14 @@
                     </a>
                 </li>
 
+                <!-- Sellers set up a bank account so completed sales can pay out. -->
+                <li class="nav-item" sec:authorize="hasRole('SELLER')">
+                    <a th:href="@{/seller/bank-account}" class="nav-link app-nav-link"
+                       th:classappend="${active == 'bank-account'} ? 'active'">
+                        <i class="bi bi-bank me-2"></i>Payout account
+                    </a>
+                </li>
+
                 <!-- Only buyers start transactions. -->
                 <li class="nav-item" sec:authorize="hasRole('BUYER')">
                     <a th:href="@{/buyer/transactions/create}" class="nav-link app-nav-link"

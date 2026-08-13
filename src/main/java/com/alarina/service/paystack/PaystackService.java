@@ -4,8 +4,12 @@ import com.alarina.config.PaystackProperties;
 import com.alarina.exception.PaymentGatewayException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -126,21 +130,179 @@ public class PaystackService {
                 channel);
     }
 
+    // ── Bank list (GET /bank), cached ~24h ──────────────────────────────
+
+    private volatile List<PaystackBank> cachedBanks;
+    private volatile Instant banksCachedAt;
+    private static final Duration BANKS_TTL = Duration.ofHours(24);
+
     /**
-     * Initiate a transfer (payout to seller). STUB - wired in Stage 2. In
-     * production: POST /transferrecipient then POST /transfer.
+     * Nigerian banks for the payout-setup dropdown (GET /bank?currency=NGN).
+     * Cached in memory with a ~24h TTL - the list is stable and we don't want a
+     * Paystack call on every page load. Thread-safe via volatile fields + a
+     * whole-list swap (a stale read at worst returns the previous good list).
+     * A gateway failure propagates as PaymentGatewayException (through the get
+     * helper), so the form surfaces the error rather than a mock list.
+     */
+    public List<PaystackBank> listBanks() {
+        List<PaystackBank> banks = cachedBanks;
+        Instant at = banksCachedAt;
+        if (banks != null && at != null
+                && Duration.between(at, Instant.now()).compareTo(BANKS_TTL) < 0) {
+            return banks;
+        }
+        JsonNode root = get("/bank?currency=NGN&perPage=100");
+        JsonNode data = requireData(root, "listBanks");
+        List<PaystackBank> fresh = new ArrayList<>();
+        for (JsonNode b : data) {
+            String name = text(b, "name");
+            String code = text(b, "code");
+            if (name != null && code != null) {
+                fresh.add(new PaystackBank(name, code));
+            }
+        }
+        cachedBanks = fresh;
+        banksCachedAt = Instant.now();
+        log.info("Paystack listBanks - fetched {} banks", fresh.size());
+        return fresh;
+    }
+
+    // ── Resolve account (GET /bank/resolve) ─────────────────────────────
+
+    /**
+     * Verifies an account number + bank code resolves to a real account and
+     * returns the resolved account name (GET /bank/resolve). A non-2xx /
+     * status:false (account not found, invalid bank) raises
+     * PaymentGatewayException. This is the verify-before-recipient guard: never
+     * create a recipient for an account that doesn't resolve, and it is re-called
+     * on the confirm step to re-check the (browser-supplied) account+bank.
+     */
+    public PaystackResolvedAccount resolveAccountNumber(String accountNumber, String bankCode) {
+        log.info("Paystack resolveAccountNumber - bankCode={}, acct=****{}",
+                bankCode, lastFourSafe(accountNumber));
+        JsonNode root = get("/bank/resolve?account_number=" + accountNumber
+                + "&bank_code=" + bankCode);
+        JsonNode data = requireData(root, "resolveAccountNumber");
+        String resolvedNumber = text(data, "account_number");
+        String resolvedName = text(data, "account_name");
+        if (resolvedName == null) {
+            throw new PaymentGatewayException(
+                    "Paystack resolve returned no account_name for bank " + bankCode);
+        }
+        return new PaystackResolvedAccount(
+                resolvedNumber != null ? resolvedNumber : accountNumber, resolvedName);
+    }
+
+    // ── Create transfer recipient (POST /transferrecipient) ─────────────
+
+    /**
+     * Registers a verified bank account as a Paystack transfer recipient and
+     * returns the recipient_code payouts transfer to (POST /transferrecipient,
+     * type=nuban, currency=NGN). A non-2xx / status:false raises
+     * PaymentGatewayException.
+     */
+    public PaystackRecipient createTransferRecipient(String name, String accountNumber,
+                                                     String bankCode) {
+        log.info("Paystack createTransferRecipient - name={}, bankCode={}, acct=****{}",
+                name, bankCode, lastFourSafe(accountNumber));
+        var body = new java.util.HashMap<String, Object>();
+        body.put("type", "nuban");
+        body.put("name", name);
+        body.put("account_number", accountNumber);
+        body.put("bank_code", bankCode);
+        body.put("currency", "NGN");
+
+        JsonNode root = post("/transferrecipient", body);
+        JsonNode data = requireData(root, "createTransferRecipient");
+        String recipientCode = text(data, "recipient_code");
+        if (recipientCode == null) {
+            throw new PaymentGatewayException(
+                    "Paystack transferrecipient returned no recipient_code");
+        }
+        JsonNode details = data.get("details");
+        String resolvedName = (details != null && !details.isNull())
+                ? text(details, "account_name") : null;
+        return new PaystackRecipient(recipientCode,
+                resolvedName != null ? resolvedName : name);
+    }
+
+    /** Last 4 of an account number for safe logging (never the full PAN). Null-safe. */
+    private static String lastFourSafe(String s) {
+        if (s == null || s.length() < 4) {
+            return "????";
+        }
+        return s.substring(s.length() - 4);
+    }
+
+    /**
+     * Initiate a transfer (payout to the seller): POST {baseUrl}/transfer with
+     * Authorization: Bearer {secretKey}. Returns Paystack's transfer_code and the
+     * (normalized) status; the caller-supplied reference is the idempotency key.
+     *
+     * <p>THE REFERENCE IS A PARAMETER, NOT MINTED HERE (pin): under record-then-
+     * sweep, the sweep generates and PERSISTS the reference on the Payout row
+     * BEFORE calling this. So a crash between this POST and the subsequent
+     * mark-PENDING is safe - Paystack dedups on the reference, and the retry
+     * re-sends the SAME reference and gets the SAME transfer back rather than
+     * paying twice. Minting a reference in here would defeat that.
+     *
+     * <p>Amount is sent as integer kobo. A non-2xx / status:false raises
+     * PaymentGatewayException. The status is normalized to a canonical UPPERCASE
+     * form; Paystack's `otp` (transfer needs OTP approval) is surfaced visibly as
+     * OTP - never coerced to success - so a payout is never treated as sent when
+     * it is actually pending an OTP the integration hasn't provided.</p>
      */
     public PaystackTransferResponse initiateTransfer(String recipientCode,
                                                      BigDecimal amount,
-                                                     String reason) {
-        log.info("[STUB] Paystack initiateTransfer - recipient={}, amount={}, reason={}",
-                recipientCode, amount, reason);
-        // TODO Phase 7 Stage 2: real HTTP POST to {baseUrl}/transfer
+                                                     String reason,
+                                                     String reference) {
+        long amountKobo = toKobo(amount);
+        log.info("Paystack initiateTransfer - recipient={}, amount={} NGN ({} kobo), "
+                + "reference={}, reason={}", recipientCode, amount, amountKobo, reference, reason);
+
+        var body = new java.util.HashMap<String, Object>();
+        body.put("source", "balance");
+        body.put("recipient", recipientCode);
+        body.put("amount", amountKobo);
+        body.put("reason", reason);
+        body.put("reference", reference);
+
+        JsonNode root = post("/transfer", body);
+        JsonNode data = requireData(root, "initiateTransfer");
+
+        String transferCode = text(data, "transfer_code");
+        String canonicalStatus = normalizeTransferStatus(text(data, "status"));
+        BigDecimal amountNaira = fromKobo(data.get("amount"));
+
         return new PaystackTransferResponse(
-                "TRF_" + UUID.randomUUID(),
-                "PENDING",
-                amount
-        );
+                transferCode,
+                canonicalStatus,
+                amountNaira != null ? amountNaira : amount);
+    }
+
+    /**
+     * Verify a transfer by reference: GET {baseUrl}/transfer/verify/{reference}
+     * with Authorization: Bearer {secretKey}. The payout-side mirror of
+     * verifyPayment - used by the transfer webhook (after transfer.success /
+     * transfer.failed) as the SOURCE OF TRUTH, so a payout's terminal state is set
+     * from Paystack's verified status, never the webhook event's word alone.
+     *
+     * <p>The status is normalized to canonical UPPERCASE (success -> SUCCESSFUL,
+     * failed -> FAILED, reversed -> REVERSED, etc.). The amount is converted from
+     * Paystack's integer kobo back to Naira. A non-2xx / status:false raises
+     * PaymentGatewayException (carrying any Paystack code) through the get helper.
+     */
+    public PaystackTransferResponse verifyTransfer(String reference) {
+        log.info("Paystack verifyTransfer - reference={}", reference);
+
+        JsonNode root = get("/transfer/verify/" + reference);
+        JsonNode data = requireData(root, "verifyTransfer");
+
+        String transferCode = text(data, "transfer_code");
+        String canonicalStatus = normalizeTransferStatus(text(data, "status"));
+        BigDecimal amountNaira = fromKobo(data.get("amount"));
+
+        return new PaystackTransferResponse(transferCode, canonicalStatus, amountNaira);
     }
 
     /**
@@ -179,8 +341,11 @@ public class PaystackService {
             // RestClient throws on non-2xx (RestClientResponseException) and on
             // transport errors (including the bounded timeouts above) - all are
             // gateway failures the caller must see, never a silent mock return.
+            // Carry Paystack's error code (when present) so callers can classify
+            // permanent vs transient failures on the code, not the HTTP status.
+            String[] ge = extractGatewayError(e);
             throw new PaymentGatewayException(
-                    "Paystack POST " + path + " failed: " + e.getMessage(), e);
+                    "Paystack POST " + path + " failed: " + e.getMessage(), ge[0], e);
         }
     }
 
@@ -196,8 +361,9 @@ public class PaystackService {
         } catch (PaymentGatewayException e) {
             throw e;
         } catch (Exception e) {
+            String[] ge = extractGatewayError(e);
             throw new PaymentGatewayException(
-                    "Paystack GET " + path + " failed: " + e.getMessage(), e);
+                    "Paystack GET " + path + " failed: " + e.getMessage(), ge[0], e);
         }
     }
 
@@ -212,6 +378,32 @@ public class PaystackService {
             throw new PaymentGatewayException("Paystack " + path + " returned status=false: " + message);
         }
         return root;
+    }
+
+    /**
+     * Pulls Paystack's machine-readable `code` (and message) out of a non-2xx
+     * response body. RestClient throws RestClientResponseException on 4xx/5xx;
+     * its response body is Paystack's {status:false, message, code, type}. We
+     * parse it so the thrown PaymentGatewayException can carry the code, letting
+     * the payout sweep classify permanent (e.g. transfer_unavailable) vs
+     * transient failures. Best-effort: returns null code if the body is absent
+     * or unparseable (a transport error has no HTTP body at all).
+     */
+    private String[] extractGatewayError(Exception e) {
+        if (e instanceof org.springframework.web.client.RestClientResponseException rcre) {
+            try {
+                String body = rcre.getResponseBodyAsString();
+                if (body != null && !body.isBlank()) {
+                    JsonNode err = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body);
+                    String code = err.hasNonNull("code") ? err.get("code").asText() : null;
+                    String message = err.hasNonNull("message") ? err.get("message").asText() : null;
+                    return new String[]{code, message};
+                }
+            } catch (Exception ignore) {
+                // Unparseable body - fall through to null code.
+            }
+        }
+        return new String[]{null, null};
     }
 
     private JsonNode requireData(JsonNode root, String op) {
@@ -254,6 +446,29 @@ public class PaystackService {
             case "success" -> "SUCCESSFUL";
             case "failed" -> "FAILED";
             case "abandoned" -> "ABANDONED";
+            default -> raw.trim().toUpperCase();
+        };
+    }
+
+    /**
+     * Map Paystack's raw TRANSFER status to a canonical UPPERCASE form. Paystack
+     * transfer statuses include success / failed / pending / otp / abandoned /
+     * reversed. Critically, `otp` (the transfer is held pending an OTP approval)
+     * is surfaced as OTP - NEVER coerced to success - so the payout path can tell
+     * "sent" from "waiting on an OTP we haven't supplied". Anything unrecognized
+     * is uppercased as-is so it's visible rather than silently mapped.
+     */
+    private String normalizeTransferStatus(String raw) {
+        if (raw == null) {
+            return "UNKNOWN";
+        }
+        return switch (raw.trim().toLowerCase()) {
+            case "success" -> "SUCCESSFUL";
+            case "failed" -> "FAILED";
+            case "pending" -> "PENDING";
+            case "otp" -> "OTP";
+            case "abandoned" -> "ABANDONED";
+            case "reversed" -> "REVERSED";
             default -> raw.trim().toUpperCase();
         };
     }

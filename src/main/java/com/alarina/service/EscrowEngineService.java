@@ -2,20 +2,24 @@ package com.alarina.service;
 
 import com.alarina.config.EscrowConstants;
 import com.alarina.exception.EntityValidationException;
+import com.alarina.exception.PermanentPaymentException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.exception.PermanentPaymentException;
 import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Payment;
+import com.alarina.model.entity.Payout;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.EscrowStatus;
 import com.alarina.model.enums.FeePayer;
 import com.alarina.model.enums.PaymentStatus;
+import com.alarina.model.enums.PayoutStatus;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.repository.EscrowRecordRepository;
 import com.alarina.repository.PaymentRepository;
+import com.alarina.repository.PayoutRepository;
 import com.alarina.repository.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -29,6 +33,7 @@ import com.alarina.service.paystack.PaystackInitializeResponse;
 import com.alarina.service.paystack.PaystackService;
 import com.alarina.service.paystack.PaystackInitializeRequest;
 import com.alarina.service.paystack.PaystackInitializeResponse;
+import com.alarina.service.paystack.PaystackTransferResponse;
 import com.alarina.service.paystack.PaystackVerifyResponse;
 import com.alarina.exception.PermanentPaymentException;
 import org.slf4j.Logger;
@@ -64,6 +69,8 @@ public class EscrowEngineService {
     private final TransactionRepository transactionRepository;
     private final EscrowRecordRepository escrowRecordRepository;
     private final PaymentRepository paymentRepository;
+    private final PayoutRepository payoutRepository;
+    private final com.alarina.repository.UserRepository userRepository;
     private final TransactionFeeService transactionFeeService;
     private final NotificationService notificationService;
     private final ManualDeliveryService manualDeliveryService;
@@ -87,6 +94,8 @@ public class EscrowEngineService {
     public EscrowEngineService(TransactionRepository transactionRepository,
                                EscrowRecordRepository escrowRecordRepository,
                                PaymentRepository paymentRepository,
+                               PayoutRepository payoutRepository,
+                               com.alarina.repository.UserRepository userRepository,
                                TransactionFeeService transactionFeeService,
                                NotificationService notificationService,
                                ManualDeliveryService manualDeliveryService,
@@ -98,6 +107,8 @@ public class EscrowEngineService {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.paymentRepository = paymentRepository;
+        this.payoutRepository = payoutRepository;
+        this.userRepository = userRepository;
         this.transactionFeeService = transactionFeeService;
         this.notificationService = notificationService;
         this.manualDeliveryService = manualDeliveryService;
@@ -830,6 +841,48 @@ public class EscrowEngineService {
         log.info("Transaction completed: txId={}, escrowReleased=true, fees=[buyer={}, seller={}]",
                 tx.getId(), buyerFee, sellerFee);
 
+        // ── Seller payout (Phase 7 Stage 2) - RECORD ONLY, no HTTP here ──
+        // completeInternal is @Transactional; the Paystack POST /transfer must
+        // NOT run inside a DB transaction (funding pin). So completion only
+        // CREATES a Payout row; a scheduled sweep initiates the transfer outside
+        // any transaction. Idempotent: if a Payout already exists for this tx
+        // (a re-entrant completion), don't create a second one.
+        if (payoutRepository.findByTransaction(tx).isEmpty()) {
+            // AMOUNT (pin): seller net = FeeAgreement.getSellerNetAmount() when an
+            // agreement exists, else the legacy fallback agreedAmount -
+            // calculateSellerFee(agreedAmount) - the SAME math that populates the
+            // agreement, so legacy rows (pre-Addendum, no agreement) pay
+            // identically. Mirrors the notification's agreement-or-fallback lookup.
+            BigDecimal sellerNet = feeAgreementService.findForTransactionId(tx.getId())
+                    .map(com.alarina.model.entity.FeeAgreement::getSellerNetAmount)
+                    .orElseGet(() -> tx.getAgreedAmount()
+                            .subtract(transactionFeeService.calculateSellerFee(tx.getAgreedAmount())));
+
+            User seller = tx.getSeller();
+            String recipientCode = seller.getPaystackRecipientCode();
+
+            Payout payout = new Payout();
+            payout.setTransaction(tx);
+            payout.setAmount(sellerNet);
+            if (recipientCode == null || recipientCode.isBlank()) {
+                // No recipient at completion: HOLD (pin). Park PENDING_SELLER_SETUP
+                // holding the amount; the bank-account confirm handler flips it to
+                // QUEUED (snapshotting the fresh recipient) when the seller adds an
+                // account. NOT a failure; completion is never blocked on bank setup.
+                payout.setStatus(PayoutStatus.PENDING_SELLER_SETUP);
+                log.warn("Payout HELD (no recipient): txId={} sellerId={} amount={} - completed, "
+                                + "payout parked PENDING_SELLER_SETUP until seller adds a bank account.",
+                        tx.getId(), seller.getId(), sellerNet);
+            } else {
+                // Recipient exists: snapshot it now and QUEUE for the sweep.
+                payout.setRecipientCode(recipientCode);
+                payout.setStatus(PayoutStatus.QUEUED);
+                log.info("Payout QUEUED: txId={} sellerId={} amount={} recipient={} - awaiting "
+                        + "sweep initiation.", tx.getId(), seller.getId(), sellerNet, recipientCode);
+            }
+            payoutRepository.save(payout);
+        }
+
 // Enrich the seller's payment-released notification with the net
         // amount (after fee deduction) if a FeeAgreement exists. Legacy
         // transactions (pre-Addendum-1) have no agreement row — fall back
@@ -909,5 +962,344 @@ public class EscrowEngineService {
                 .atStartOfDay(WAT)
                 .toInstant()
                 .plus(EscrowConstants.INSPECTION_WINDOW_HOURS, ChronoUnit.HOURS);
+    }
+
+    // ── Scheduled payout sweep (Phase 7 Stage 2) ────────────────────────
+
+    /**
+     * Initiates Paystack transfers for QUEUED payouts, outside any DB
+     * transaction. completeInternal only records a Payout (QUEUED when a
+     * recipient exists, PENDING_SELLER_SETUP when not); this sweep is the ONLY
+     * place a transfer is initiated - the Paystack HTTP call must not run inside
+     * the escrow-release transaction (funding pin). Selects ONLY QUEUED (a
+     * PENDING_SELLER_SETUP payout is released to QUEUED by the bank-account
+     * confirm handler, not here). Find-IDs-then-work-per-id through the self
+     * proxy, exactly like runInspectionWindowMonitor, so one failed payout
+     * doesn't roll back the others.
+     */
+    @Scheduled(fixedRateString = "#{T(com.alarina.config.EscrowConstants).MONITOR_INTERVAL_MS}",
+            initialDelay = 90000)
+    public void runPayoutSweep() {
+        List<Long> queuedIds = payoutRepository.findByStatus(PayoutStatus.QUEUED)
+                .stream()
+                .map(Payout::getId)
+                .toList();
+
+        if (!queuedIds.isEmpty()) {
+            log.info("Payout sweep: {} QUEUED payout(s) to initiate", queuedIds.size());
+        }
+
+        for (Long payoutId : queuedIds) {
+            try {
+                self.initiateQueuedPayout(payoutId);
+            } catch (com.alarina.exception.PaymentGatewayException e) {
+                // Classify on Paystack's error CODE, not the HTTP status (pin).
+                // Permanent -> mark FAILED (+ reason + notify); transient -> leave
+                // QUEUED for the next tick (the reference is persisted, so a retry
+                // re-sends the same one and Paystack dedups).
+                if (isPermanentPayoutFailure(e.getGatewayCode())) {
+                    String reason = e.getMessage() != null ? e.getMessage() : "Transfer rejected.";
+                    self.markPayoutPermanentlyFailed(payoutId, reason, e.getGatewayCode());
+                    log.error("Payout {} PERMANENTLY FAILED (code={}): {} - marked FAILED, admins "
+                                    + "notified, will not retry.", payoutId, e.getGatewayCode(),
+                            e.getMessage());
+                } else {
+                    // Transient (network/timeout/5xx/429, or no code): stay QUEUED.
+                    log.warn("Payout {} transient failure (code={}): {} - staying QUEUED for retry.",
+                            payoutId, e.getGatewayCode(), e.getMessage());
+                }
+            } catch (Exception e) {
+                // Non-gateway error (shouldn't normally happen) - leave QUEUED, log loud.
+                log.error("Failed to initiate payout {} (non-gateway): {}",
+                        payoutId, e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
+     * Known-permanent Paystack transfer-initiation error codes, plus the default
+     * rule: an UNRECOGNIZED client-error code is ALSO treated as permanent (pin -
+     * retrying an unknown client error forever has no exit; marking FAILED puts a
+     * human on it via the admin notification). Null code = transient by default
+     * (a transport/timeout error, which SHOULD retry). So: a code that is present
+     * and not a known-transient one is permanent; absence of a code is transient.
+     *
+     * <p>Known-transient codes we explicitly keep QUEUED (retry): none are
+     * currently enumerated - transient failures (network, timeout, 5xx, 429)
+     * arrive as either no code or a 5xx without a business code, so the null-code
+     * path covers them. If Paystack ever returns a retryable business code, add
+     * it to the transient set here.
+     */
+    private static boolean isPermanentPayoutFailure(String gatewayCode) {
+        if (gatewayCode == null || gatewayCode.isBlank()) {
+            // No machine code -> transport/timeout/5xx -> transient -> keep QUEUED.
+            return false;
+        }
+        // A present business code from a 4xx is permanent (transfer_unavailable,
+        // invalid_recipient, etc.), and an unrecognized present code defaults to
+        // permanent too (no infinite-retry exit for an unknown client error).
+        return true;
+    }
+
+    /**
+     * Initiates one QUEUED payout, in the crash-safe sequence (pin):
+     * <ol>
+     *   <li>(small tx) generate ALARINA-PAYOUT-{8hex} and PERSIST it on the
+     *       Payout row - reference-first, so the row carries it before any HTTP;</li>
+     *   <li>(NO tx) POST /transfer with that exact reference;</li>
+     *   <li>(small tx) mark the Payout PENDING (awaiting the webhook).</li>
+     * </ol>
+     * A crash between (2) and (3) is safe: Paystack dedups on the reference, so
+     * the next sweep tick re-sends the SAME reference and gets the SAME transfer
+     * back rather than paying twice. Re-checks QUEUED under each small tx so a
+     * concurrent state change (or a double sweep) can't double-initiate.
+     */
+    public void initiateQueuedPayout(Long payoutId) {
+        // Step 1 (small tx): stamp and persist the reference, re-checking QUEUED.
+        String reference = self.stampPayoutReference(payoutId);
+        if (reference == null) {
+            // Not QUEUED (already advanced, or released elsewhere) - skip.
+            return;
+        }
+
+        // Re-read the initiation inputs (recipient, amount) for the HTTP call.
+        Payout payout = payoutRepository.findById(payoutId)
+                .orElseThrow(() -> new EntityValidationException("Payout not found: " + payoutId));
+        String recipientCode = payout.getRecipientCode();
+        BigDecimal amount = payout.getAmount();
+        Long txId = payout.getTransaction().getId();
+
+        // Step 2 (NO tx): the Paystack transfer. A gateway failure here leaves the
+        // Payout with its reference persisted but still QUEUED (mark-PENDING never
+        // ran) - the next tick retries with the SAME reference (safe dedup). We do
+        // NOT mark FAILED on a transient initiate error; only a transfer.failed
+        // webhook (or a definitive OTP/failed initiate status) settles it negative.
+        PaystackTransferResponse transfer = paystackService.initiateTransfer(
+                recipientCode, amount, "Alarina payout for transaction " + txId, reference);
+
+        // Step 3 (small tx): settle the initiate outcome.
+        self.applyPayoutInitiation(payoutId, transfer.status());
+    }
+
+    /**
+     * Step 1 helper (own tx): if the Payout is QUEUED, generate + persist its
+     * transfer reference and return it; otherwise return null (skip). Kept tiny
+     * and transactional so the reference is durably on the row before the HTTP
+     * call.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public String stampPayoutReference(Long payoutId) {
+        Payout payout = payoutRepository.findById(payoutId)
+                .orElseThrow(() -> new EntityValidationException("Payout not found: " + payoutId));
+        if (payout.getStatus() != PayoutStatus.QUEUED) {
+            return null;
+        }
+        // Reuse an already-stamped reference if a prior tick got this far (so a
+        // crash-after-stamp retries the SAME reference, never a new one).
+        String reference = payout.getGatewayTransferReference();
+        if (reference == null || reference.isBlank()) {
+            reference = "ALARINA-PAYOUT-"
+                    + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            payout.setGatewayTransferReference(reference);
+            payoutRepository.save(payout);
+        }
+        return reference;
+    }
+
+    /**
+     * Step 3 helper (own tx): apply the initiate status. A canonical PENDING
+     * (transfer accepted, awaiting the webhook) advances the Payout to PENDING.
+     * A definitive FAILED at initiate marks it FAILED (retryable). OTP means the
+     * transfer is held pending an OTP the integration hasn't supplied - we leave
+     * a loud marker and do NOT treat it as sent (register: disable transfer OTP
+     * in the test dashboard / handle OTP before production). Only flips from
+     * QUEUED, so a webhook that already settled the row wins.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void applyPayoutInitiation(Long payoutId, String initiateStatus) {
+        Payout payout = payoutRepository.findById(payoutId)
+                .orElseThrow(() -> new EntityValidationException("Payout not found: " + payoutId));
+        if (payout.getStatus() != PayoutStatus.QUEUED) {
+            // A webhook (or another tick) already advanced it - don't clobber.
+            log.info("applyPayoutInitiation no-op: payoutId={} already {}",
+                    payoutId, payout.getStatus());
+            return;
+        }
+        if ("FAILED".equals(initiateStatus)) {
+            payout.setStatus(PayoutStatus.FAILED);
+            payout.setFailureReason("Transfer rejected at initiation.");
+            payoutRepository.save(payout);
+            log.error("Payout FAILED at initiate: payoutId={} txId={}",
+                    payoutId, payout.getTransaction().getId());
+            return;
+        }
+        if ("OTP".equals(initiateStatus)) {
+            // Held pending OTP - not sent. Leave QUEUED->PENDING deliberately NOT
+            // done; mark the reason so it's visible. (Register: disable transfer
+            // OTP in test mode; handle OTP flow before production.)
+            payout.setFailureReason("Transfer requires OTP approval (not provided). "
+                    + "Disable transfer OTP in test mode / handle OTP before production.");
+            payoutRepository.save(payout);
+            log.error("Payout needs OTP (NOT sent): payoutId={} txId={} - reference={} held at "
+                            + "Paystack pending OTP.", payoutId, payout.getTransaction().getId(),
+                    payout.getGatewayTransferReference());
+            return;
+        }
+        // PENDING (or SUCCESSFUL if Paystack settled instantly): advance to
+        // PENDING and let the webhook confirm. If Paystack ever returns SUCCESSFUL
+        // synchronously, the webhook is still the source of truth for paidAt.
+        payout.setStatus(PayoutStatus.PENDING);
+        payoutRepository.save(payout);
+        log.info("Payout initiated (PENDING): payoutId={} txId={} reference={} - awaiting "
+                        + "transfer webhook.", payoutId, payout.getTransaction().getId(),
+                payout.getGatewayTransferReference());
+    }
+
+    /**
+     * Marks a payout permanently FAILED after a non-retryable transfer-initiation
+     * rejection, stores Paystack's message in failureReason, and notifies all
+     * admins (a human must act - the seller is owed money we couldn't send). Own
+     * transaction. Only flips from QUEUED (a webhook or another tick that already
+     * advanced it wins). FAILED is NOT terminal-closed: it is an unsettled debt
+     * that an admin requeues (FAILED -> QUEUED) once the blocker is fixed (e.g.
+     * the Paystack account is upgraded to allow transfers).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void markPayoutPermanentlyFailed(Long payoutId, String reason, String gatewayCode) {
+        Payout payout = payoutRepository.findById(payoutId)
+                .orElseThrow(() -> new EntityValidationException("Payout not found: " + payoutId));
+        if (payout.getStatus() != PayoutStatus.QUEUED) {
+            log.info("markPayoutPermanentlyFailed no-op: payoutId={} already {}",
+                    payoutId, payout.getStatus());
+            return;
+        }
+        payout.setStatus(PayoutStatus.FAILED);
+        payout.setFailureReason(gatewayCode != null
+                ? ("[" + gatewayCode + "] " + reason) : reason);
+        payoutRepository.save(payout);
+
+        Transaction tx = payout.getTransaction();
+        for (User admin : userRepository.findByRole(com.alarina.model.enums.UserRole.ADMIN)) {
+            notificationService.createInAppNotification(admin,
+                    "Payout failed - action needed",
+                    "The payout for Transaction ID: " + tx.getId() + " (seller "
+                            + tx.getSeller().getFullName() + ", amount NGN " + payout.getAmount()
+                            + ") could not be sent: " + reason
+                            + " The seller is still owed this money - once the cause is resolved, "
+                            + "the payout can be retried.");
+        }
+    }
+
+    /**
+     * Settles a payout from a Paystack transfer webhook (transfer.success /
+     * transfer.failed / transfer.reversed). The payout-side mirror of
+     * confirmPayment, with one important structural difference around REVERSALS.
+     *
+     * <p>NO AMOUNT CHECK (unlike confirmPayment): confirmPayment distrusts the
+     * charge amount because it was set by an external hosted checkout the buyer
+     * interacted with. A transfer amount, by contrast, was set BY US at initiate
+     * (the snapshotted payout amount) - there is no externally-supplied amount to
+     * distrust - so we verify status only.
+     *
+     * <p>Two entry states are handled, because a transfer can REVERSE AFTER
+     * SUCCEEDING (Paystack returns funds to the platform balance days later), so
+     * transfer.reversed typically arrives when the payout is already SUCCESSFUL:
+     * <ol>
+     *   <li>PENDING -> the normal settle flow: row-locked, verify with Paystack
+     *       (source of truth), then SUCCESSFUL -> paidAt + notify seller;
+     *       FAILED/REVERSED -> FAILED + reason + notify admins; still-pending ->
+     *       leave PENDING (the webhook fires again).</li>
+     *   <li>SUCCESSFUL -> verify; if Paystack now says REVERSED, the money came
+     *       back - flip to FAILED (clear paidAt), notify admins (requeueable
+     *       debt). Any other verified status is a no-op (e.g. a duplicate
+     *       transfer.success on an already-settled payout).</li>
+     * </ol>
+     * FAILED -> no-op (terminal until an admin requeues it). The enum is
+     * unchanged: FAILED's "money still owed" semantics fit a reversal exactly.
+     *
+     * <p>Row-locked (PESSIMISTIC_WRITE) so duplicate/retried webhooks serialize
+     * and settle exactly once. An unknown reference raises
+     * PermanentPaymentException (funnel -> 200 + reconcile); a transient failure
+     * propagates (funnel -> 500 redeliver into this idempotent method).
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void confirmPayout(String reference) {
+        Payout payout = payoutRepository.findByGatewayTransferReferenceForUpdate(reference)
+                .orElseThrow(() -> new PermanentPaymentException(
+                        "No payout for transfer reference: " + reference));
+
+        PayoutStatus current = payout.getStatus();
+        Transaction tx = payout.getTransaction();
+
+        if (current == PayoutStatus.PENDING) {
+            // Verify with Paystack (source of truth), not the webhook body alone.
+            PaystackTransferResponse verified = paystackService.verifyTransfer(reference);
+            if ("SUCCESSFUL".equals(verified.status())) {
+                payout.setStatus(PayoutStatus.SUCCESSFUL);
+                payout.setPaidAt(Instant.now());
+                payoutRepository.save(payout);
+                log.info("Payout SUCCESSFUL: payoutId={} txId={} reference={} amount={}",
+                        payout.getId(), tx.getId(), reference, payout.getAmount());
+                notificationService.createInAppAndEmailNotification(tx.getSeller(),
+                        "Payout sent",
+                        "Your payout of NGN " + payout.getAmount() + " for Transaction ID: "
+                                + tx.getId() + " has been sent to your bank account.");
+            } else if ("FAILED".equals(verified.status())
+                    || "REVERSED".equals(verified.status())) {
+                payout.setStatus(PayoutStatus.FAILED);
+                payout.setFailureReason("Transfer " + verified.status().toLowerCase()
+                        + " (confirmed via Paystack verify after the transfer webhook).");
+                payoutRepository.save(payout);
+                log.error("Payout FAILED (webhook-confirmed {}): payoutId={} txId={} reference={} "
+                                + "- seller still owed, requeueable.", verified.status(),
+                        payout.getId(), tx.getId(), reference);
+                notifyAdminsPayoutFailed(tx, payout);
+            } else {
+                // Still pending/otp at Paystack - leave PENDING; the webhook fires again.
+                log.info("confirmPayout: reference={} still {} at Paystack - leaving PENDING",
+                        reference, verified.status());
+            }
+            return;
+        }
+
+        if (current == PayoutStatus.SUCCESSFUL) {
+            // A transfer can reverse AFTER success. transfer.reversed lands here
+            // (payout already SUCCESSFUL). Verify: only a REVERSED status undoes
+            // it - the money returned to the platform balance and the seller is
+            // owed again. Any other status (e.g. a duplicate transfer.success) is
+            // a no-op.
+            PaystackTransferResponse verified = paystackService.verifyTransfer(reference);
+            if ("REVERSED".equals(verified.status())) {
+                payout.setStatus(PayoutStatus.FAILED);
+                payout.setPaidAt(null);   // it did not, in the end, land
+                payout.setFailureReason("Transfer reversed after success - funds returned to "
+                        + "platform balance; seller is owed again.");
+                payoutRepository.save(payout);
+                log.error("Payout REVERSED after success: payoutId={} txId={} reference={} - "
+                                + "flipped SUCCESSFUL->FAILED, seller owed again, requeueable.",
+                        payout.getId(), tx.getId(), reference);
+                notifyAdminsPayoutFailed(tx, payout);
+            } else {
+                log.info("confirmPayout: reference={} already SUCCESSFUL, verified {} - no-op",
+                        reference, verified.status());
+            }
+            return;
+        }
+
+        // FAILED (or any other non-actionable state) - terminal until requeued.
+        log.info("confirmPayout no-op: reference={} is {}", reference, current);
+    }
+
+    /** Notifies all admins a payout failed (a requeueable debt - seller still owed). */
+    private void notifyAdminsPayoutFailed(Transaction tx, Payout payout) {
+        for (User admin : userRepository.findByRole(com.alarina.model.enums.UserRole.ADMIN)) {
+            notificationService.createInAppNotification(admin,
+                    "Payout failed - action needed",
+                    "The payout for Transaction ID: " + tx.getId() + " (seller "
+                            + tx.getSeller().getFullName() + ", amount NGN " + payout.getAmount()
+                            + ") failed at the bank transfer stage. The seller is still owed "
+                            + "this money - once the cause is resolved, the payout can be "
+                            + "retried.");
+        }
     }
 }

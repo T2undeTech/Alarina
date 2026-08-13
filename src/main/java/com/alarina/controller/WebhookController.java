@@ -127,6 +127,13 @@ public class WebhookController {
                 }
                 return confirmThroughFunnel(event, reference);
             }
+            case "transfer.success", "transfer.failed", "transfer.reversed" -> {
+                if (reference == null) {
+                    log.error("Paystack {} with no reference — acknowledging", event);
+                    return ResponseEntity.ok("Acknowledged");
+                }
+                return confirmPayoutThroughFunnel(event, reference);
+            }
             default -> {
                 // We don't process other events (transfer.*, refund.*, etc. come in
                 // later stages). Acknowledge so Paystack stops retrying.
@@ -158,6 +165,30 @@ public class WebhookController {
             // redelivers; confirmPayment is idempotent, so the redelivery is safe.
             log.error("Paystack {} for reference={} failed transiently — returning 500 for "
                     + "redelivery: {}", event, reference, e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Retry");
+        }
+    }
+
+    /**
+     * transfer.success / transfer.failed / transfer.reversed route here →
+     * confirmPayout (the idempotent, verify-first payout funnel), mirroring
+     * confirmThroughFunnel. Same 4-way response rule: a PermanentPaymentException
+     * (reference matches no Payout — our ALARINA-PAYOUT-... that we never issued,
+     * or a transfer we don't track) is a 200 + ERROR (a retry can't fix it); any
+     * other exception is transient → 500 so Paystack redelivers into the
+     * idempotent confirmPayout.
+     */
+    private ResponseEntity<String> confirmPayoutThroughFunnel(String event, String reference) {
+        try {
+            escrowEngineService.confirmPayout(reference);
+            return ResponseEntity.ok("Processed");
+        } catch (PermanentPaymentException e) {
+            log.error("Paystack {} for unknown payout reference={} — acknowledging (200) for "
+                    + "reconciliation; a retry cannot resolve this", event, reference, e);
+            return ResponseEntity.ok("Acknowledged");
+        } catch (Exception e) {
+            log.error("Paystack {} for payout reference={} failed transiently — returning 500 "
+                    + "for redelivery: {}", event, reference, e.getMessage(), e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Retry");
         }
     }
