@@ -66,6 +66,16 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Lo
     List<ReturnRequest> findByDisputeIsNotNullAndStatusIn(List<ReturnStatus> statuses);
 
     /**
+     * True if the given transaction has a mandated return (dispute != null) whose
+     * status is still in-progress. Used by the auto-release monitor to skip a
+     * transaction whose dispute-mandated return has not yet completed, so escrow
+     * is not released to the seller before the return resolves. Tx-scoped boolean
+     * (no entity fetch) — the per-tx analogue of the system-wide list method above.
+     */
+    boolean existsByTransactionAndDisputeIsNotNullAndStatusIn(
+            com.alarina.model.entity.Transaction transaction, List<ReturnStatus> statuses);
+
+    /**
      * The transaction ids (among those where the user is buyer or seller) that
      * have a return in one of the given statuses — powers the dashboard
      * "Awaiting return" overlay badge (obs 2/3) in a single batch query. The
