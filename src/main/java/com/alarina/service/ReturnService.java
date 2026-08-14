@@ -96,6 +96,7 @@ public class ReturnService {
     private final UserRepository userRepository;
     private final com.alarina.repository.EvidenceFileRepository evidenceFileRepository;
     private final AuditService auditService;
+    private final RefundService refundService;
     private final ReturnService self;
 
     /**
@@ -120,6 +121,7 @@ public class ReturnService {
                          UserRepository userRepository,
                          com.alarina.repository.EvidenceFileRepository evidenceFileRepository,
                          AuditService auditService,
+                         RefundService refundService,
                          @Lazy ReturnService self) {
         this.returnRequestRepository = returnRequestRepository;
         this.returnLogisticsRepository = returnLogisticsRepository;
@@ -130,6 +132,7 @@ public class ReturnService {
         this.userRepository = userRepository;
         this.evidenceFileRepository = evidenceFileRepository;
         this.auditService = auditService;
+        this.refundService = refundService;
         this.self = self;
     }
 
@@ -965,8 +968,11 @@ public class ReturnService {
         ReturnRequest saved = returnRequestRepository.save(rr);
 
         // Flip the escrow from RELEASED back to REFUNDED — the platform's
-        // intent to refund. Phase 7 webhook flow will execute the actual
-        // Paystack refund call and create the Refund row.
+        // intent to refund. For a MANDATED return, the Refund row is recorded
+        // below (inside the dispute != null branch) and the refund engine moves
+        // the money. For a VOLUNTARY return, this flip currently has NO refund
+        // record behind it (tx stays COMPLETED, seller was already paid) — a
+        // known registered inconsistency pending its own fix.
         EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId())
                 .orElseThrow(() -> new IllegalStateException(
                         "No escrow record for transaction " + tx.getId()));
@@ -986,6 +992,9 @@ public class ReturnService {
             tx.setStatus(TransactionStatus.REFUNDED);
             tx.setCompletedAt(now);
             transactionRepository.save(tx);
+            refundService.recordRefundFor(tx, tx.getAgreedAmount(),
+                    "Mandated return " + rr.getId() + " completed — refund released to "
+                            + "the buyer.");
             log.info("Mandated return completed — tx flipped to REFUNDED: returnId={}, txId={}",
                     returnId, tx.getId());
         }
@@ -1172,6 +1181,10 @@ public class ReturnService {
         tx.setStatus(TransactionStatus.REFUNDED);
         tx.setCompletedAt(now);
         transactionRepository.save(tx);
+
+        refundService.recordRefundFor(tx, tx.getAgreedAmount(),
+                "Mandated return " + rr.getId() + " force-completed by admin — refund "
+                        + "released to the buyer.");
 
         log.info("Admin force-completed mandated return: returnId={}, txId={}, adminId={}",
                 returnId, tx.getId(), admin.getId());
@@ -1912,6 +1925,10 @@ public class ReturnService {
         tx.setCompletedAt(now);
         transactionRepository.save(tx);
 
+        refundService.recordRefundFor(tx, tx.getAgreedAmount(),
+                "Return " + rr.getId() + " ruled a seller forfeiture (never accepted) — "
+                        + "buyer refunded and keeps the item.");
+
         log.info("Admin ruled seller forfeiture (never accepted) — escrow REFUNDED, tx REFUNDED, "
                         + "buyer keeps item: returnId={}, txId={}, adminId={}",
                 returnId, tx.getId(), admin.getId());
@@ -2048,6 +2065,10 @@ public class ReturnService {
         tx.setStatus(TransactionStatus.REFUNDED);
         tx.setCompletedAt(now);
         transactionRepository.save(tx);
+
+        refundService.recordRefundFor(tx, tx.getAgreedAmount(),
+                "Return " + rr.getId() + " ruled a never-sent fee forfeiture — buyer "
+                        + "refunded and keeps the item.");
 
         log.info("Admin ruled never-sent fee forfeiture — escrow REFUNDED, tx REFUNDED, buyer "
                 + "keeps item: returnId={}, txId={}, adminId={}", returnId, tx.getId(), admin.getId());
@@ -2216,6 +2237,10 @@ public class ReturnService {
         tx.setStatus(TransactionStatus.REFUNDED);
         tx.setCompletedAt(now);
         transactionRepository.save(tx);
+
+        refundService.recordRefundFor(tx, tx.getAgreedAmount(),
+                "Return " + rr.getId() + " ruled a fee forfeiture — buyer refunded and "
+                        + "keeps the item.");
 
         log.info("Admin ruled fee forfeiture — escrow REFUNDED, tx REFUNDED, buyer keeps item: "
                 + "returnId={}, txId={}, adminId={}", returnId, tx.getId(), admin.getId());

@@ -40,4 +40,15 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     /** All payments currently in a given status. */
     List<Payment> findByStatus(PaymentStatus status);
+
+    /**
+     * The SUCCESSFUL funding payment for a transaction, if any — the origin charge
+     * a refund is issued against (RefundService.recordRefundFor reads its
+     * gatewayReference for the ALARINA-... allowlist). findFirst because, although
+     * a transaction can have several payment attempts (failed/abandoned retries),
+     * the funding flow lands at most one SUCCESSFUL row; ordering by id keeps the
+     * result deterministic if that ever changes.
+     */
+    Optional<Payment> findFirstByTransactionIdAndStatusOrderByIdAsc(
+            Long transactionId, PaymentStatus status);
 }

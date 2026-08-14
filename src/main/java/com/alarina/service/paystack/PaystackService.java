@@ -10,7 +10,6 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -20,10 +19,11 @@ import org.springframework.web.client.RestClient;
 /**
  * Adapter for the Paystack payment gateway.
  *
- * <p>initializePayment and verifyPayment make real HTTP calls to Paystack
- * (Phase 7 Stage 1). initiateTransfer and initiateRefund are still STUBS —
- * wired in Stages 2 and 3. The public method signatures are stable contracts
- * downstream services depend on; only bodies change between stages.</p>
+ * <p>All public gateway methods make real HTTP calls to Paystack: funding
+ * (initializePayment / verifyPayment, Stage 1), payouts (bank/recipient setup,
+ * initiateTransfer / verifyTransfer, Stage 2), and refunds (initiateRefund,
+ * Stage 3). The public method signatures are stable contracts downstream
+ * services depend on.</p>
  *
  * <p>BOUNDARY RULE: this adapter is the ONLY place that sees Paystack's raw
  * wire strings. Paystack's charge status ("success"/"failed"/"abandoned",
@@ -306,20 +306,89 @@ public class PaystackService {
     }
 
     /**
-     * Initiate a refund to the original payer. STUB - wired in Stage 3. In
-     * production: POST {baseUrl}/refund with the original transaction reference.
+     * Initiate a refund to the original payer: POST {baseUrl}/refund with
+     * Authorization: Bearer {secretKey}. The buyer's money goes back to the
+     * ORIGINAL payment method (Paystack routes it to the card/account the charge
+     * came from) - so there is no destination account to supply, unlike a
+     * transfer. Returns Paystack's own numeric refund id and the normalized status.
+     *
+     * <p>THE `transaction` FIELD IS THE ORIGINAL CHARGE'S REFERENCE (pin): the
+     * caller passes the transaction's SUCCESSFUL funding Payment's gatewayReference
+     * here. Paystack looks the charge up by it and reverses to source.
+     *
+     * <p>NO CLIENT-SUPPLIED IDEMPOTENCY KEY (unlike initiateTransfer): the refund
+     * API takes only the CHARGE reference; Paystack MINTS the refund's own id and
+     * returns it (and separately emits a refund_reference on the webhook, a
+     * DIFFERENT value). So there is no reference we can re-send to dedup a retry -
+     * the crash-window is handled by the caller's claim-before-POST (INITIATING)
+     * state plus stale-claim reconciliation against Paystack's List Refunds, NOT
+     * by a dedup key here.
+     *
+     * <p>Amount is sent as integer kobo (toKobo inside, mirroring initiateTransfer -
+     * the boundary contract is BigDecimal Naira in, kobo only inside). A non-2xx /
+     * status:false raises PaymentGatewayException (carrying any Paystack code)
+     * through the post helper. The status is normalized to a canonical UPPERCASE
+     * form; every Paystack refund state is surfaced visibly (needs-attention ->
+     * NEEDS_ATTENTION, never folded into a success/processing bucket).
      */
     public PaystackRefundResponse initiateRefund(String transactionReference,
                                                  BigDecimal amount,
                                                  String reason) {
-        log.info("[STUB] Paystack initiateRefund - transaction={}, amount={}, reason={}",
-                transactionReference, amount, reason);
-        // TODO Phase 7 Stage 3: real HTTP POST to {baseUrl}/refund
+        long amountKobo = toKobo(amount);
+        log.info("Paystack initiateRefund - transaction={}, amount={} NGN ({} kobo), reason={}",
+                transactionReference, amount, amountKobo, reason);
+
+        var body = new java.util.HashMap<String, Object>();
+        body.put("transaction", transactionReference);
+        body.put("amount", amountKobo);
+        if (reason != null && !reason.isBlank()) {
+            body.put("reason", reason);
+        }
+
+        JsonNode root = post("/refund", body);
+        JsonNode data = requireData(root, "initiateRefund");
+
+        // Paystack's Create Refund response identifies the refund by a NUMERIC
+        // id (there is NO refund_reference field in this response - that string
+        // only appears later on the refund webhook, and it is a DIFFERENT value
+        // from this id). We read the id here for our own audit/correlation (it is
+        // also the key List Refunds returns). The refund WEBHOOK is matched by the
+        // origin-charge reference, not by any refund identifier, so a null id here
+        // is not fatal - the row still advances and the webhook settles it.
+        String paystackRefundId = text(data, "id");
+        String canonicalStatus = normalizeRefundStatus(text(data, "status"));
+        BigDecimal amountNaira = fromKobo(data.get("amount"));
+
         return new PaystackRefundResponse(
-                "REF_" + UUID.randomUUID(),
-                "PENDING",
-                amount
-        );
+                paystackRefundId,
+                canonicalStatus,
+                amountNaira != null ? amountNaira : amount);
+    }
+
+    /**
+     * List refunds Paystack holds for an origin-charge (GET /refund?transaction=
+     * {reference}). Used ONLY by the stale-claim reconciler: when a refund row was
+     * claimed (INITIATING) and the process crashed before storing the Paystack id,
+     * this tells us whether the POST actually reached Paystack. Returns one entry
+     * per refund on that transaction with its Paystack id, normalized status, and
+     * Naira amount, so the reconciler can amount-check before adopting. Empty list
+     * when Paystack has no refund for the charge (safe to re-initiate). A non-2xx /
+     * status:false raises PaymentGatewayException through the get helper.
+     */
+    public List<PaystackRefundSummary> listRefundsForTransaction(String chargeReference) {
+        log.info("Paystack listRefundsForTransaction - transaction={}", chargeReference);
+        JsonNode root = get("/refund?transaction=" + chargeReference);
+        JsonNode data = requireData(root, "listRefundsForTransaction");
+        List<PaystackRefundSummary> out = new ArrayList<>();
+        if (data.isArray()) {
+            for (JsonNode r : data) {
+                String id = text(r, "id");
+                String status = normalizeRefundStatus(text(r, "status"));
+                BigDecimal amountNaira = fromKobo(r.get("amount"));
+                out.add(new PaystackRefundSummary(id, status, amountNaira));
+            }
+        }
+        return out;
     }
 
     // ── HTTP helpers ─────────────────────────────────────────────────────
@@ -416,7 +485,12 @@ public class PaystackService {
 
     // ── Value helpers ────────────────────────────────────────────────────
 
-    /** Naira → integer kobo. longValueExact() throws on any sub-kobo fraction (correct - money is exact). */
+    /**
+     * Naira → integer kobo. longValueExact() throws on any sub-kobo fraction
+     * (correct - money is exact). Kobo is Paystack's wire unit ONLY: it is minted
+     * here at the send boundary and NEVER leaves this class - every public method
+     * accepts and returns Naira BigDecimal.
+     */
     private long toKobo(BigDecimal naira) {
         if (naira == null) {
             throw new PaymentGatewayException("Amount must not be null");
@@ -424,7 +498,11 @@ public class PaystackService {
         return naira.multiply(BigDecimal.valueOf(100)).longValueExact();
     }
 
-    /** Paystack integer kobo → Naira. movePointLeft(2) keeps it in BigDecimal (no double). */
+    /**
+     * Paystack integer kobo → Naira. movePointLeft(2) keeps it in BigDecimal (no
+     * double). Kobo is Paystack's wire unit ONLY: it is converted back to Naira
+     * here at the read boundary and NEVER leaves this class as kobo.
+     */
     private BigDecimal fromKobo(JsonNode amountNode) {
         if (amountNode == null || amountNode.isNull()) {
             return BigDecimal.ZERO;
@@ -469,6 +547,32 @@ public class PaystackService {
             case "otp" -> "OTP";
             case "abandoned" -> "ABANDONED";
             case "reversed" -> "REVERSED";
+            default -> raw.trim().toUpperCase();
+        };
+    }
+
+    /**
+     * Map Paystack's raw REFUND status to a canonical UPPERCASE form. Paystack
+     * refund statuses: pending / processing / processed / failed / needs-attention.
+     * House style - surface, never coerce: `processed` is the success terminal
+     * (-> COMPLETED); `needs-attention` (Paystack accepted the refund but needs
+     * the customer's bank details to continue) is surfaced as NEEDS_ATTENTION,
+     * NEVER folded into PROCESSING, so a stuck refund is visible and recoverable
+     * via Paystack's retry-refund flow. pending/processing collapse to the single
+     * in-flight PROCESSING. null -> UNKNOWN; anything unrecognized is uppercased
+     * as-is (visible, not silently bucketed). The refund WEBHOOK is the source of
+     * truth for the terminal state - this normalization just keeps the adapter's
+     * output canonical.
+     */
+    private String normalizeRefundStatus(String raw) {
+        if (raw == null) {
+            return "UNKNOWN";
+        }
+        return switch (raw.trim().toLowerCase()) {
+            case "processed" -> "COMPLETED";
+            case "failed" -> "FAILED";
+            case "needs-attention" -> "NEEDS_ATTENTION";
+            case "pending", "processing" -> "PROCESSING";
             default -> raw.trim().toUpperCase();
         };
     }

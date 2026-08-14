@@ -488,3 +488,84 @@ to QUEUED. TWO cases:
 - A dev machine sleeping/waking or a network transition can make the timed sweep
   hit `UnknownHostException` (DNS fails while offline) — keep the machine awake /
   on a stable network during payout tests. Retry-safe (reuses the same reference).
+
+
+[CONFIRMED BUG — own branch, high priority] Auto-release monitor releases escrow on a live mandated return.
+
+runInspectionWindowMonitor (EscrowEngineService) auto-completes STANDARD_COURIER
+transactions past their inspection window, excluding only ACTIVE disputes
+(activeDisputeForTransaction(tx).isEmpty()). A dispute-mandated return whose dispute
+has RESOLVED passes that filter — the dispute is no longer active, but the return is
+still in flight — so the monitor completes the transaction and releases escrow to the
+seller BEFORE the return completes. The buyer's mandated refund is then stranded
+behind money the seller already has; when the return is later confirmed,
+confirmReceived flips the already-RELEASED escrow to REFUNDED and records a refund on
+funds already paid out. This is the exact harm the FAVOUR_BUYER+requireReturn design
+exists to prevent.
+
+Evidence (real data, tx 79): dispatched 2026-06-27 22:53; dispute 55 resolved
+FAVOUR_BUYER by admin id 1 at 22:56 (escrow correctly HELD, mandated return 33 created
++7ms, SELLER_FAULT); delivery_deadline 2026-06-28; tx auto-completed 2026-07-01
+11:54:23 with delivered_at/completed_at co-stamped in microseconds (autoCompleteDispatched
+signature) — three days past deadline, four days after the resolution, with return 33
+still IN_TRANSIT. Only one dispute on the tx, resolved for the BUYER, so no admin
+seller-favour resolution is involved: the release is the monitor's.
+
+Reproducible in current code (the filter still lacks a mandated-return exclusion).
+
+Fix direction: add a live-mandated-return exclusion to runInspectionWindowMonitor's
+filter, mirroring the existing active-dispute exclusion — skip any tx with an
+in-progress mandated return via the query the stale-mandated-return monitor already
+uses: findByDisputeIsNotNullAndStatusIn(IN_PROGRESS_RETURN_STATUSES) (verify the
+repository method name against real source when the fix branch is scoped —
+spec-derived names are references only). Own branch; verify on a clean fixture
+(fund -> dispatch -> dispute FAVOUR_BUYER+return -> let the deadline pass -> confirm
+the monitor now SKIPS it). Shares a root with the voluntary-return state-truth gap
+(both stem from confirmReceived's unconditional escrow flip); consider whether the
+two are addressed together or separately when the branch is scoped.
+</document_content>
+
+Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do not
+"repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
+transactions.
+
+
+## Phase 7 Stage 3 — Buyer Refund — COMPLETE (merging)
+
+Branch: feature/paystack-refunds
+
+The refund engine exists end to end: RECORD (recordRefundFor at each refund-owed
+decision site), SWEEP (crash-safe claim -> POST -> store, out of band), RECONCILE
+(amount-checked recovery of claims stranded by a crash), and CONFIRM (settle from the
+Paystack refund webhook, verify-is-truth). Plus the charged-but-not-funded auto-refund
+in confirmPayment (a real charge landing on a no-longer-ACCEPTED transaction records a
+full auto-refund atomically).
+
+Origin-charge allowlist: a refund is issued only against a SUCCESSFUL funding payment
+whose reference starts ALARINA-; a SIM- reference or the LEGACY-NO-CHARGE-TX sentinel
+(no funding payment) records NEEDS_MANUAL and is never POSTed. The unique
+gatewayReference constraint structurally enforces one automated refund per transaction
+(a second recordRefundFor throws and rolls the resolution back atomically — deliberate).
+
+Wire-ins (8 escrow->REFUNDED decision sites, 7 refund records): DisputeService
+FAVOUR_BUYER refund-now (computedRefundAmount, fault-adjusted) and CANCEL_REFUND
+(heldAmount); CancellationService acceptCancellation (agreed + buyer fee);
+ReturnService confirmReceived (mandated branch only), adminForceCompleteReturn,
+adminKeepBothForSellerNonAcceptance, adminRuleFeeNeverSentForfeiture,
+adminRuleFeeForfeiture (all tx.getAgreedAmount()). confirmReceived's voluntary-return
+branch records NO refund (a registered state-truth gap — the escrow flip there is
+unconditional; see backlog). RefundService injected into all three services; boot
+confirmed no dependency cycle (Cancellation->Dispute->Refund and Return->Dispute->Refund
+stay acyclic).
+
+Verification: compile clean, boot clean (Started in 10.482s). Refund-record branches
+covered by code review; the live mandated-return refund test was deferred because the
+only available mandated-return fixture (return 33 / tx 79) is in an inconsistent state
+from a separate confirmed monitor bug (see backlog) and is preserved as evidence rather
+than consumed. A clean-fixture end-to-end refund test runs at the fee-restructure
+branch's verification.
+
+Deferred / registered (see backlog): PARTIAL_REFUND split settlement; the auto-release
+monitor mandated-return bug; the voluntary-return state-truth gap; refund pending-payout
+funding constraint (Registered-Business-gated); fraud-evidence upload; payout
+account-ownership verification.

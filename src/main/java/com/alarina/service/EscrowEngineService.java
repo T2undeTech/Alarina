@@ -78,6 +78,7 @@ public class EscrowEngineService {
     private final DisputeService disputeService;
     private final CancellationService cancellationService;
     private final PaystackService paystackService;
+    private final RefundService refundService;
 
     /** Browser-facing base URL for building Paystack's callback_url (ngrok in dev). */
     @org.springframework.beans.factory.annotation.Value("${alarina.public-base-url}")
@@ -103,6 +104,7 @@ public class EscrowEngineService {
                                DisputeService disputeService,
                                CancellationService cancellationService,
                                PaystackService paystackService,
+                               RefundService refundService,
                                @Lazy EscrowEngineService self) {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
@@ -116,6 +118,7 @@ public class EscrowEngineService {
         this.disputeService = disputeService;
         this.cancellationService = cancellationService;
         this.paystackService = paystackService;
+        this.refundService = refundService;
         this.self = self;
     }
 
@@ -371,21 +374,43 @@ public class EscrowEngineService {
         // pays on Paystack anyway → this confirm arrives. The charge is REAL, but
         // the transaction is no longer ACCEPTED, so we must not create escrow on a
         // cancelled deal. We record the truth (the money WAS taken — mark the
-        // Payment SUCCESSFUL + paidAt so the row is honest) and log a grep-able
-        // marker for reconciliation. The buyer is owed a refund; until Stage 3
-        // wires initiateRefund, that refund is a manual reconciliation keyed on
-        // this marker. (Register: "Stage 3 auto-refunds charged-but-not-funded
-        // payments; until then, reconcile via the CHARGED-BUT-NOT-FUNDED marker.")
+        // Payment SUCCESSFUL + paidAt so the row is honest), then record an
+        // automatic FULL refund of the buyer total and tell the buyer. Nothing was
+        // delivered and no escrow was ever held, so no fee-policy split applies -
+        // the buyer gets back every naira they paid (agreed + buyer fee =
+        // payment.getAmount()). recordRefundFor runs in THIS transaction, so the
+        // Payment-SUCCESSFUL write and the refund record commit together; it re-
+        // finds this now-SUCCESSFUL payment (the only SUCCESSFUL payment on the tx)
+        // to read the ALARINA- origin reference, so the refund is real (POSTed by
+        // the sweep), not a manual reconciliation.
         if (tx.getStatus() != TransactionStatus.ACCEPTED) {
             payment.setStatus(PaymentStatus.SUCCESSFUL);
             payment.setPaidAt(now);
             payment.setAuthorizationUrl(null);
             paymentRepository.save(payment);
+
+            String refundReason = "Charge landed on a transaction no longer ACCEPTED "
+                    + "(cancelled after payment was initiated). Nothing was delivered and no "
+                    + "escrow was held, so the full buyer total is refunded.";
+            com.alarina.model.entity.Refund refund =
+                    refundService.recordRefundFor(tx, payment.getAmount(), refundReason);
+
             log.error("CHARGED-BUT-NOT-FUNDED: reference={} txId={} status={} — a real charge "
                             + "landed on a transaction no longer ACCEPTED (likely cancelled after "
-                            + "initiate). Payment recorded SUCCESSFUL; NO escrow created; buyer is "
-                            + "owed a refund (manual until Stage 3).",
-                    reference, tx.getId(), tx.getStatus());
+                            + "initiate). Payment recorded SUCCESSFUL; NO escrow created; a full "
+                            + "auto-refund of NGN {} was recorded (refundId={}) and will be sent "
+                            + "to the buyer's original payment method by the refund sweep.",
+                    reference, tx.getId(), tx.getStatus(), payment.getAmount(), refund.getId());
+
+            notificationService.createInAppAndEmailNotification(
+                    tx.getBuyer(),
+                    "Payment received - refund on the way",
+                    "We received your payment of NGN " + payment.getAmount() + " for \""
+                            + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + "), but "
+                            + "this transaction had already been cancelled, so it could not be "
+                            + "funded. A full refund of NGN " + payment.getAmount() + " has been "
+                            + "started automatically to your original payment method. Card "
+                            + "refunds can take a few business days to appear.");
             return;
         }
 
