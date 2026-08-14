@@ -58,8 +58,10 @@ import org.springframework.web.bind.annotation.RestController;
  *       redelivers into the idempotent confirmPayment.</li>
  * </ul>
  *
- * <p>EVENT SCOPE: charge.success and charge.failed → confirmPayment (verify then
- * settle); every other event → log and 200 (acknowledged, unprocessed).
+ * <p>EVENT SCOPE: charge.* → confirmPayment, transfer.* → confirmPayout, and
+ * refund.* → confirmRefund (each verify-then-settle); every other event → log and
+ * 200 (acknowledged, unprocessed). The refund case matches on transaction_reference
+ * (refund events carry no data.reference).
  */
 @RestController
 @RequestMapping("/webhooks")
@@ -72,12 +74,15 @@ public class WebhookController {
 
     private final PaystackProperties properties;
     private final EscrowEngineService escrowEngineService;
+    private final com.alarina.service.RefundService refundService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public WebhookController(PaystackProperties properties,
-                             EscrowEngineService escrowEngineService) {
+                             EscrowEngineService escrowEngineService,
+                             com.alarina.service.RefundService refundService) {
         this.properties = properties;
         this.escrowEngineService = escrowEngineService;
+        this.refundService = refundService;
     }
 
     @PostMapping("/paystack")
@@ -134,9 +139,27 @@ public class WebhookController {
                 }
                 return confirmPayoutThroughFunnel(event, reference);
             }
+            case "refund.processed", "refund.failed", "refund.pending",
+                 "refund.processing", "refund.needs-attention" -> {
+                // Refund events do NOT carry data.reference. The match key is
+                // data.transaction_reference (the origin charge); data.refund_reference
+                // is an audit string (null on the pending event). Read both here,
+                // inside the refund branch, leaving the top-level charge/transfer
+                // reference extraction untouched.
+                if (data == null) {
+                    log.error("Paystack {} with no data node — acknowledging", event);
+                    return ResponseEntity.ok("Acknowledged");
+                }
+                String transactionReference = text(data, "transaction_reference");
+                String refundReference = text(data, "refund_reference");
+                if (transactionReference == null) {
+                    log.error("Paystack {} with no transaction_reference — acknowledging", event);
+                    return ResponseEntity.ok("Acknowledged");
+                }
+                return confirmRefundThroughFunnel(event, transactionReference, refundReference);
+            }
             default -> {
-                // We don't process other events (transfer.*, refund.*, etc. come in
-                // later stages). Acknowledge so Paystack stops retrying.
+                // Any other event is acknowledged unprocessed.
                 log.info("Paystack webhook: unhandled event '{}' — acknowledging", event);
                 return ResponseEntity.ok("Acknowledged");
             }
@@ -189,6 +212,32 @@ public class WebhookController {
         } catch (Exception e) {
             log.error("Paystack {} for payout reference={} failed transiently — returning 500 "
                     + "for redelivery: {}", event, reference, e.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Retry");
+        }
+    }
+
+    /**
+     * refund.* events route here → confirmRefund (the idempotent, verify-first
+     * refund funnel), mirroring confirmPayoutThroughFunnel. Matched by the
+     * origin-charge reference (transaction_reference), NOT a refund identifier.
+     * Same 4-way response rule: a PermanentPaymentException (no refund row for that
+     * origin charge) is a 200 + ERROR (a retry can't fix it); any other exception
+     * is transient → 500 so Paystack redelivers into the idempotent confirmRefund.
+     */
+    private ResponseEntity<String> confirmRefundThroughFunnel(
+            String event, String transactionReference, String refundReference) {
+        try {
+            refundService.confirmRefund(event, transactionReference, refundReference);
+            return ResponseEntity.ok("Processed");
+        } catch (PermanentPaymentException e) {
+            log.error("Paystack {} for unknown refund origin-charge reference={} — acknowledging "
+                            + "(200) for reconciliation; a retry cannot resolve this",
+                    event, transactionReference, e);
+            return ResponseEntity.ok("Acknowledged");
+        } catch (Exception e) {
+            log.error("Paystack {} for refund origin-charge reference={} failed transiently — "
+                            + "returning 500 for redelivery: {}",
+                    event, transactionReference, e.getMessage(), e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Retry");
         }
     }

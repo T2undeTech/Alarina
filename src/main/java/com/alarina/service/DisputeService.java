@@ -99,6 +99,7 @@ public class DisputeService {
     private final CancellationRequestRepository cancellationRequestRepository;
     private final ReturnRequestRepository returnRequestRepository;
     private final UserRepository userRepository;
+    private final RefundService refundService;
     private final DisputeService self;
 
     /** Hours after the delivery deadline that a held dispute defaults to, when
@@ -122,6 +123,7 @@ public class DisputeService {
                           CancellationRequestRepository cancellationRequestRepository,
                           ReturnRequestRepository returnRequestRepository,
                           UserRepository userRepository,
+                          RefundService refundService,
                           @Lazy DisputeService self) {
         this.disputeRepository = disputeRepository;
         this.disputeMessageRepository = disputeMessageRepository;
@@ -132,6 +134,7 @@ public class DisputeService {
         this.cancellationRequestRepository = cancellationRequestRepository;
         this.returnRequestRepository = returnRequestRepository;
         this.userRepository = userRepository;
+        this.refundService = refundService;
         this.self = self;
     }
 
@@ -698,6 +701,12 @@ public class DisputeService {
                             tx.getId());
                     tx.setStatus(TransactionStatus.REFUNDED);
                     transactionRepository.save(tx);
+                    // A second recordRefundFor on this tx would violate the unique
+                    // origin-charge key and roll this resolution back loudly — that
+                    // is deliberate (one automated refund per transaction).
+                    refundService.recordRefundFor(tx, computedRefundAmount,
+                            "Dispute " + d.getId() + " resolved in the buyer's favour "
+                                    + "(refund now).");
                 }
             }
             case FAVOUR_SELLER -> {
@@ -786,6 +795,9 @@ public class DisputeService {
                 escrowRecordRepository.save(escrow);
                 tx.setStatus(TransactionStatus.CANCELLED);
                 transactionRepository.save(tx);
+                refundService.recordRefundFor(tx, escrow.getHeldAmount(),
+                        "Dispute " + d.getId() + " granted a cancellation — full refund "
+                                + "to the buyer.");
                 log.info("Dispute outcome CANCEL_REFUND — cancellation granted, escrow "
                         + "REFUNDED, transaction CANCELLED, txId={}", tx.getId());
             }

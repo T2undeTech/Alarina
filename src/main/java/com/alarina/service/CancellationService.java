@@ -61,6 +61,7 @@ public class CancellationService {
     private final TransactionFeeService transactionFeeService;
     private final DisputeService disputeService;
     private final NotificationService notificationService;
+    private final RefundService refundService;
 
     /**
      * Self-injection (via @Lazy to break the construction cycle) lets the
@@ -76,6 +77,7 @@ public class CancellationService {
                                TransactionFeeService transactionFeeService,
                                DisputeService disputeService,
                                NotificationService notificationService,
+                               RefundService refundService,
                                @Lazy CancellationService self) {
         this.cancellationRequestRepository = cancellationRequestRepository;
         this.transactionRepository = transactionRepository;
@@ -83,6 +85,7 @@ public class CancellationService {
         this.transactionFeeService = transactionFeeService;
         this.disputeService = disputeService;
         this.notificationService = notificationService;
+        this.refundService = refundService;
         this.self = self;
     }
 
@@ -187,6 +190,9 @@ public class CancellationService {
         // Full amount the buyer paid in: agreed amount + the 1% buyer fee.
         BigDecimal buyerFee = transactionFeeService.calculateBuyerFee(tx.getAgreedAmount());
         BigDecimal fullRefund = tx.getAgreedAmount().add(buyerFee);
+
+        refundService.recordRefundFor(tx, fullRefund,
+                "Cancellation accepted by mutual agreement — full refund to the buyer.");
 
         log.info("Cancellation accepted: requestId={}, txId={}, deciderId={}, fullRefund={}",
                 request.getId(), txId, decider.getId(), fullRefund);
