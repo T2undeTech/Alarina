@@ -530,7 +530,7 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 transactions.
 
 
-## Phase 7 Stage 3 — Buyer Refund — COMPLETE (merging)
+## Phase 7 Stage 3 — Buyer Refund — COMPLETE + MERGED
 
 Branch: feature/paystack-refunds
 
