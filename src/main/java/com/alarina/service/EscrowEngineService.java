@@ -79,6 +79,7 @@ public class EscrowEngineService {
     private final CancellationService cancellationService;
     private final PaystackService paystackService;
     private final RefundService refundService;
+    private final com.alarina.repository.ReturnRequestRepository returnRequestRepository;
 
     /** Browser-facing base URL for building Paystack's callback_url (ngrok in dev). */
     @org.springframework.beans.factory.annotation.Value("${alarina.public-base-url}")
@@ -105,6 +106,7 @@ public class EscrowEngineService {
                                CancellationService cancellationService,
                                PaystackService paystackService,
                                RefundService refundService,
+                               com.alarina.repository.ReturnRequestRepository returnRequestRepository,
                                @Lazy EscrowEngineService self) {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
@@ -119,6 +121,7 @@ public class EscrowEngineService {
         this.cancellationService = cancellationService;
         this.paystackService = paystackService;
         this.refundService = refundService;
+        this.returnRequestRepository = returnRequestRepository;
         this.self = self;
     }
 
@@ -959,6 +962,16 @@ public class EscrowEngineService {
                 // Never auto-release a transaction under dispute — those resolve by
                 // buyer confirmation or admin decision.
                 .filter(tx -> disputeService.activeDisputeForTransaction(tx).isEmpty())
+                // Never auto-release a transaction with an in-progress dispute-mandated
+                // return. A FAVOUR_BUYER "refund after return" resolution leaves escrow
+                // HELD and the tx DISPATCHED while the buyer ships the item back; the
+                // dispute is now RESOLVED (so the active-dispute filter above passes it),
+                // but releasing escrow to the seller here would strand the buyer's
+                // mandated refund behind funds already paid out. Skip until the return
+                // completes (confirmReceived does the escrow -> REFUNDED flip).
+                .filter(tx -> !returnRequestRepository
+                        .existsByTransactionAndDisputeIsNotNullAndStatusIn(
+                                tx, ReturnService.IN_PROGRESS_RETURN_STATUSES))
                 .map(Transaction::getId)
                 .toList();
 

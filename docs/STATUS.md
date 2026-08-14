@@ -490,7 +490,7 @@ to QUEUED. TWO cases:
   on a stable network during payout tests. Retry-safe (reuses the same reference).
 
 
-[CONFIRMED BUG — own branch, high priority] Auto-release monitor releases escrow on a live mandated return.
+[FIXED — branch fix/auto-release-skips-mandated-returns, verified] Auto-release monitor released escrow on a live mandated return.
 
 runInspectionWindowMonitor (EscrowEngineService) auto-completes STANDARD_COURIER
 transactions past their inspection window, excluding only ACTIVE disputes
@@ -529,6 +529,37 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Auto-release monitor mandated-return fix — COMPLETE + MERGED
+
+Branch: fix/auto-release-skips-mandated-returns
+
+The inspection-window auto-release monitor (runInspectionWindowMonitor in
+EscrowEngineService) was releasing escrow to the seller on transactions that had
+a live dispute-mandated return. It excluded ACTIVE disputes but a mandated
+return's dispute is RESOLVED (so it passed that filter), and nothing excluded the
+in-progress return itself — so a FAVOUR_BUYER "refund after return" transaction,
+once its delivery deadline passed, was auto-completed and paid to the seller while
+the buyer's return was still in transit, stranding the mandated refund.
+
+Fix (three edits, forward-only): a new derived boolean on ReturnRequestRepository,
+existsByTransactionAndDisputeIsNotNullAndStatusIn(Transaction, List<ReturnStatus>);
+ReturnRequestRepository injected directly into EscrowEngineService (repositories
+can't form bean cycles); and one filter predicate added to the monitor,
+!existsBy...(tx, ReturnService.IN_PROGRESS_RETURN_STATUSES), mirroring the existing
+active-dispute exclusion. The monitor now skips any transaction with an in-progress
+mandated return until the return completes through confirmReceived.
+
+Forward-only: stops NEW transactions falling into the hole. Does not retroactively
+reconcile already-stranded transactions (e.g. tx 79, left as evidence) — reconciling
+already-released escrow is a separate question this branch does not touch.
+
+Verified end to end on clean fixtures: a live mandated-return transaction (STANDARD_
+COURIER, DISPATCHED, escrow HELD, ACCEPTED mandated return) past its backdated
+deadline was SKIPPED by the monitor (stayed DISPATCHED, escrow HELD) while a control
+transaction with no return past the same deadline was auto-completed normally
+(COMPLETED, escrow RELEASED) — proving the fix excludes only mandated returns and
+leaves happy-path auto-release intact. Compile clean, boot clean.
 
 ## Phase 7 Stage 3 — Buyer Refund — COMPLETE + MERGED
 
