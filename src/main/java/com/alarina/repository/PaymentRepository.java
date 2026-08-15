@@ -51,4 +51,18 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
      */
     Optional<Payment> findFirstByTransactionIdAndStatusOrderByIdAsc(
             Long transactionId, PaymentStatus status);
+
+    /**
+     * The SUCCESSFUL payment of a specific PURPOSE for a transaction, if any.
+     * The purpose-scoped successor to the lookup above: once a transaction can
+     * carry a second SUCCESSFUL charge (the seller's DISPATCH_FEE), a refund must
+     * be issued against the FUNDING charge only — never the fee charge (whose
+     * ALARINA-DISPATCHFEE- reference would otherwise pass the refund allowlist and
+     * a full buyer refund could be POSTed against the small fee). recordRefundFor
+     * uses this with PaymentPurpose.FUNDING. A one-time backfill sets legacy rows
+     * to FUNDING, so this cleanly matches purpose = FUNDING with no null case.
+     */
+    Optional<Payment> findFirstByTransactionIdAndPurposeAndStatusOrderByIdAsc(
+            Long transactionId, com.alarina.model.enums.PaymentPurpose purpose,
+            PaymentStatus status);
 }

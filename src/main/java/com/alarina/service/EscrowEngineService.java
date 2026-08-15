@@ -263,6 +263,7 @@ public class EscrowEngineService {
         payment.setGatewayReference(reference);
         payment.setAmount(amount);
         payment.setStatus(PaymentStatus.PENDING);
+        payment.setPurpose(com.alarina.model.enums.PaymentPurpose.FUNDING);
         payment.setAuthorizationUrl(authorizationUrl);
         paymentRepository.save(payment);
     }
@@ -327,6 +328,16 @@ public class EscrowEngineService {
         if (payment.getStatus() != PaymentStatus.PENDING) {
             log.info("confirmPayment no-op: reference={} already {}",
                     reference, payment.getStatus());
+            return;
+        }
+
+        // Route by charge purpose BEFORE any funding logic. A DISPATCH_FEE charge
+        // (the seller's pre-dispatch platform fee) must NOT create escrow or run
+        // the funding path — it has its own confirm handler. A null purpose is a
+        // legacy funding charge (predates the column), so it falls through to
+        // funding, which is correct. Only an explicit DISPATCH_FEE diverts.
+        if (payment.getPurpose() == com.alarina.model.enums.PaymentPurpose.DISPATCH_FEE) {
+            confirmDispatchFeePayment(reference);
             return;
         }
 
@@ -448,6 +459,20 @@ public class EscrowEngineService {
                 "Payment Received",
                 "The buyer funded escrow for \"" + tx.getItemTitle()
                         + "\" (Transaction ID: " + tx.getId() + "). You can now dispatch the item.");
+    }
+
+    /**
+     * Confirms a seller's DISPATCH_FEE charge (Phase 7 fee restructure). Part 1
+     * stub — the full verify/amount-check/mark-SUCCESSFUL/record-seller-fee logic
+     * lands in Part 2. Until then this only logs: nothing creates a DISPATCH_FEE
+     * payment yet, so this path is unreachable in normal operation, and leaving
+     * the payment PENDING (rather than silently completing it) is the safe
+     * placeholder. confirmPayment routes DISPATCH_FEE references here.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void confirmDispatchFeePayment(String reference) {
+        log.warn("confirmDispatchFeePayment stub reached (reference={}) — the dispatch-fee "
+                + "confirm flow is not yet implemented (Part 2). Payment left PENDING.", reference);
     }
 
     // ── Seller dispatches: PAID → DISPATCHED ────────────────────────────

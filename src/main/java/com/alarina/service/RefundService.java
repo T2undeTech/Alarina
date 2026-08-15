@@ -138,8 +138,16 @@ public class RefundService {
      */
     @Transactional(rollbackFor = Exception.class)
     public Refund recordRefundFor(Transaction tx, BigDecimal amount, String reason) {
+        // Purpose-scoped: the refund's origin charge is the FUNDING payment ONLY,
+        // never the seller's DISPATCH_FEE charge. Without the purpose filter, a
+        // transaction with a paid dispatch fee has two SUCCESSFUL payments, and the
+        // fee's ALARINA-DISPATCHFEE- reference passes the ALARINA- allowlist below —
+        // so a full buyer refund could be POSTed against the small fee charge. The
+        // filter confines the origin lookup to the funding charge.
         Optional<Payment> paymentOpt = paymentRepository
-                .findFirstByTransactionIdAndStatusOrderByIdAsc(tx.getId(), PaymentStatus.SUCCESSFUL);
+                .findFirstByTransactionIdAndPurposeAndStatusOrderByIdAsc(
+                        tx.getId(), com.alarina.model.enums.PaymentPurpose.FUNDING,
+                        PaymentStatus.SUCCESSFUL);
 
         // The origin-charge reference this refund is issued against. When no
         // SUCCESSFUL funding payment exists (a legacy/simulated-era transaction),

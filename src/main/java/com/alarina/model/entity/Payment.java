@@ -66,6 +66,20 @@ public class Payment {
     @Column(nullable = false, length = 20)
     private PaymentStatus status;
 
+    /**
+     * What this payment charges for — FUNDING (buyer escrow funding) or
+     * DISPATCH_FEE (seller pre-dispatch platform fee). Nullable so ddl-auto=update
+     * can add it to existing rows; a one-time backfill sets all existing rows to
+     * FUNDING (they are all funding charges), and every new row sets a purpose
+     * explicitly, so after deploy this is effectively always populated. A null is
+     * read as FUNDING at the confirmPayment routing fork (null-safe comparison);
+     * the refund origin lookup requires an explicit FUNDING, which the one-time
+     * backfill guarantees.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "purpose", length = 20)
+    private com.alarina.model.enums.PaymentPurpose purpose;
+
     /** When the gateway confirmed the charge. Null until SUCCESSFUL. */
     private Instant paidAt;
 
@@ -109,6 +123,9 @@ public class Payment {
 
     public PaymentStatus getStatus() { return status; }
     public void setStatus(PaymentStatus status) { this.status = status; }
+
+    public com.alarina.model.enums.PaymentPurpose getPurpose() { return purpose; }
+    public void setPurpose(com.alarina.model.enums.PaymentPurpose purpose) { this.purpose = purpose; }
 
     public Instant getPaidAt() { return paidAt; }
     public void setPaidAt(Instant paidAt) { this.paidAt = paidAt; }
