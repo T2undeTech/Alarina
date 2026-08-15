@@ -65,4 +65,15 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     Optional<Payment> findFirstByTransactionIdAndPurposeAndStatusOrderByIdAsc(
             Long transactionId, com.alarina.model.enums.PaymentPurpose purpose,
             PaymentStatus status);
+
+    /**
+     * Whether a transaction has a payment of a given purpose in a given status.
+     * hasConfirmedDispatchFee(tx) uses this with (DISPATCH_FEE, SUCCESSFUL) as the
+     * single source of truth for "the seller has paid the dispatch fee" — read by
+     * the dispatch-fee initiate gate, the confirmDispatch gate, the completion
+     * discriminator, and the seller UI, so those four can never drift apart.
+     */
+    boolean existsByTransactionAndPurposeAndStatus(
+            Transaction transaction, com.alarina.model.enums.PaymentPurpose purpose,
+            PaymentStatus status);
 }
