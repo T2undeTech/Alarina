@@ -4,7 +4,6 @@ import com.alarina.config.EscrowConstants;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.PermanentPaymentException;
 import com.alarina.exception.InvalidStateException;
-import com.alarina.exception.PermanentPaymentException;
 import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Payment;
@@ -31,11 +30,8 @@ import java.util.UUID;
 import com.alarina.service.paystack.PaystackInitializeRequest;
 import com.alarina.service.paystack.PaystackInitializeResponse;
 import com.alarina.service.paystack.PaystackService;
-import com.alarina.service.paystack.PaystackInitializeRequest;
-import com.alarina.service.paystack.PaystackInitializeResponse;
 import com.alarina.service.paystack.PaystackTransferResponse;
 import com.alarina.service.paystack.PaystackVerifyResponse;
-import com.alarina.exception.PermanentPaymentException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
@@ -331,13 +327,13 @@ public class EscrowEngineService {
             return;
         }
 
-        // Route by charge purpose BEFORE any funding logic. A DISPATCH_FEE charge
+        // Route by charge purpose BEFORE any funding logic. A SELLER_PLATFORM_FEE charge
         // (the seller's pre-dispatch platform fee) must NOT create escrow or run
         // the funding path — it has its own confirm handler. A null purpose is a
         // legacy funding charge (predates the column), so it falls through to
-        // funding, which is correct. Only an explicit DISPATCH_FEE diverts.
-        if (payment.getPurpose() == com.alarina.model.enums.PaymentPurpose.DISPATCH_FEE) {
-            confirmDispatchFeePayment(reference);
+        // funding, which is correct. Only an explicit SELLER_PLATFORM_FEE diverts.
+        if (payment.getPurpose() == com.alarina.model.enums.PaymentPurpose.SELLER_PLATFORM_FEE) {
+            confirmSellerPlatformFeePayment(reference);
             return;
         }
 
@@ -461,120 +457,120 @@ public class EscrowEngineService {
                         + "\" (Transaction ID: " + tx.getId() + "). You can now dispatch the item.");
     }
 
-    // ── Seller pays the dispatch fee: real inbound charge before dispatch ──
+    // ── Seller pays the platform fee: real inbound charge before dispatch ──
 
     /**
      * Starts a real Paystack charge for the SELLER's platform fee on a PAID
-     * transaction and returns the hosted-checkout URL. The dispatch-fee analogue
+     * transaction and returns the hosted-checkout URL. The platform-fee analogue
      * of initiatePayment (buyer funding): funding-shaped, but the payer is the
      * seller, the amount is the seller fee (calculateSellerFee — the SAME math
      * completion uses, so one source of truth for the fee), the purpose is
-     * DISPATCH_FEE, and it charges from PAID rather than ACCEPTED. The seller must
+     * SELLER_PLATFORM_FEE, and it charges from PAID rather than ACCEPTED. The seller must
      * complete this before confirmDispatch will let them dispatch (Part 3 gate).
      *
      * <p>PURPOSE-SCOPED REUSE/ABANDON (pin): unlike funding, this must NEVER touch
-     * a funding Payment. The reuse loop considers only DISPATCH_FEE PENDING rows,
-     * and the abandon helper abandons only DISPATCH_FEE PENDING rows — so a stale
+     * a funding Payment. The reuse loop considers only SELLER_PLATFORM_FEE PENDING rows,
+     * and the abandon helper abandons only SELLER_PLATFORM_FEE PENDING rows — so a stale
      * funding checkout URL can't be served as the fee checkout, and a legitimate
      * funding row can't be abandoned by the fee flow. (The funding flow is safe
      * from the reverse by state-disjointness: it runs at ACCEPTED, this at PAID.)
      *
      * <p>Not @Transactional (funding pin): plain-read gates, a small transactional
-     * abandon of stale DISPATCH_FEE PENDING rows, the Paystack initialize with NO
+     * abandon of stale SELLER_PLATFORM_FEE PENDING rows, the Paystack initialize with NO
      * transaction open, then a small transactional save of the new Payment.
      */
-    public String initiateDispatchFee(Long txId, User seller) {
+    public String initiateSellerPlatformFee(Long txId, User seller) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
         if (!tx.getSeller().getId().equals(seller.getId())) {
-            throw new AccessDeniedException("Only the seller can pay the dispatch fee");
+            throw new AccessDeniedException("Only the seller can pay the platform fee");
         }
         if (tx.getStatus() != TransactionStatus.PAID) {
             throw new InvalidStateException(
-                    "The dispatch fee can only be paid from PAID state. Current: "
+                    "The platform fee can only be paid from PAID state. Current: "
                             + tx.getStatus());
         }
         // Already paid? Nothing to do — the seller can dispatch. Guard so a repeat
         // click after a confirmed fee doesn't start a second charge.
-        if (hasConfirmedDispatchFee(tx)) {
+        if (hasConfirmedSellerPlatformFee(tx)) {
             throw new InvalidStateException(
-                    "The dispatch fee for this transaction has already been paid.");
+                    "The platform fee for this transaction has already been paid.");
         }
 
-        // Reuse: an existing DISPATCH_FEE PENDING payment WITH a stored checkout
+        // Reuse: an existing SELLER_PLATFORM_FEE PENDING payment WITH a stored checkout
         // URL — redirect to the same Paystack checkout. Purpose-checked so a
         // funding PENDING row's URL is never served here.
         for (Payment existing : paymentRepository.findByTransaction(tx)) {
-            if (existing.getPurpose() == com.alarina.model.enums.PaymentPurpose.DISPATCH_FEE
+            if (existing.getPurpose() == com.alarina.model.enums.PaymentPurpose.SELLER_PLATFORM_FEE
                     && existing.getStatus() == PaymentStatus.PENDING
                     && existing.getAuthorizationUrl() != null
                     && !existing.getAuthorizationUrl().isBlank()) {
-                log.info("initiateDispatchFee reuse: txId={} reusing PENDING fee payment {} URL",
+                log.info("initiateSellerPlatformFee reuse: txId={} reusing PENDING fee payment {} URL",
                         txId, existing.getId());
                 return existing.getAuthorizationUrl();
             }
         }
 
-        // Abandon any stale DISPATCH_FEE PENDING rows (own tx), before the HTTP call.
-        self.abandonStalePendingDispatchFees(tx.getId());
+        // Abandon any stale SELLER_PLATFORM_FEE PENDING rows (own tx), before the HTTP call.
+        self.abandonStalePendingSellerPlatformFees(tx.getId());
 
         // The seller fee — the SAME calculation completion uses. kobo-exact by
         // construction (calculateSellerFee is setScale(2)).
         BigDecimal sellerFee = transactionFeeService.calculateSellerFee(tx.getAgreedAmount());
 
-        // A fresh, unique reference, tagged DISPATCHFEE so it is human-distinguishable
+        // A fresh, unique reference, tagged SELLER_PLATFORM_FEE so it is human-distinguishable
         // from a funding ALARINA- reference. Still ALARINA-prefixed.
-        String reference = "ALARINA-DISPATCHFEE-" + txId + "-"
+        String reference = "ALARINA-SELLERFEE-" + txId + "-"
                 + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
 
-        String callbackUrl = publicBaseUrl + "/payments/" + txId + "/dispatch-fee/callback";
+        String callbackUrl = publicBaseUrl + "/payments/" + txId + "/platform-fee/callback";
 
         PaystackInitializeResponse init = paystackService.initializePayment(
                 new PaystackInitializeRequest(sellerFee, seller.getEmail(), reference, callbackUrl));
 
-        self.createPendingDispatchFeePayment(tx.getId(), init.reference(), sellerFee,
+        self.createPendingSellerPlatformFeePayment(tx.getId(), init.reference(), sellerFee,
                 init.authorizationUrl());
 
-        log.info("initiateDispatchFee: txId={} reference={} amount={} — PENDING fee payment "
+        log.info("initiateSellerPlatformFee: txId={} reference={} amount={} — PENDING fee payment "
                 + "created, redirecting to checkout", txId, init.reference(), sellerFee);
 
         return init.authorizationUrl();
     }
 
     /**
-     * Marks any DISPATCH_FEE PENDING payments on a transaction ABANDONED, in its
+     * Marks any SELLER_PLATFORM_FEE PENDING payments on a transaction ABANDONED, in its
      * own boundary. The purpose-scoped twin of abandonStalePendingPayments — it
-     * touches ONLY dispatch-fee rows, never a funding row, so the fee flow can
+     * touches ONLY platform-fee rows, never a funding row, so the fee flow can
      * never abandon a legitimate funding PENDING payment.
      */
     @Transactional(rollbackFor = Exception.class)
-    public void abandonStalePendingDispatchFees(Long txId) {
+    public void abandonStalePendingSellerPlatformFees(Long txId) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
         for (Payment p : paymentRepository.findByTransaction(tx)) {
-            if (p.getPurpose() == com.alarina.model.enums.PaymentPurpose.DISPATCH_FEE
+            if (p.getPurpose() == com.alarina.model.enums.PaymentPurpose.SELLER_PLATFORM_FEE
                     && p.getStatus() == PaymentStatus.PENDING) {
                 p.setStatus(PaymentStatus.ABANDONED);
                 p.setAuthorizationUrl(null);
                 paymentRepository.save(p);
-                log.info("Abandoned stale PENDING dispatch-fee payment {} on txId={}",
+                log.info("Abandoned stale PENDING platform-fee payment {} on txId={}",
                         p.getId(), txId);
             }
         }
     }
 
     /**
-     * Creates and saves a PENDING DISPATCH_FEE Payment, in its own boundary. The
-     * dispatch-fee twin of createPendingPayment — identical shape, but stamps
-     * purpose = DISPATCH_FEE so the routing fork in confirmPayment sends its
-     * confirmation to confirmDispatchFeePayment, and the refund origin lookup
+     * Creates and saves a PENDING SELLER_PLATFORM_FEE Payment, in its own boundary. The
+     * platform-fee twin of createPendingPayment — identical shape, but stamps
+     * purpose = SELLER_PLATFORM_FEE so the routing fork in confirmPayment sends its
+     * confirmation to confirmSellerPlatformFeePayment, and the refund origin lookup
      * (FUNDING-only) never selects it.
      */
     @Transactional(rollbackFor = Exception.class)
-    public void createPendingDispatchFeePayment(Long txId, String reference, BigDecimal amount,
-                                                String authorizationUrl) {
+    public void createPendingSellerPlatformFeePayment(Long txId, String reference, BigDecimal amount,
+                                                      String authorizationUrl) {
         Transaction tx = transactionRepository.findById(txId)
                 .orElseThrow(() -> new EntityValidationException(
                         "Transaction not found: " + txId));
@@ -583,14 +579,14 @@ public class EscrowEngineService {
         payment.setGatewayReference(reference);
         payment.setAmount(amount);
         payment.setStatus(PaymentStatus.PENDING);
-        payment.setPurpose(com.alarina.model.enums.PaymentPurpose.DISPATCH_FEE);
+        payment.setPurpose(com.alarina.model.enums.PaymentPurpose.SELLER_PLATFORM_FEE);
         payment.setAuthorizationUrl(authorizationUrl);
         paymentRepository.save(payment);
     }
 
     /**
-     * Confirms a seller's DISPATCH_FEE charge (Phase 7 fee restructure). The
-     * dispatch-fee twin of the funding branch of confirmPayment, reached via the
+     * Confirms a seller's SELLER_PLATFORM_FEE charge (Phase 7 fee restructure). The
+     * platform-fee twin of the funding branch of confirmPayment, reached via the
      * routing fork there. confirmPayment has already row-locked the Payment and
      * passed the idempotency gate (only a PENDING fee payment reaches here), so a
      * duplicate webhook/callback is a no-op before this runs.
@@ -601,7 +597,7 @@ public class EscrowEngineService {
      *   <li>tx PAID (normal) → mark the fee Payment SUCCESSFUL and record the
      *       seller's fee row here, stamped paid. This is the ONE place the seller
      *       fee row is written under the new model — completion's discriminator
-     *       (Part 3) skips it when a confirmed dispatch fee exists. Notify the
+     *       (Part 3) skips it when a confirmed platform fee exists. Notify the
      *       seller they can now dispatch.</li>
      *   <li>tx NOT PAID (charged-but-fee-not-usable guard) → the deal died
      *       (cancelled/resolved) before dispatch, but the fee charge landed. Record
@@ -613,13 +609,13 @@ public class EscrowEngineService {
      * Not funding: creates NO escrow and never touches the funding payment.
      */
     @Transactional(rollbackFor = Exception.class)
-    public void confirmDispatchFeePayment(String reference) {
+    public void confirmSellerPlatformFeePayment(String reference) {
         Payment payment = paymentRepository.findByGatewayReferenceForUpdate(reference)
                 .orElseThrow(() -> new PermanentPaymentException(
-                        "No dispatch-fee payment found for gateway reference: " + reference));
+                        "No platform-fee payment found for gateway reference: " + reference));
 
         if (payment.getStatus() != PaymentStatus.PENDING) {
-            log.info("confirmDispatchFeePayment no-op: reference={} already {}",
+            log.info("confirmSellerPlatformFeePayment no-op: reference={} already {}",
                     reference, payment.getStatus());
             return;
         }
@@ -633,10 +629,10 @@ public class EscrowEngineService {
                 payment.setStatus(PaymentStatus.valueOf(verify.status()));
                 payment.setAuthorizationUrl(null);
                 paymentRepository.save(payment);
-                log.info("confirmDispatchFeePayment: reference={} verified {} — fee payment "
+                log.info("confirmSellerPlatformFeePayment: reference={} verified {} — fee payment "
                         + "marked {}", reference, verify.status(), verify.status());
             } else {
-                log.warn("confirmDispatchFeePayment: reference={} verified status={} — leaving "
+                log.warn("confirmSellerPlatformFeePayment: reference={} verified status={} — leaving "
                         + "PENDING", reference, verify.status());
             }
             return;
@@ -644,7 +640,7 @@ public class EscrowEngineService {
 
         if (verify.amount() == null
                 || verify.amount().compareTo(payment.getAmount()) != 0) {
-            log.error("confirmDispatchFeePayment AMOUNT MISMATCH: reference={} verifiedAmount={} "
+            log.error("confirmSellerPlatformFeePayment AMOUNT MISMATCH: reference={} verifiedAmount={} "
                             + "expectedAmount={} — NOT recording, fee payment left PENDING",
                     reference, verify.amount(), payment.getAmount());
             return;
@@ -662,7 +658,7 @@ public class EscrowEngineService {
             payment.setAuthorizationUrl(null);
             paymentRepository.save(payment);
 
-            log.error("DISPATCH-FEE CHARGED BUT NOT USABLE: reference={} txId={} status={} — the "
+            log.error("SELLER-PLATFORM-FEE CHARGED BUT NOT USABLE: reference={} txId={} status={} — the "
                             + "seller's fee charge confirmed on a transaction no longer PAID "
                             + "(cancelled/resolved before dispatch). Fee payment recorded "
                             + "SUCCESSFUL; NO seller fee row written; admins notified to refund "
@@ -671,8 +667,8 @@ public class EscrowEngineService {
 
             for (User admin : userRepository.findByRole(com.alarina.model.enums.UserRole.ADMIN)) {
                 notificationService.createInAppNotification(admin,
-                        "Dispatch fee charged on a dead deal - manual refund needed",
-                        "The seller's dispatch fee of NGN " + payment.getAmount()
+                        "Platform fee charged on a dead deal - manual refund needed",
+                        "The seller's platform fee of NGN " + payment.getAmount()
                                 + " was charged for Transaction ID: " + tx.getId() + ", but the "
                                 + "transaction is " + tx.getStatus() + " (no longer awaiting "
                                 + "dispatch), so no dispatch happened and the fee is not owed. "
@@ -694,29 +690,29 @@ public class EscrowEngineService {
         BigDecimal sellerFee = transactionFeeService.calculateSellerFee(tx.getAgreedAmount());
         transactionFeeService.recordFee(tx, FeePayer.SELLER, sellerFee, true);
 
-        log.info("Dispatch fee confirmed: reference={} txId={} amount={} — seller fee row "
+        log.info("Platform fee confirmed: reference={} txId={} amount={} — seller fee row "
                 + "recorded, seller may now dispatch.", reference, tx.getId(), payment.getAmount());
 
         notificationService.createInAppAndEmailNotification(
                 tx.getSeller(),
-                "Dispatch fee received - you can now dispatch",
-                "We received your dispatch fee of NGN " + payment.getAmount() + " for \""
+                "Platform fee received - you can now dispatch",
+                "We received your platform fee of NGN " + payment.getAmount() + " for \""
                         + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + "). You can "
                         + "now dispatch the item from your transaction page.");
     }
 
     /**
-     * Whether the seller's dispatch fee is confirmed paid for a transaction: a
-     * SUCCESSFUL DISPATCH_FEE payment exists. THE single source of truth for that
-     * fact (ruling: implicit recording — no dispatchFeePaidAt column). The
-     * dispatch-fee initiate guard, the confirmDispatch gate (Part 3), the
+     * Whether the seller's platform fee is confirmed paid for a transaction: a
+     * SUCCESSFUL SELLER_PLATFORM_FEE payment exists. THE single source of truth for that
+     * fact (ruling: implicit recording — no sellerPlatformFeePaidAt column). The
+     * platform-fee initiate guard, the confirmDispatch gate (Part 3), the
      * completion discriminator (Part 3), and the seller UI (Part 4) ALL read this
      * one method, so button visibility, the write-guard, and the payout can never
      * disagree — the same one-source-of-truth-predicate discipline canRate uses.
      */
-    public boolean hasConfirmedDispatchFee(Transaction tx) {
+    public boolean hasConfirmedSellerPlatformFee(Transaction tx) {
         return paymentRepository.existsByTransactionAndPurposeAndStatus(
-                tx, com.alarina.model.enums.PaymentPurpose.DISPATCH_FEE,
+                tx, com.alarina.model.enums.PaymentPurpose.SELLER_PLATFORM_FEE,
                 PaymentStatus.SUCCESSFUL);
     }
 
@@ -758,21 +754,21 @@ public class EscrowEngineService {
                             + "dispute is resolved.");
         }
 
-        // Dispatch-fee gate (Phase 7 fee restructure): the seller must have paid
+        // Platform-fee gate (Phase 7 fee restructure): the seller must have paid
         // their platform fee as a confirmed charge before dispatching. Reads the
-        // shared hasConfirmedDispatchFee predicate — the SAME fact the seller UI
+        // shared hasConfirmedSellerPlatformFee predicate — the SAME fact the seller UI
         // uses to gate the Pay/Dispatch buttons and completeInternal uses to
         // decide the payout, so the button, this guard, and the payout can't
         // drift. Checked after the freeze gates (cancellation/dispute surface
         // first) and before the mode-specific mechanics (paying the fee is a
         // precondition to the whole dispatch action). Deliberately applies to
         // in-flight deals too: a transaction already PAID when this feature
-        // shipped has no confirmed dispatch fee and must pay it before dispatching
+        // shipped has no confirmed platform fee and must pay it before dispatching
         // — dispatch hasn't happened yet, so the new model's line (fee due at
         // dispatch) applies. Ruled (a), no grandfathering.
-        if (!hasConfirmedDispatchFee(tx)) {
+        if (!hasConfirmedSellerPlatformFee(tx)) {
             throw new InvalidStateException(
-                    "You must pay the platform dispatch fee before you can dispatch this "
+                    "You must pay the platform platform fee before you can dispatch this "
                             + "item. Pay it from your transaction page, then dispatch.");
         }
 
@@ -1149,7 +1145,7 @@ public class EscrowEngineService {
         // this switch — the same predicate the confirmDispatch gate and the seller
         // UI read — so dispatch enforcement, the payout, and the fee ledger can
         // never disagree.
-        boolean sellerPaidFeeAtDispatch = hasConfirmedDispatchFee(tx);
+        boolean sellerPaidFeeAtDispatch = hasConfirmedSellerPlatformFee(tx);
 
         // Buyer fee row: recorded at completion in BOTH models (the buyer always
         // pays their half upfront with the funding charge; this row is the ledger
@@ -1158,18 +1154,18 @@ public class EscrowEngineService {
         transactionFeeService.recordFee(tx, FeePayer.BUYER, buyerFee, true);
 
         // Seller fee row: written HERE only in the legacy model. In the new model
-        // it was already written in confirmDispatchFeePayment when the fee charge
+        // it was already written in confirmSellerPlatformFeePayment when the fee charge
         // confirmed, so completion must NOT write a second one (one fee row per
         // side, stamped when the money moved).
         BigDecimal sellerFee = transactionFeeService.calculateSellerFee(tx.getAgreedAmount());
         if (sellerPaidFeeAtDispatch) {
             // New model: the seller fee row exists already. Assert the invariant —
-            // a SUCCESSFUL DISPATCH_FEE payment and its SELLER fee row are written
+            // a SUCCESSFUL SELLER_PLATFORM_FEE payment and its SELLER fee row are written
             // in one transaction, so a missing row means that boundary committed
             // half its writes. Decision-neutral: we still follow the predicate (the
             // payment is the switch); this only raises the alarm.
             if (!transactionFeeService.hasPaidSellerFeeRow(tx)) {
-                log.error("DISPATCH-FEE INVARIANT BROKEN: txId={} has a SUCCESSFUL DISPATCH_FEE "
+                log.error("SELLER-PLATFORM-FEE INVARIANT BROKEN: txId={} has a SUCCESSFUL SELLER_PLATFORM_FEE "
                         + "payment but no SELLER fee row — written in one transaction, must "
                         + "coexist. Proceeding on the payment (the switch); reconcile the ledger "
                         + "by hand.", tx.getId());
@@ -1201,7 +1197,7 @@ public class EscrowEngineService {
             // FeeAgreement's sellerNetAmount is the LEGACY figure (agreedAmount -
             // sellerFee, baked in at tx creation), so it is deliberately BYPASSED
             // here — using it would double-deduct the fee. Legacy model (no
-            // dispatch fee): unchanged — the agreement's sellerNetAmount when it
+            // platform fee): unchanged — the agreement's sellerNetAmount when it
             // exists, else the agreedAmount - calculateSellerFee fallback (the SAME
             // math that populates the agreement, so pre-Addendum rows pay
             // identically).

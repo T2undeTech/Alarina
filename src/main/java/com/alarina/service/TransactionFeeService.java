@@ -114,9 +114,9 @@ public class TransactionFeeService {
 
     /**
      * Whether a SELLER fee row exists for a transaction. Read once by
-     * EscrowEngineService.completeInternal for the dispatch-fee invariant check:
+     * EscrowEngineService.completeInternal for the platform-fee invariant check:
      * under the new model the seller fee row is written in the same transaction
-     * that marks the DISPATCH_FEE payment SUCCESSFUL, so a SUCCESSFUL dispatch-fee
+     * that marks the SELLER_PLATFORM_FEE payment SUCCESSFUL, so a SUCCESSFUL platform-fee
      * payment with NO seller fee row means one @Transactional boundary committed
      * half its writes — a data-integrity alarm, not a normal state. Existence is
      * the invariant (the row is written paid=true), so this does not check the

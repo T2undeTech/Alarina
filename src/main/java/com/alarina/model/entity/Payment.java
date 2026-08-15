@@ -68,7 +68,7 @@ public class Payment {
 
     /**
      * What this payment charges for — FUNDING (buyer escrow funding) or
-     * DISPATCH_FEE (seller pre-dispatch platform fee). Nullable so ddl-auto=update
+     * SELLER_PLATFORM_FEE (seller pre-dispatch platform fee). Nullable so ddl-auto=update
      * can add it to existing rows; a one-time backfill sets all existing rows to
      * FUNDING (they are all funding charges), and every new row sets a purpose
      * explicitly, so after deploy this is effectively always populated. A null is

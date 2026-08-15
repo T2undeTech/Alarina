@@ -1,6 +1,5 @@
 package com.alarina.controller;
 
-import com.alarina.controller.dto.ReturnAcceptRequest;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.*;
@@ -9,7 +8,6 @@ import com.alarina.model.enums.ReturnShippingMethod;
 import com.alarina.model.enums.TransactionStatus;
 import com.alarina.security.UserPrincipal;
 import com.alarina.model.entity.ReturnRequest;
-import com.alarina.web.TransactionBadgeHelper;
 import com.alarina.service.CancellationService;
 import com.alarina.service.DisputeService;
 import com.alarina.service.ReturnService;
@@ -158,6 +156,14 @@ public class SellerController {
             model.addAttribute("tx", tx);
             model.addAttribute("sellerFee", sellerFee);
             model.addAttribute("sellerNet", tx.getAgreedAmount().subtract(sellerFee));
+
+            // Platform-fee state (Phase 7 fee restructure): whether the seller has
+            // paid their platform fee as a confirmed charge. THE shared predicate —
+            // the same fact confirmDispatch's gate and completeInternal's
+            // discriminator read — so the fee card, the Dispatch button's enabled
+            // state, and the server gate can never disagree. Drives the fee card
+            // (shown when false) and the Dispatch card (shown when true).
+            model.addAttribute("sellerPlatformFeePaid", escrowEngineService.hasConfirmedSellerPlatformFee(tx));
 
             // Dispute context for the inline dispute card — mirrors the buyer
             // page. "Active" (OPEN or UNDER_REVIEW) hides the Dispatch card and
@@ -502,6 +508,33 @@ public class SellerController {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
         return "redirect:/seller/transactions/" + id;
+    }
+
+    /**
+     * Seller pays their platform platform fee (Phase 7 fee restructure). The
+     * platform-fee analogue of the buyer's fund endpoint: delegates to
+     * EscrowEngineService.initiateSellerPlatformFee, which gates (seller, PAID, no
+     * confirmed fee already), creates a PENDING SELLER_PLATFORM_FEE Payment, and returns
+     * the Paystack hosted-checkout URL. We redirect the seller's browser there;
+     * nothing is recorded until the webhook/callback confirms the charge, and only
+     * then does the Dispatch action unlock. A gateway failure surfaces as an error.
+     */
+    @PostMapping("/transactions/{id}/pay-platform-fee")
+    public String paySellerPlatformFee(@AuthenticationPrincipal UserPrincipal principal,
+                                       @PathVariable Long id,
+                                       RedirectAttributes flash) {
+        User seller = principal.getUser();
+        try {
+            String checkoutUrl = escrowEngineService.initiateSellerPlatformFee(id, seller);
+            return "redirect:" + checkoutUrl;
+        } catch (com.alarina.exception.PaymentGatewayException e) {
+            flash.addFlashAttribute("errorMessage",
+                    "We couldn't start the platform-fee payment just now. Please try again in a moment.");
+            return "redirect:/seller/transactions/" + id;
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+            return "redirect:/seller/transactions/" + id;
+        }
     }
 
     /**

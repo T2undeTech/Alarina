@@ -101,6 +101,68 @@ public class PaymentCallbackController {
     }
 
     /**
+     * The seller's return destination after paying the platform fee on Paystack
+     * (the platform-fee callback_url built in EscrowEngineService.initiateSellerPlatformFee).
+     * The platform-fee twin of paymentCallback above: same cosmetic-backup role
+     * (the webhook is the source of truth), calling the SAME idempotent
+     * confirmPayment — whose Part-1 routing fork sends a SELLER_PLATFORM_FEE reference to
+     * confirmSellerPlatformFeePayment — then reading the fee payment's status back for an
+     * honest flash and landing the seller on their transaction page (seller-authed,
+     * so a stranger hitting this URL sees nothing).
+     */
+    @GetMapping("/payments/{txId}/platform-fee/callback")
+    public String sellerPlatformFeeCallback(@PathVariable Long txId,
+                                            @RequestParam(value = "reference", required = false) String reference,
+                                            @RequestParam(value = "trxref", required = false) String trxref,
+                                            RedirectAttributes flash) {
+        String ref = (reference != null && !reference.isBlank()) ? reference : trxref;
+
+        if (ref != null && !ref.isBlank()) {
+            try {
+                // Idempotent backup confirm. confirmPayment's routing fork (Part 1)
+                // sends this SELLER_PLATFORM_FEE reference to confirmSellerPlatformFeePayment.
+                // No-op if the webhook already recorded it (payment no longer PENDING).
+                escrowEngineService.confirmPayment(ref);
+            } catch (PermanentPaymentException e) {
+                log.error("Platform-fee callback for unknown reference={} (txId={})", ref, txId, e);
+            } catch (Exception e) {
+                log.warn("Platform-fee callback confirm hiccup for reference={} (txId={}): {}",
+                        ref, txId, e.getMessage());
+            }
+            addSellerPlatformFeeOutcomeFlash(ref, flash);
+        } else {
+            log.warn("Platform-fee callback for txId={} had no reference/trxref", txId);
+            flash.addFlashAttribute("successMessage",
+                    "Thanks - your platform fee is being confirmed. This page shows the latest status.");
+        }
+
+        return "redirect:/seller/transactions/" + txId;
+    }
+
+    /**
+     * Branches the seller's flash on the platform-fee Payment's post-confirm
+     * status: green + "you can now dispatch" only when it settled SUCCESSFUL; an
+     * honest "not completed" for FAILED/ABANDONED; neutral "being confirmed" for
+     * PENDING or an unresolvable reference.
+     */
+    private void addSellerPlatformFeeOutcomeFlash(String ref, RedirectAttributes flash) {
+        Payment payment = paymentRepository.findByGatewayReference(ref).orElse(null);
+        PaymentStatus status = (payment != null) ? payment.getStatus() : null;
+
+        if (status == PaymentStatus.SUCCESSFUL) {
+            flash.addFlashAttribute("successMessage",
+                    "Platform fee received - you can now dispatch the item.");
+        } else if (status == PaymentStatus.FAILED || status == PaymentStatus.ABANDONED) {
+            flash.addFlashAttribute("errorMessage",
+                    "Your platform-fee payment wasn't completed - no money was taken. "
+                            + "You can try again from this page.");
+        } else {
+            flash.addFlashAttribute("successMessage",
+                    "Thanks - your platform fee is being confirmed. This page shows the latest status.");
+        }
+    }
+
+    /**
      * Branches the flash on the Payment's post-confirm status: green only when it
      * actually settled SUCCESSFUL; an honest "not completed" for FAILED/ABANDONED
      * (cancelled or declined checkout); neutral "being confirmed" for anything

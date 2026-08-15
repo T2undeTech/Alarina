@@ -55,9 +55,9 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     /**
      * The SUCCESSFUL payment of a specific PURPOSE for a transaction, if any.
      * The purpose-scoped successor to the lookup above: once a transaction can
-     * carry a second SUCCESSFUL charge (the seller's DISPATCH_FEE), a refund must
+     * carry a second SUCCESSFUL charge (the seller's SELLER_PLATFORM_FEE), a refund must
      * be issued against the FUNDING charge only — never the fee charge (whose
-     * ALARINA-DISPATCHFEE- reference would otherwise pass the refund allowlist and
+     * ALARINA-SELLERFEE- reference would otherwise pass the refund allowlist and
      * a full buyer refund could be POSTed against the small fee). recordRefundFor
      * uses this with PaymentPurpose.FUNDING. A one-time backfill sets legacy rows
      * to FUNDING, so this cleanly matches purpose = FUNDING with no null case.
@@ -68,9 +68,9 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     /**
      * Whether a transaction has a payment of a given purpose in a given status.
-     * hasConfirmedDispatchFee(tx) uses this with (DISPATCH_FEE, SUCCESSFUL) as the
-     * single source of truth for "the seller has paid the dispatch fee" — read by
-     * the dispatch-fee initiate gate, the confirmDispatch gate, the completion
+     * hasConfirmedSellerPlatformFee(tx) uses this with (SELLER_PLATFORM_FEE, SUCCESSFUL) as the
+     * single source of truth for "the seller has paid the platform fee" — read by
+     * the platform-fee initiate gate, the confirmDispatch gate, the completion
      * discriminator, and the seller UI, so those four can never drift apart.
      */
     boolean existsByTransactionAndPurposeAndStatus(

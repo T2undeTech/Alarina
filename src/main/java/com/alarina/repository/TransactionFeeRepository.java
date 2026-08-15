@@ -22,7 +22,7 @@ public interface TransactionFeeRepository extends JpaRepository<TransactionFee, 
     /**
      * Whether a fee row for a given payer exists on a transaction. Used by
      * TransactionFeeService.hasPaidSellerFeeRow for the completion-time
-     * dispatch-fee invariant check (a SUCCESSFUL DISPATCH_FEE payment must
+     * platform-fee invariant check (a SUCCESSFUL SELLER_PLATFORM_FEE payment must
      * coexist with a SELLER fee row, both written in one transaction).
      */
     boolean existsByTransactionAndPayer(

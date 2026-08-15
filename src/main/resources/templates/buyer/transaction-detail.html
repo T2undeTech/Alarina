@@ -75,8 +75,22 @@
         </div>
         <p class="text-muted small mt-2 mb-0">
             The platform fee is 2% of the agreed amount, split evenly — you pay 1% on top at funding,
-            and the seller pays 1% from their payout.
+            and the seller pays their own 1% separately. Your total is the item price plus your 1% only.
         </p>
+
+        <!-- Fee-paid confirmation: shown only once the escrow is funded
+             (tx.paidAt != null), because the buyer's 1% is included IN the funding
+             payment - so it is paid exactly when funding succeeds (PAID onward),
+             and not while INITIATED/ACCEPTED (nothing funded yet). Additive stamp
+             beneath the always-true policy line above; mirrors the seller card's
+             green paid confirmation. -->
+        <div th:if="${tx.paidAt != null}"
+             class="alert alert-success small mt-2 mb-0 d-flex align-items-start" role="status">
+            <i class="bi bi-check-circle-fill me-2 mt-1"></i>
+            <div>
+                You've paid your 1% platform fee. It was included when you funded the escrow.
+            </div>
+        </div>
     </div>
 
     <!-- ================================================================ -->

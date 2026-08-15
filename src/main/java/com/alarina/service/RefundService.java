@@ -139,9 +139,9 @@ public class RefundService {
     @Transactional(rollbackFor = Exception.class)
     public Refund recordRefundFor(Transaction tx, BigDecimal amount, String reason) {
         // Purpose-scoped: the refund's origin charge is the FUNDING payment ONLY,
-        // never the seller's DISPATCH_FEE charge. Without the purpose filter, a
-        // transaction with a paid dispatch fee has two SUCCESSFUL payments, and the
-        // fee's ALARINA-DISPATCHFEE- reference passes the ALARINA- allowlist below —
+        // never the seller's SELLER_PLATFORM_FEE charge. Without the purpose filter, a
+        // transaction with a paid platform fee has two SUCCESSFUL payments, and the
+        // fee's ALARINA-SELLERFEE- reference passes the ALARINA- allowlist below —
         // so a full buyer refund could be POSTed against the small fee charge. The
         // filter confines the origin lookup to the funding charge.
         Optional<Payment> paymentOpt = paymentRepository
