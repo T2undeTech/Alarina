@@ -3,6 +3,11 @@ package com.alarina.service;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.model.entity.ReferralLink;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.DeliveryMode;
+import com.alarina.model.enums.InviteIntent;
+import com.alarina.model.enums.PickupType;
+import com.alarina.model.enums.UserRole;
+import com.alarina.model.enums.*;
 import com.alarina.repository.ReferralLinkRepository;
 import com.alarina.repository.UserRepository;
 import java.time.Instant;
@@ -17,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.alarina.controller.dto.SendInviteRequest;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.TransactionInvite;
-import com.alarina.model.enums.InviteStatus;
 import com.alarina.repository.TransactionInviteRepository;
 import java.util.List;
 import org.springframework.security.access.AccessDeniedException;
@@ -30,8 +34,10 @@ import org.springframework.security.access.AccessDeniedException;
  * A non-user registers via the link; the link is marked used and the
  * inviter is notified.
  *
- * <p>Part B (next chunk) will add in-platform transaction invites
- * between existing users.
+ * <p>Part B — in-platform transaction invites: a buyer sends an invite
+ * carrying the full deal to a recipient (registered or not). On acceptance
+ * the real transaction is created and both parties are bound. Recipients
+ * without an account yet are linked when they sign up via the invite token.
  */
 @Service
 public class InviteService {
@@ -107,6 +113,25 @@ public class InviteService {
         }
         throw new IllegalStateException(
                 "Failed to generate a unique invite token after 5 attempts");
+    }
+
+    /**
+     * Generate a unique token for a transaction invite. Parallel to the
+     * referral-link generator above but checks the transaction-invite table —
+     * the two are separate token namespaces.
+     */
+    private String generateUniqueTransactionInviteToken() {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            byte[] raw = new byte[TOKEN_BYTES];
+            TOKEN_RNG.nextBytes(raw);
+            String token = HexFormat.of().formatHex(raw);
+            if (!transactionInviteRepository.existsByToken(token)) {
+                return token;
+            }
+            log.warn("Transaction-invite token collision on attempt {} - retrying", attempt);
+        }
+        throw new IllegalStateException(
+                "Failed to generate a unique transaction-invite token after 5 attempts");
     }
 
     // ── Signup-time consumption ────────────────────────────────────────
@@ -188,45 +213,99 @@ public class InviteService {
                 .orElseThrow(() -> new EntityValidationException(
                         "Sender not found: " + sender.getId()));
 
-        User recipient = findUserByIdentifier(request.recipientIdentifier());
-        if (recipient.getId().equals(managedSender.getId())) {
+        // Only buyers create transaction invites. Sellers can't initiate a
+        // transaction, so they generate referral links instead.
+        if (managedSender.getRole() != UserRole.BUYER) {
+            throw new EntityValidationException(
+                    "Only buyers can send a transaction invite.");
+        }
+
+        // The recipient may or may not already have an account. If they do, we
+        // link them now; if not, the invite stands with a null recipient and
+        // travels by token — the account is bound when they sign up via the link.
+        User recipient = findUserByIdentifierOrNull(request.recipientIdentifier());
+        if (recipient != null && recipient.getId().equals(managedSender.getId())) {
             throw new EntityValidationException("Cannot send an invite to yourself");
+        }
+
+        // MODE-CONDITIONAL validation — copied from
+        // TransactionService.createTransaction so a send that passes here will
+        // also pass transaction creation at acceptance (send-time == create-time).
+        String deliveryAddress = blankToNull(request.deliveryAddress());
+        if (request.deliveryMode() != DeliveryMode.PICKUP && deliveryAddress == null) {
+            throw EntityValidationException.forField("deliveryAddress",
+                    "A delivery address is required for courier and local-dispatch deliveries.");
+        }
+        String pickupLocation = blankToNull(request.pickupLocation());
+        PickupType pickupType = request.pickupType();
+        if (request.deliveryMode() == DeliveryMode.PICKUP) {
+            if (pickupType == null) {
+                throw EntityValidationException.forField("pickupType",
+                        "Select how the item will be collected — at the seller's store, or at "
+                                + "an agreed meeting place.");
+            }
+            if (pickupLocation == null) {
+                throw EntityValidationException.forField("pickupLocation",
+                        "A pickup location is required — the store address, or the meeting "
+                                + "place you've agreed.");
+            }
+        } else {
+            // Non-PICKUP: silently drop any stray pickup fields (same tolerance
+            // as createTransaction — the form disables them for other modes).
+            pickupType = null;
+            pickupLocation = null;
         }
 
         TransactionInvite invite = new TransactionInvite();
         invite.setSender(managedSender);
         invite.setRecipient(recipient);
         invite.setRecipientIdentifier(request.recipientIdentifier().trim());
+        invite.setToken(generateUniqueTransactionInviteToken());
         invite.setItemTitle(blankToNull(request.itemTitle()));
-        invite.setProposedAmount(request.proposedAmount());
-        invite.setIntent(request.intent());
+        invite.setItemDescription(blankToNull(request.itemDescription()));
+        // proposedAmount holds the agreed price — "proposed" until the recipient
+        // accepts, "agreed" after; mapped to the transaction's agreedAmount at
+        // acceptance. (The DTO calls it agreedAmount; the invite entity keeps
+        // proposedAmount to reflect its pre-acceptance status.)
+        invite.setProposedAmount(request.agreedAmount());
+        invite.setDeliveryMode(request.deliveryMode());
+        invite.setDeliveryDeadline(request.deliveryDeadline());
+        invite.setDeliveryAddress(deliveryAddress);
+        invite.setPickupType(pickupType);
+        invite.setPickupLocation(pickupLocation);
+        // Intent is fixed: a buyer-created invite is always an offer to buy.
+        invite.setIntent(InviteIntent.OFFER_TO_BUY);
         invite.setMessage(blankToNull(request.message()));
         invite.setStatus(InviteStatus.PENDING);
-        invite.setExpiresAt(Instant.now().plus(72, ChronoUnit.HOURS));
+        invite.setExpiresAt(Instant.now().plus(EXPIRY_HOURS, ChronoUnit.HOURS));
 
         TransactionInvite saved = transactionInviteRepository.save(invite);
 
-        // Build a helpful notification body for the recipient
-        StringBuilder body = new StringBuilder();
-        body.append(managedSender.getFullName())
-                .append(" sent you a transaction invite.");
-        if (invite.getItemTitle() != null) {
-            body.append(" Item: \"").append(invite.getItemTitle()).append("\".");
+        // Notify the recipient IN-APP only when they already have an account.
+        // An unregistered recipient has no account to notify — they'll act on
+        // the invite link when they sign up.
+        if (recipient != null) {
+            StringBuilder body = new StringBuilder();
+            body.append(managedSender.getFullName())
+                    .append(" sent you a transaction invite.");
+            if (invite.getItemTitle() != null) {
+                body.append(" Item: \"").append(invite.getItemTitle()).append("\".");
+            }
+            if (invite.getProposedAmount() != null) {
+                body.append(" Amount: NGN ").append(invite.getProposedAmount()).append(".");
+            }
+            if (invite.getMessage() != null) {
+                body.append(" Message: ").append(invite.getMessage());
+            }
+            notificationService.createInAppNotification(
+                    recipient, "New Transaction Invite", body.toString());
         }
-        if (invite.getProposedAmount() != null) {
-            body.append(" Proposed amount: NGN ").append(invite.getProposedAmount()).append(".");
-        }
-        if (invite.getIntent() != null) {
-            body.append(" Intent: ").append(invite.getIntent().name()).append(".");
-        }
-        if (invite.getMessage() != null) {
-            body.append(" Message: ").append(invite.getMessage());
-        }
-        notificationService.createInAppNotification(
-                recipient, "New Transaction Invite", body.toString());
 
-        log.info("Transaction invite sent: id={}, senderId={}, recipientId={}, intent={}",
-                saved.getId(), managedSender.getId(), recipient.getId(), saved.getIntent());
+        log.info("Transaction invite sent: id={}, senderId={}, recipient={}, mode={}",
+                saved.getId(), managedSender.getId(),
+                recipient != null ? "userId=" + recipient.getId()
+                        : "unregistered(" + saved.getRecipientIdentifier() + ")",
+                saved.getDeliveryMode());
         return saved;
     }
 
@@ -326,9 +405,11 @@ public class InviteService {
 
     /**
      * Look up a registered user by email first, then by phone number.
-     * Throws if no user matches.
+     * Returns null when no user matches — the caller keeps the invite alive and
+     * lets it travel by token until the recipient signs up. Still throws when the
+     * identifier itself is blank (that's a malformed request, not a missing user).
      */
-    private User findUserByIdentifier(String identifier) {
+    private User findUserByIdentifierOrNull(String identifier) {
         if (identifier == null || identifier.isBlank()) {
             throw new EntityValidationException("Recipient identifier is required");
         }
@@ -337,8 +418,9 @@ public class InviteService {
         if (byEmail.isPresent()) return byEmail.get();
         Optional<User> byPhone = userRepository.findByPhoneNumber(trimmed);
         if (byPhone.isPresent()) return byPhone.get();
-        throw new EntityValidationException(
-                "No registered user found with identifier: " + trimmed);
+        // No registered user with this identifier — return null, not a throw:
+        // the invite still stands and travels by token until they sign up.
+        return null;
     }
 
     private String blankToNull(String s) {
