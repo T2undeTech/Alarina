@@ -49,33 +49,129 @@
             <div th:text="${tx.itemDescription}">Item description</div>
         </div>
 
-        <div class="row g-3">
-            <div class="col-sm-4">
-                <div class="text-muted small text-uppercase fw-semibold">Agreed amount</div>
-                <div class="font-monospace"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(tx.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
-                    NGN 0.00
-                </div>
-            </div>
-            <div class="col-sm-4">
-                <div class="text-muted small text-uppercase fw-semibold">Your platform fee (1%)</div>
-                <div class="font-monospace"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(sellerFee, 1, 'COMMA', 2, 'POINT')}">
-                    NGN 0.00
-                </div>
-            </div>
-            <div class="col-sm-4">
-                <div class="text-muted small text-uppercase fw-semibold">You receive (net)</div>
-                <div class="font-monospace fw-bold"
-                     th:text="'NGN ' + ${#numbers.formatDecimal(sellerNet, 1, 'COMMA', 2, 'POINT')}">
-                    NGN 0.00
-                </div>
-            </div>
-        </div>
-        <p class="text-muted small mt-2 mb-0">
-            The platform fee is 2% of the agreed amount, split evenly — the buyer pays 1% at funding,
-            and your 1% is deducted from your payout when the transaction completes.
+        <!-- Shared fee-total line: true in all three cases below. States the 2%
+             split; each case's own paragraph explains WHEN/HOW the seller's 1% is
+             collected (paid at dispatch / to pay before dispatch / netted at
+             completion for legacy deals). -->
+        <p class="text-muted small mb-3 mt-0">
+            The platform fee is 2% of the agreed amount, split evenly — 1% from the buyer, 1% from you.
         </p>
+
+        <!-- Fee framing is three cases, keyed on sellerPlatformFeePaid + status:
+             (1) fee paid at dispatch -> full amount received, nothing further taken;
+             (2) new-model, fee not yet paid (pre-dispatch) -> full amount at
+                 completion, 1% paid separately at dispatch;
+             (3) legacy in-flight (dispatched/delivered pre-feature, no fee charged)
+                 -> old net-of-fee: 1% deducted from payout at completion. Case 3 is
+             the truth for pre-restructure deals that complete via completeInternal's
+             legacy branch, and only for those. -->
+
+        <!-- Case 1: seller already paid the platform fee at dispatch. -->
+        <th:block th:if="${sellerPlatformFeePaid}">
+            <div class="row g-3">
+                <div class="col-sm-4">
+                    <div class="text-muted small text-uppercase fw-semibold">Agreed amount</div>
+                    <div class="font-monospace"
+                         th:text="'NGN ' + ${#numbers.formatDecimal(tx.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
+                        NGN 0.00
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="text-muted small text-uppercase fw-semibold">Platform fee (1%) — paid</div>
+                    <div class="font-monospace"
+                         th:text="'NGN ' + ${#numbers.formatDecimal(sellerFee, 1, 'COMMA', 2, 'POINT')}">
+                        NGN 0.00
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="text-muted small text-uppercase fw-semibold">You receive</div>
+                    <div class="font-monospace fw-bold"
+                         th:text="'NGN ' + ${#numbers.formatDecimal(tx.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
+                        NGN 0.00
+                    </div>
+                </div>
+            </div>
+            <div class="alert alert-success small mt-2 mb-0 d-flex align-items-start" role="status">
+                <i class="bi bi-check-circle-fill me-2 mt-1"></i>
+                <div>
+                    You've paid your 1% platform fee at dispatch. When this transaction completes you
+                    receive the full agreed amount, with nothing further deducted.
+                </div>
+            </div>
+        </th:block>
+
+        <!-- Case 2: new-model, fee not yet paid. Pre-dispatch statuses only. -->
+        <th:block th:if="${!sellerPlatformFeePaid
+                          and (tx.status.name() == 'INITIATED'
+                            or tx.status.name() == 'ACCEPTED'
+                            or tx.status.name() == 'PAID')}">
+            <div class="row g-3">
+                <div class="col-sm-4">
+                    <div class="text-muted small text-uppercase fw-semibold">Agreed amount</div>
+                    <div class="font-monospace"
+                         th:text="'NGN ' + ${#numbers.formatDecimal(tx.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
+                        NGN 0.00
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="text-muted small text-uppercase fw-semibold">Your platform fee (1%)</div>
+                    <div class="font-monospace"
+                         th:text="'NGN ' + ${#numbers.formatDecimal(sellerFee, 1, 'COMMA', 2, 'POINT')}">
+                        NGN 0.00
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="text-muted small text-uppercase fw-semibold">You receive</div>
+                    <div class="font-monospace fw-bold"
+                         th:text="'NGN ' + ${#numbers.formatDecimal(tx.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
+                        NGN 0.00
+                    </div>
+                </div>
+            </div>
+            <div class="alert alert-warning small mt-2 mb-0 d-flex align-items-start" role="note">
+                <i class="bi bi-info-circle-fill me-2 mt-1"></i>
+                <div>
+                    The platform fee is 2% of the agreed amount, split evenly — the buyer pays 1% at
+                    funding, and you pay your 1% separately before you dispatch. When the transaction
+                    completes you then receive the full agreed amount, with nothing further deducted.
+                </div>
+            </div>
+        </th:block>
+
+        <!-- Case 3: legacy in-flight deal (dispatched/delivered before the fee
+             restructure, no dispatch fee charged) -> net-of-fee at completion. -->
+        <th:block th:if="${!sellerPlatformFeePaid
+                          and tx.status.name() != 'INITIATED'
+                          and tx.status.name() != 'ACCEPTED'
+                          and tx.status.name() != 'PAID'}">
+            <div class="row g-3">
+                <div class="col-sm-4">
+                    <div class="text-muted small text-uppercase fw-semibold">Agreed amount</div>
+                    <div class="font-monospace"
+                         th:text="'NGN ' + ${#numbers.formatDecimal(tx.agreedAmount, 1, 'COMMA', 2, 'POINT')}">
+                        NGN 0.00
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="text-muted small text-uppercase fw-semibold">Your platform fee (1%)</div>
+                    <div class="font-monospace"
+                         th:text="'NGN ' + ${#numbers.formatDecimal(sellerFee, 1, 'COMMA', 2, 'POINT')}">
+                        NGN 0.00
+                    </div>
+                </div>
+                <div class="col-sm-4">
+                    <div class="text-muted small text-uppercase fw-semibold">You receive (net)</div>
+                    <div class="font-monospace fw-bold"
+                         th:text="'NGN ' + ${#numbers.formatDecimal(sellerNet, 1, 'COMMA', 2, 'POINT')}">
+                        NGN 0.00
+                    </div>
+                </div>
+            </div>
+            <p class="text-muted small mt-2 mb-0">
+                The platform fee is 2% of the agreed amount, split evenly — the buyer pays 1% at
+                funding, and your 1% is deducted from your payout when the transaction completes.
+            </p>
+        </th:block>
     </div>
 
     <!-- ================================================================ -->
@@ -377,15 +473,43 @@
         </form>
     </div>
 
-    <!-- ================================================================ -->
-    <!-- SELLER DISPATCH — shown only while PAID and the viewer is the     -->
-    <!-- seller. LOCAL_DISPATCH captures carrier details + cost (the       -->
-    <!-- service requires all four) and is unlocked only once mutual       -->
-    <!-- consent is complete; STANDARD_COURIER / PICKUP is a simple button.-->
-    <!-- ================================================================ -->
-    <div th:if="${tx.status.name() == 'PAID' and tx.seller.id == user.id and !disputeActive and !cancelRequestPending}"
-         class="alarina-card p-4 mb-4">
-        <h5 class="mb-3"><i class="bi bi-box-arrow-up me-2"></i>Dispatch</h5>
+<!-- ================================================================ -->
+<!-- SELLER PLATFORM FEE — shown while PAID, the viewer is the seller, and the -->
+<!-- fee is not yet paid. Paying it (a real Paystack charge) unlocks    -->
+<!-- the Dispatch card below. Mirrors the buyer's funding flow.         -->
+<!-- ================================================================ -->
+<div th:if="${tx.status.name() == 'PAID' and tx.seller.id == user.id
+                 and !disputeActive and !cancelRequestPending and !sellerPlatformFeePaid}"
+     class="alarina-card p-4 mb-4" style="border-color:#ffd591;">
+    <h5 class="mb-3"><i class="bi bi-cash-coin me-2"></i>Pay your platform fee</h5>
+    <p class="text-muted small mb-3">
+        Before you dispatch, pay your platform fee of
+        <span class="fw-semibold font-monospace"
+              th:text="'NGN ' + ${#numbers.formatDecimal(sellerFee, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span>
+        (1% of the agreed amount). This is a secure card payment. Once it's confirmed, the
+        Dispatch button unlocks — and when the transaction completes, you receive the full agreed
+        amount, with nothing further deducted.
+    </p>
+    <form th:action="@{/seller/transactions/{id}/pay-platform-fee(id=${tx.id})}" method="post" class="mb-0"
+          data-confirm="Pay your platform fee now? You'll be taken to a secure payment page."
+          data-confirm-title="Pay platform fee" data-confirm-label="Pay platform fee">
+        <button type="submit" class="btn btn-alarina-primary">
+            <i class="bi bi-credit-card me-1"></i>Pay platform fee
+        </button>
+    </form>
+</div>
+
+<!-- ================================================================ -->
+<!-- SELLER DISPATCH — shown only while PAID and the viewer is the     -->
+<!-- seller. LOCAL_DISPATCH captures carrier details + cost (the       -->
+<!-- service requires all four) and is unlocked only once mutual       -->
+<!-- consent is complete; STANDARD_COURIER / PICKUP is a simple button.-->
+<!-- Gated on sellerPlatformFeePaid — the fee card above must be cleared      -->
+<!-- first (matches the confirmDispatch server gate).                   -->
+<!-- ================================================================ -->
+<div th:if="${tx.status.name() == 'PAID' and tx.seller.id == user.id and !disputeActive and !cancelRequestPending and sellerPlatformFeePaid}"
+     class="alarina-card p-4 mb-4">
+    <h5 class="mb-3"><i class="bi bi-box-arrow-up me-2"></i>Dispatch</h5>
 
         <div class="alert alert-light border small"
              th:if="${tx.deliveryMode.name() != 'PICKUP' and tx.deliveryAddress != null}">

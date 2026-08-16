@@ -600,3 +600,238 @@ Deferred / registered (see backlog): PARTIAL_REFUND split settlement; the auto-r
 monitor mandated-return bug; the voluntary-return state-truth gap; refund pending-payout
 funding constraint (Registered-Business-gated); fraud-evidence upload; payout
 account-ownership verification.
+
+
+## Phase 7 — Seller platform fee charged at dispatch (fee restructure) — COMPLETE + VERIFIED
+
+Branch: feature/seller-dispatch-fee-at-dispatch
+
+Restructured how the seller's 1% platform fee is collected. Previously the fee
+was deducted from the seller's payout at completion (netted). Now it is a real
+inbound Paystack charge the seller pays BEFORE they can dispatch, webhook-
+confirmed, and at completion the seller receives the FULL agreed amount. The
+buyer side is unchanged (their 1% is still baked into the funding payment).
+
+**The per-transaction discriminator (the core):** completeInternal decides per
+transaction which model applies. A confirmed SELLER_PLATFORM_FEE charge exists ->
+pay the seller the full agreedAmount (bypassing FeeAgreement.sellerNetAmount, the
+legacy fee-deducted figure). No such charge -> the legacy net-of-fee branch
+(agreedAmount - sellerFee). The legacy branch STAYS: transactions already
+DISPATCHED/DELIVERED before this feature are past the pay-fee gate, never charged
+a dispatch fee, and correctly settle net. It self-retires as those deals drain;
+deleting it would pay them full while the platform never collected their 1%. At
+close, three such in-flight legacy deals exist (tx 28, 77, 113).
+
+**What shipped (Part 1-4):**
+- PaymentPurpose enum gained SELLER_PLATFORM_FEE (was DISPATCH_FEE — see the
+  rename note below). Nullable purpose column; null reads as FUNDING everywhere
+  (every pre-column Payment is a funding charge).
+- confirmPayment routing fork: a SELLER_PLATFORM_FEE reference routes to
+  confirmSellerPlatformFeePayment; everything else is funding. The fee row
+  (transaction_fees, payer SELLER) is written ONCE at charge-confirmation with
+  paid_at set, NOT at completion — completeInternal asserts the invariant and
+  ERROR-logs "SELLER-PLATFORM-FEE INVARIANT BROKEN" if a SUCCESSFUL fee payment
+  exists without its SELLER fee row (it never fired in verification).
+- initiateSellerPlatformFee (EscrowEngineService): gates (seller, PAID, no
+  confirmed fee already), abandons stale PENDING fee rows, creates a PENDING
+  SELLER_PLATFORM_FEE Payment, returns the hosted-checkout URL. Charges from PAID
+  (not ACCEPTED like funding). Reference prefix ALARINA-SELLERFEE- going forward.
+- confirmDispatch gained a fee gate: the seller cannot dispatch until
+  hasConfirmedSellerPlatformFee(tx) is true — the ONE shared predicate read by
+  the gate, the completion discriminator, AND the UI (button visibility and
+  write-guard call the same logic, so they cannot drift).
+- Seller endpoint POST /transactions/{id}/pay-platform-fee -> checkout redirect
+  (mirrors the buyer's fund endpoint). Callback GET /payments/{txId}/platform-
+  fee/callback -> same idempotent confirmPayment -> seller page + outcome flash.
+  WebSecurityConfig permitAll matcher /payments/*/platform-fee/callback (the
+  funding callback's single-segment matcher does not cover the 4-segment fee
+  path — omitting this would 403 the seller after checkout).
+- Seller transaction-detail: a "Pay your platform fee" card (shown PAID + seller
+    + no active dispute/cancel + fee unpaid); the Dispatch card gated on the fee
+      being paid.
+
+**Item & Amount card — three-case truthful framing (Part 4b, both templates):**
+The seller card's fee framing is now keyed on sellerPlatformFeePaid + status, so
+no seller ever reads a false statement about their money:
+- Case 1 (fee paid): "You receive" = full agreed amount; green confirmation
+  "you've paid your 1% at dispatch, nothing further deducted." Persists after
+  completion (still true).
+- Case 2 (fee unpaid, pre-dispatch INITIATED/ACCEPTED/PAID): "You receive" =
+  full agreed amount; amber "you pay your 1% separately before you dispatch."
+- Case 3 (fee unpaid, DISPATCHED-or-later = legacy in-flight): the old net-of-fee
+  wording ("your 1% is deducted from your payout at completion"), muted — the
+  truth for the pre-feature deals that settle via the legacy branch.
+  A shared "2% total, split evenly — 1% from the buyer, 1% from you" line sits
+  above all three (true in every case). The BUYER card's stale "the seller pays 1%
+  from their payout" line was corrected to "the seller pays their own 1%
+  separately" (the buyer's own cost is unchanged and correct in every state), and a
+  green "you've paid your 1% platform fee, included when you funded the escrow"
+  confirmation was added, shown once funded (tx.paidAt != null).
+
+**Internal rename DISPATCH_FEE -> SELLER_PLATFORM_FEE (done pre-merge, so
+production never sees the old name):** the fee was first built under the name
+DISPATCH_FEE (it is charged at the dispatch step). Renamed everywhere to the more
+descriptive SELLER_PLATFORM_FEE before merge — enum value, all methods
+(initiate/confirm/hasConfirmed/abandonStale/createPending SellerPlatformFee, plus
+paySellerPlatformFee / sellerPlatformFeeCallback / addSellerPlatformFeeOutcome-
+Flash), the sellerPlatformFeePaid model attribute, the two route strings, the
+WebSecurityConfig matcher, the template th:action, log text, and all comments.
+grep -riE "dispatch.?fee|dispatchfee" src/ returns zero. The one pre-existing
+dev-DB fee payment (row 94, tx 111) keeps its original ALARINA-DISPATCHFEE-
+gateway_reference — deliberately: it is a settled charge Paystack also holds,
+rewriting it would break the DB<->Paystack link, and nothing matches the
+DISPATCHFEE substring (the refund lookup keys on the purpose COLUMN, the allowlist
+on the bare ALARINA- prefix). A fresh charge gets ALARINA-SELLERFEE-.
+
+**!! DEPLOY-BLOCKING — manual DB migration (no Flyway/Liquibase; ddl-auto=update
+does NOT migrate data or rename enum values):** before the new code boots in
+production, run these two statements against the production DB IN THIS ORDER (the
+ALTER must widen the enum before the UPDATE, or strict mode rejects the UPDATE):
+
+    ALTER TABLE payments MODIFY COLUMN purpose
+        ENUM('DISPATCH_FEE','FUNDING','SELLER_PLATFORM_FEE');
+    UPDATE payments SET purpose='SELLER_PLATFORM_FEE' WHERE purpose='DISPATCH_FEE';
+
+On next boot Hibernate narrows the column to ENUM('FUNDING','SELLER_PLATFORM_FEE')
+(dropping the now-unused DISPATCH_FEE) — which only succeeds because the UPDATE
+already relabelled the rows. Skipping this crashes on any production row still
+holding purpose='DISPATCH_FEE' (PaymentPurpose.valueOf has no such constant). This
+is the production analogue of the local row-94 migration, which was verified: dev
+row 94 relabelled cleanly, column narrowed to two values on boot, app started
+clean.
+
+**Verified end to end (live sandbox, tx 111, via ngrok):** buyer funded 10,100.00
+(item 10,000 + buyer 1%), escrow HELD at 10,000; seller paid the 100.00 platform
+fee via real Paystack checkout -> SUCCESSFUL SELLER_PLATFORM_FEE payment + SELLER
+fee row with paid_at (webhook path fired); seller dispatched; buyer confirmed
+receipt -> COMPLETED. Final DB assertion: payout = 10,000.00 EXACTLY (not 9,900 =
+fee double-deducted, not 10,100 = buyer fee leaked), exactly one SELLER fee row
+(100.00), escrow RELEASED, payments = FUNDING 10,100.00 + SELLER_PLATFORM_FEE
+100.00 both SUCCESSFUL, no INVARIANT BROKEN log. The three card cases were each
+verified live: case 1 (tx 111 paid, green), case 2 (fresh tx 115 unpaid, amber),
+case 3 (legacy in-flight, muted net); buyer confirmation verified funded (tx 114,
+green) vs unfunded (tx 115, absent). Payout QUEUED (not disbursed) — blocked on
+the Registered Business upgrade, the amount is the assertion.
+
+**Register (deferred, no code change):**
+- Automated seller-fee refund for the charged-but-fee-not-usable case (fee paid,
+  then the deal dies before dispatch): currently admin-manual via the Paystack
+  dashboard. The confirmSellerPlatformFeePayment path logs a grep-able
+  "SELLER-PLATFORM-FEE CHARGED BUT NOT USABLE" marker + notifies admins; auto-
+  refund wiring deferred.
+- Full external rename of the ALARINA-DISPATCHFEE- prefix on row 94 — declined as
+  cosmetic (see the rename note); no action.
+
+## Phase 7 — Dispute refunds pay held amount; cancellations make the buyer whole — COMPLETE + VERIFIED
+
+Branch: feature/seller-dispatch-fee-at-dispatch (the dispute-and-cancellation
+refund follow-on to the fee restructure above; two commits — the flat dispute
+refund, and the CANCEL_REFUND fairness fix).
+
+### The refund policy (the governing rule)
+
+Two kinds of refund event, two bases — intentionally different, do NOT harmonise:
+
+- **Cancellation OUTCOMES make the buyer WHOLE** — refunded their full original
+  funding charge (agreed amount + their 1% buyer fee). No deal happened and no
+  service was rendered, so the platform keeps no fee. This covers BOTH routes to
+  a cancellation: an accepted mutual cancellation (CancellationService
+  .acceptCancellation) AND an admin-granted CANCEL_REFUND after a declined
+  request was escalated to a dispute. Same event, same amount, whichever route.
+- **Merit VERDICTS pay what escrow HELD** — a FAVOUR_BUYER dispute refunds
+  escrow.getHeldAmount() (the item value). That deal DID use the platform's
+  escrow/arbitration service, so the 1% is retained.
+- **Unfunded cancellations refund nothing** — no money moved, so there is nothing
+  to refund (INITIATED/ACCEPTED cancels are unilateral and free).
+
+The seller's dispatch fee never enters any cancellation: a cancellation happens
+at PAID, before dispatch, so the seller never paid it — the fee restructure and
+the cancellation path do not interact.
+
+### Change 1 — dispute FAVOUR_BUYER refund is now the full held amount
+
+The fault-based reduction retired. Previously a FAVOUR_BUYER refund was shrunk by
+a fee based on fault (BUYER_FAULT deducted the buyer's 1%, SHARED the seller's
+1%; SELLER_FAULT paid full). Now it is a flat escrow.getHeldAmount() in every
+case.
+
+**Why it retired:** the deduction was the old fee model's way of clawing the
+seller's uncollected 1% out of the buyer's refund. Now that the seller pays their
+1% as its own charge at dispatch (the fee restructure above), shrinking the
+refund would collect it twice; the buyer's own 1% was never escrowed, so there is
+nothing to deduct there either.
+
+**faultType is unchanged and still required for a mandated (refund-after-return)
+resolution** — it drives the return-shipping fee handshake (Section 4.3); it just
+no longer affects the refund amount. "(fault: X)" still appears in the resolution
+notes as a factual record when a fault is set. The now-unused FeeAgreement
+dependency (import, field, constructor param) was removed from DisputeService;
+grep confirms zero remaining references.
+
+**Legacy deals (no seller fee charge) also pay the full held amount** — there is
+deliberately no discriminator in the dispute path; the platform forgoes the
+seller's 1% on that draining cohort.
+
+**Fixed a pre-existing promise-vs-payment mismatch (found during verification):**
+on a refund-after-return resolution the dispute layer told the buyer their refund
+would be the fault-reduced figure (in the notes and the "your refund of NGN X"
+notification), but the money is actually released later by ReturnService, whose
+refund sites all record tx.getAgreedAmount() — the full amount, no fault
+deduction. So on SHARED and BUYER_FAULT mandated returns the buyer was quoted LESS
+than they were actually paid. Making the dispute figure flat fixes the quote to
+match what ReturnService has always paid. ReturnService itself needed no change —
+grep -n "recordRefundFor" ReturnService.java shows five sites (lines 995, 1185,
+1928, 2069, 2241), every one at tx.getAgreedAmount(); it was already flat, only
+the dispute layer's promise was wrong.
+
+### Change 2 — admin-granted cancellations refund the full original charge
+
+An admin granting CANCEL_REFUND used to pay only escrow.getHeldAmount() (the item
+amount), while an accepted mutual cancellation paid agreed + buyer fee. Same event
+(a pre-dispatch cancellation), different route, and the buyer forced to escalate
+(because their counterparty declined) got LESS than the buyer whose counterparty
+simply agreed. CANCEL_REFUND now pays tx.getAgreedAmount() + calculateBuyerFee
+(agreedAmount) — character-for-character the same computation as acceptCancellation,
+so the two cancellation routes are verifiably identical. TransactionFeeService was
+injected into DisputeService for this. The amount is anchored to agreedAmount (not
+heldAmount) because it means "the original charge" — held merely equals agreed
+today. This completes the buyer-fee refund mechanics the old CANCEL_REFUND comment
+explicitly deferred to Phase 7.
+
+**Code-only, no data footprint:** unlike the fee restructure (which needs the
+enum migration) this fix changes no schema, needs no data migration, and adds
+NOTHING to the deploy runbook. It governs future CANCEL_REFUND resolutions only;
+any historical CANCEL_REFUND rows that recorded the old held-amount figure remain
+as settled history and are not retro-edited (same principle as row 94's preserved
+gateway reference — settled records reflect what was actually paid).
+
+### Verified end to end (live sandbox, tx 115 — a genuine new-model transaction)
+
+Buyer funded 20,200 (item 20,000 + buyer 1%), escrow HELD at 20,000; seller paid
+the 200 platform fee at dispatch (SELLER_PLATFORM_FEE SUCCESSFUL, SELLER fee row
+with paid_at); seller dispatched; buyer raised a dispute; admin resolved
+FAVOUR_BUYER refund-now (fault left unset). The refund recorded at the FULL held
+amount — refunds.amount = 20,000.00 — and the refund row's gateway reference is
+the FUNDING charge (ALARINA-115-FAF67585), live-proving the purpose-filtered
+origin lookup selected the buyer's funding charge even with a second SUCCESSFUL
+(fee) payment on the transaction. Escrow REFUNDED, tx REFUNDED, resolution notes
+and the buyer's notification both quote the full NGN 20,000.00 — the promise
+matching the payment. The fault-independence of the amount is proven at the code
+level: the fault switch is deleted outright, so no fault-dependent amount
+computation exists; "(fault: X)" still appears in notes as a factual record when
+set. (Refund status PENDING; the Paystack POST itself is the starter-tier/CAC
+concern, immaterial to the amount assertion.)
+
+The CANCEL_REFUND fix (change 2) rests on code-level correctness: its expression
+is now character-for-character identical to acceptCancellation's, which was
+live-verified in real use, and recordRefundFor's machinery was proven on tx 115
+above — so no separate decline-then-escalate fixture was run.
+
+### Register (deferred, no code change)
+
+- Held-vs-agreed dual accessor: the dispute path reads escrow.getHeldAmount()
+  while ReturnService and both cancellation sites read tx.getAgreedAmount(). They
+  are equal today (escrow holds exactly the agreed amount), so this is cosmetic —
+  but a latent trap if the two ever diverge (e.g. partial escrow holds). It is
+  also the reason CANCEL_REFUND anchors on agreedAmount ("the original charge"),
+  not heldAmount. Noted, not fixed.

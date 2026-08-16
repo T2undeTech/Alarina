@@ -8,16 +8,9 @@ import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.*;
-import com.alarina.model.entity.FeeAgreement;
 import com.alarina.model.entity.ReturnRequest;
-import com.alarina.repository.CancellationRequestRepository;
-import com.alarina.repository.FeeAgreementRepository;
-import com.alarina.repository.DisputeMessageRepository;
-import com.alarina.repository.DisputeRepository;
-import com.alarina.repository.EscrowRecordRepository;
-import com.alarina.repository.ReturnRequestRepository;
-import com.alarina.repository.TransactionRepository;
-import com.alarina.repository.UserRepository;
+import com.alarina.repository.*;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -95,11 +88,11 @@ public class DisputeService {
     private final TransactionRepository transactionRepository;
     private final EscrowRecordRepository escrowRecordRepository;
     private final NotificationService notificationService;
-    private final FeeAgreementRepository feeAgreementRepository;
     private final CancellationRequestRepository cancellationRequestRepository;
     private final ReturnRequestRepository returnRequestRepository;
     private final UserRepository userRepository;
     private final RefundService refundService;
+    private final TransactionFeeService transactionFeeService;
     private final DisputeService self;
 
     /** Hours after the delivery deadline that a held dispute defaults to, when
@@ -119,22 +112,22 @@ public class DisputeService {
                           TransactionRepository transactionRepository,
                           EscrowRecordRepository escrowRecordRepository,
                           NotificationService notificationService,
-                          FeeAgreementRepository feeAgreementRepository,
                           CancellationRequestRepository cancellationRequestRepository,
                           ReturnRequestRepository returnRequestRepository,
                           UserRepository userRepository,
                           RefundService refundService,
+                          TransactionFeeService transactionFeeService,
                           @Lazy DisputeService self) {
         this.disputeRepository = disputeRepository;
         this.disputeMessageRepository = disputeMessageRepository;
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.notificationService = notificationService;
-        this.feeAgreementRepository = feeAgreementRepository;
         this.cancellationRequestRepository = cancellationRequestRepository;
         this.returnRequestRepository = returnRequestRepository;
         this.userRepository = userRepository;
         this.refundService = refundService;
+        this.transactionFeeService = transactionFeeService;
         this.self = self;
     }
 
@@ -618,29 +611,24 @@ public class DisputeService {
                         .orElseThrow(() -> new IllegalStateException(
                                 "No escrow record for transaction " + tx.getId()));
 
-                // Compute the conditional refund amount based on fault type.
-                // Legacy txs (no FeeAgreement) or unspecified faultType default
-                // to a full refund (the original Phase 4 behavior). Computed for
-                // both paths so it can be recorded even when the actual flip is
-                // deferred until the item is returned.
+                // The buyer's refund is always the full amount escrow held. The
+                // fault-based reduction that used to live here retired with the
+                // fee restructure: the seller's 1% platform fee is now collected
+                // as its own charge at dispatch, not netted out of the buyer's
+                // refund, so shrinking the refund by the seller's fee would
+                // double-collect it. The buyer's own 1% was never escrowed (it's
+                // retained automatically), so there is nothing to deduct on that
+                // side either. Every post-dispute refund site now pays what
+                // escrow held — refund-now and refund-after-return alike. faultType
+                // still drives the return-shipping fee handshake (Section 4.3); it
+                // no longer affects the refund amount. Legacy deals with no seller
+                // fee charge pay the full held amount too (the platform forgoes the
+                // seller's 1% on that draining cohort rather than keep the fault
+                // switch alive to claw a seller's fee out of a buyer's refund).
                 BigDecimal heldAmount = escrow.getHeldAmount();
-                Optional<FeeAgreement> agreementOpt =
-                        feeAgreementRepository.findByTransactionId(tx.getId());
-                if (agreementOpt.isPresent() && faultType != null) {
-                    FeeAgreement agreement = agreementOpt.get();
-                    computedRefundAmount = switch (faultType) {
-                        case SELLER_FAULT -> heldAmount;
-                        case BUYER_FAULT  -> heldAmount.subtract(agreement.getBuyerFee());
-                        case SHARED       -> heldAmount.subtract(agreement.getSellerFee());
-                    };
-                    log.info("FAVOUR_BUYER conditional refund: faultType={}, heldAmount={}, "
-                                    + "computedRefund={}",
-                            faultType, heldAmount, computedRefundAmount);
-                } else {
-                    computedRefundAmount = heldAmount;
-                    log.info("FAVOUR_BUYER full refund (no FeeAgreement or faultType): {}",
-                            computedRefundAmount);
-                }
+                computedRefundAmount = heldAmount;
+                log.info("FAVOUR_BUYER refund = full held amount: faultType={}, heldAmount={}",
+                        faultType, heldAmount);
 
                 if (requireReturn) {
                     // Refund-after-return: nothing moves yet. The buyer must ship the
@@ -780,12 +768,30 @@ public class DisputeService {
                         partialRefundAmount, tx.getId());
             }
             case CANCEL_REFUND -> {
-                // A granted cancellation: the deal is called off and the buyer
-                // gets the full held amount back. No fault apportionment — a
-                // clean, no-fault cancellation. The transaction is marked
+                // A granted cancellation: the deal is called off and the buyer is
+                // made WHOLE — refunded their full original funding charge (the
+                // agreed amount plus their 1% buyer fee), not just what escrow
+                // held. This is the policy line: a cancellation OUTCOME makes the
+                // buyer whole, because no deal happened and no service was
+                // rendered, so the platform keeps no fee. A merit VERDICT
+                // (FAVOUR_BUYER, above) instead pays only escrow.getHeldAmount()
+                // — the item value — because that deal DID use the platform's
+                // escrow/arbitration service, so the 1% is retained.
+                //
+                // This makes an admin-granted CANCEL_REFUND pay the SAME amount as
+                // an accepted mutual cancellation (CancellationService
+                // .acceptCancellation, which pays agreedAmount + buyerFee): the
+                // two are the same event (a pre-dispatch cancellation) reached by
+                // different routes, so the buyer forced to escalate must not get
+                // less than the buyer whose counterparty simply agreed. The
+                // amount is anchored to agreedAmount (not heldAmount) because it
+                // means "the original charge" — held merely equals agreed today.
+                // That charge WAS agreed + buyer fee, so the refund never exceeds
+                // what Paystack can reverse, and the expression is textually
+                // identical to acceptCancellation's. The transaction is marked
                 // CANCELLED (not COMPLETED), so it reads as called-off on both
-                // sides. (Buyer-fee refund mechanics settle in Phase 7, like
-                // every other refund.)
+                // sides. This completes the buyer-fee refund mechanics the old
+                // comment deferred to Phase 7.
                 EscrowRecord escrow = escrowRecordRepository
                         .findByTransactionId(tx.getId())
                         .orElseThrow(() -> new IllegalStateException(
@@ -795,11 +801,14 @@ public class DisputeService {
                 escrowRecordRepository.save(escrow);
                 tx.setStatus(TransactionStatus.CANCELLED);
                 transactionRepository.save(tx);
-                refundService.recordRefundFor(tx, escrow.getHeldAmount(),
+                BigDecimal cancellationRefund = tx.getAgreedAmount()
+                        .add(transactionFeeService.calculateBuyerFee(tx.getAgreedAmount()));
+                refundService.recordRefundFor(tx, cancellationRefund,
                         "Dispute " + d.getId() + " granted a cancellation — full refund "
-                                + "to the buyer.");
+                                + "(item plus buyer fee) to the buyer.");
                 log.info("Dispute outcome CANCEL_REFUND — cancellation granted, escrow "
-                        + "REFUNDED, transaction CANCELLED, txId={}", tx.getId());
+                                + "REFUNDED, transaction CANCELLED, refund={}, txId={}",
+                        cancellationRefund, tx.getId());
             }
             case RESUME -> {
                 // A denied cancellation: the deal stands. No money moves and the
