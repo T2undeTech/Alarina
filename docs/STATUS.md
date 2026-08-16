@@ -835,3 +835,31 @@ above — so no separate decline-then-escalate fixture was run.
   but a latent trap if the two ever diverge (e.g. partial escrow holds). It is
   also the reason CANCEL_REFUND anchors on agreedAmount ("the original charge"),
   not heldAmount. Noted, not fixed.
+
+## Pre-wiring — InviteLink renamed to ReferralLink — DONE
+
+Branch: refactor/rename-invitelink-to-referrallink (a small cleanup landed before
+the transaction-invite and referral feature branches).
+
+The `InviteLink` entity was misnamed: it models a shareable link that brings a
+NEW person to the platform (a referral), not a link into a specific transaction
+as its old name and javadoc implied. Renamed the entity, its repository, the
+`generateReferralLink` method, all variables and references (`InviteLink` →
+`ReferralLink`), and the table (`invite_links` → `referral_links`). No column
+names, no data, and no behaviour changed — this is naming only, so the two
+upcoming invite feature branches build on honest names.
+
+(Note: `TransactionInvite`, `InviteService`, `InviteStatus`, and `InviteIntent`
+were deliberately NOT renamed — only the `InviteLink`/`invite_links` pair.)
+
+**DEPLOY-RUNBOOK — manual table rename owed on prod:** `ddl-auto=update` does not
+rename tables, so the table rename was done by hand in dev:
+
+    RENAME TABLE invite_links TO referral_links;
+
+This preserved the four existing rows (a DROP would have lost them). Any
+environment that already has an `invite_links` table must run this same statement
+BEFORE this code boots there — otherwise the app maps to a table that no longer
+exists and ddl-auto creates a fresh empty `invite_links` alongside the real data.
+This is now the second manual pre-boot DB step owed at the next prod deploy,
+alongside the SELLER_PLATFORM_FEE enum migration recorded above.
