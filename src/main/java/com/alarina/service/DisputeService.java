@@ -8,16 +8,9 @@ import com.alarina.model.entity.EscrowRecord;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.*;
-import com.alarina.model.entity.FeeAgreement;
 import com.alarina.model.entity.ReturnRequest;
-import com.alarina.repository.CancellationRequestRepository;
-import com.alarina.repository.FeeAgreementRepository;
-import com.alarina.repository.DisputeMessageRepository;
-import com.alarina.repository.DisputeRepository;
-import com.alarina.repository.EscrowRecordRepository;
-import com.alarina.repository.ReturnRequestRepository;
-import com.alarina.repository.TransactionRepository;
-import com.alarina.repository.UserRepository;
+import com.alarina.repository.*;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -95,7 +88,6 @@ public class DisputeService {
     private final TransactionRepository transactionRepository;
     private final EscrowRecordRepository escrowRecordRepository;
     private final NotificationService notificationService;
-    private final FeeAgreementRepository feeAgreementRepository;
     private final CancellationRequestRepository cancellationRequestRepository;
     private final ReturnRequestRepository returnRequestRepository;
     private final UserRepository userRepository;
@@ -119,7 +111,6 @@ public class DisputeService {
                           TransactionRepository transactionRepository,
                           EscrowRecordRepository escrowRecordRepository,
                           NotificationService notificationService,
-                          FeeAgreementRepository feeAgreementRepository,
                           CancellationRequestRepository cancellationRequestRepository,
                           ReturnRequestRepository returnRequestRepository,
                           UserRepository userRepository,
@@ -130,7 +121,6 @@ public class DisputeService {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
         this.notificationService = notificationService;
-        this.feeAgreementRepository = feeAgreementRepository;
         this.cancellationRequestRepository = cancellationRequestRepository;
         this.returnRequestRepository = returnRequestRepository;
         this.userRepository = userRepository;
@@ -618,29 +608,24 @@ public class DisputeService {
                         .orElseThrow(() -> new IllegalStateException(
                                 "No escrow record for transaction " + tx.getId()));
 
-                // Compute the conditional refund amount based on fault type.
-                // Legacy txs (no FeeAgreement) or unspecified faultType default
-                // to a full refund (the original Phase 4 behavior). Computed for
-                // both paths so it can be recorded even when the actual flip is
-                // deferred until the item is returned.
+                // The buyer's refund is always the full amount escrow held. The
+                // fault-based reduction that used to live here retired with the
+                // fee restructure: the seller's 1% platform fee is now collected
+                // as its own charge at dispatch, not netted out of the buyer's
+                // refund, so shrinking the refund by the seller's fee would
+                // double-collect it. The buyer's own 1% was never escrowed (it's
+                // retained automatically), so there is nothing to deduct on that
+                // side either. Every post-dispute refund site now pays what
+                // escrow held — refund-now and refund-after-return alike. faultType
+                // still drives the return-shipping fee handshake (Section 4.3); it
+                // no longer affects the refund amount. Legacy deals with no seller
+                // fee charge pay the full held amount too (the platform forgoes the
+                // seller's 1% on that draining cohort rather than keep the fault
+                // switch alive to claw a seller's fee out of a buyer's refund).
                 BigDecimal heldAmount = escrow.getHeldAmount();
-                Optional<FeeAgreement> agreementOpt =
-                        feeAgreementRepository.findByTransactionId(tx.getId());
-                if (agreementOpt.isPresent() && faultType != null) {
-                    FeeAgreement agreement = agreementOpt.get();
-                    computedRefundAmount = switch (faultType) {
-                        case SELLER_FAULT -> heldAmount;
-                        case BUYER_FAULT  -> heldAmount.subtract(agreement.getBuyerFee());
-                        case SHARED       -> heldAmount.subtract(agreement.getSellerFee());
-                    };
-                    log.info("FAVOUR_BUYER conditional refund: faultType={}, heldAmount={}, "
-                                    + "computedRefund={}",
-                            faultType, heldAmount, computedRefundAmount);
-                } else {
-                    computedRefundAmount = heldAmount;
-                    log.info("FAVOUR_BUYER full refund (no FeeAgreement or faultType): {}",
-                            computedRefundAmount);
-                }
+                computedRefundAmount = heldAmount;
+                log.info("FAVOUR_BUYER refund = full held amount: faultType={}, heldAmount={}",
+                        faultType, heldAmount);
 
                 if (requireReturn) {
                     // Refund-after-return: nothing moves yet. The buyer must ship the
