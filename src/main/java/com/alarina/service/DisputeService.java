@@ -92,6 +92,7 @@ public class DisputeService {
     private final ReturnRequestRepository returnRequestRepository;
     private final UserRepository userRepository;
     private final RefundService refundService;
+    private final TransactionFeeService transactionFeeService;
     private final DisputeService self;
 
     /** Hours after the delivery deadline that a held dispute defaults to, when
@@ -115,6 +116,7 @@ public class DisputeService {
                           ReturnRequestRepository returnRequestRepository,
                           UserRepository userRepository,
                           RefundService refundService,
+                          TransactionFeeService transactionFeeService,
                           @Lazy DisputeService self) {
         this.disputeRepository = disputeRepository;
         this.disputeMessageRepository = disputeMessageRepository;
@@ -125,6 +127,7 @@ public class DisputeService {
         this.returnRequestRepository = returnRequestRepository;
         this.userRepository = userRepository;
         this.refundService = refundService;
+        this.transactionFeeService = transactionFeeService;
         this.self = self;
     }
 
@@ -765,12 +768,30 @@ public class DisputeService {
                         partialRefundAmount, tx.getId());
             }
             case CANCEL_REFUND -> {
-                // A granted cancellation: the deal is called off and the buyer
-                // gets the full held amount back. No fault apportionment — a
-                // clean, no-fault cancellation. The transaction is marked
+                // A granted cancellation: the deal is called off and the buyer is
+                // made WHOLE — refunded their full original funding charge (the
+                // agreed amount plus their 1% buyer fee), not just what escrow
+                // held. This is the policy line: a cancellation OUTCOME makes the
+                // buyer whole, because no deal happened and no service was
+                // rendered, so the platform keeps no fee. A merit VERDICT
+                // (FAVOUR_BUYER, above) instead pays only escrow.getHeldAmount()
+                // — the item value — because that deal DID use the platform's
+                // escrow/arbitration service, so the 1% is retained.
+                //
+                // This makes an admin-granted CANCEL_REFUND pay the SAME amount as
+                // an accepted mutual cancellation (CancellationService
+                // .acceptCancellation, which pays agreedAmount + buyerFee): the
+                // two are the same event (a pre-dispatch cancellation) reached by
+                // different routes, so the buyer forced to escalate must not get
+                // less than the buyer whose counterparty simply agreed. The
+                // amount is anchored to agreedAmount (not heldAmount) because it
+                // means "the original charge" — held merely equals agreed today.
+                // That charge WAS agreed + buyer fee, so the refund never exceeds
+                // what Paystack can reverse, and the expression is textually
+                // identical to acceptCancellation's. The transaction is marked
                 // CANCELLED (not COMPLETED), so it reads as called-off on both
-                // sides. (Buyer-fee refund mechanics settle in Phase 7, like
-                // every other refund.)
+                // sides. This completes the buyer-fee refund mechanics the old
+                // comment deferred to Phase 7.
                 EscrowRecord escrow = escrowRecordRepository
                         .findByTransactionId(tx.getId())
                         .orElseThrow(() -> new IllegalStateException(
@@ -780,11 +801,14 @@ public class DisputeService {
                 escrowRecordRepository.save(escrow);
                 tx.setStatus(TransactionStatus.CANCELLED);
                 transactionRepository.save(tx);
-                refundService.recordRefundFor(tx, escrow.getHeldAmount(),
+                BigDecimal cancellationRefund = tx.getAgreedAmount()
+                        .add(transactionFeeService.calculateBuyerFee(tx.getAgreedAmount()));
+                refundService.recordRefundFor(tx, cancellationRefund,
                         "Dispute " + d.getId() + " granted a cancellation — full refund "
-                                + "to the buyer.");
+                                + "(item plus buyer fee) to the buyer.");
                 log.info("Dispute outcome CANCEL_REFUND — cancellation granted, escrow "
-                        + "REFUNDED, transaction CANCELLED, txId={}", tx.getId());
+                                + "REFUNDED, transaction CANCELLED, refund={}, txId={}",
+                        cancellationRefund, tx.getId());
             }
             case RESUME -> {
                 // A denied cancellation: the deal stands. No money moves and the
