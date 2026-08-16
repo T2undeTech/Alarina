@@ -721,3 +721,117 @@ the Registered Business upgrade, the amount is the assertion.
   refund wiring deferred.
 - Full external rename of the ALARINA-DISPATCHFEE- prefix on row 94 — declined as
   cosmetic (see the rename note); no action.
+
+## Phase 7 — Dispute refunds pay held amount; cancellations make the buyer whole — COMPLETE + VERIFIED
+
+Branch: feature/seller-dispatch-fee-at-dispatch (the dispute-and-cancellation
+refund follow-on to the fee restructure above; two commits — the flat dispute
+refund, and the CANCEL_REFUND fairness fix).
+
+### The refund policy (the governing rule)
+
+Two kinds of refund event, two bases — intentionally different, do NOT harmonise:
+
+- **Cancellation OUTCOMES make the buyer WHOLE** — refunded their full original
+  funding charge (agreed amount + their 1% buyer fee). No deal happened and no
+  service was rendered, so the platform keeps no fee. This covers BOTH routes to
+  a cancellation: an accepted mutual cancellation (CancellationService
+  .acceptCancellation) AND an admin-granted CANCEL_REFUND after a declined
+  request was escalated to a dispute. Same event, same amount, whichever route.
+- **Merit VERDICTS pay what escrow HELD** — a FAVOUR_BUYER dispute refunds
+  escrow.getHeldAmount() (the item value). That deal DID use the platform's
+  escrow/arbitration service, so the 1% is retained.
+- **Unfunded cancellations refund nothing** — no money moved, so there is nothing
+  to refund (INITIATED/ACCEPTED cancels are unilateral and free).
+
+The seller's dispatch fee never enters any cancellation: a cancellation happens
+at PAID, before dispatch, so the seller never paid it — the fee restructure and
+the cancellation path do not interact.
+
+### Change 1 — dispute FAVOUR_BUYER refund is now the full held amount
+
+The fault-based reduction retired. Previously a FAVOUR_BUYER refund was shrunk by
+a fee based on fault (BUYER_FAULT deducted the buyer's 1%, SHARED the seller's
+1%; SELLER_FAULT paid full). Now it is a flat escrow.getHeldAmount() in every
+case.
+
+**Why it retired:** the deduction was the old fee model's way of clawing the
+seller's uncollected 1% out of the buyer's refund. Now that the seller pays their
+1% as its own charge at dispatch (the fee restructure above), shrinking the
+refund would collect it twice; the buyer's own 1% was never escrowed, so there is
+nothing to deduct there either.
+
+**faultType is unchanged and still required for a mandated (refund-after-return)
+resolution** — it drives the return-shipping fee handshake (Section 4.3); it just
+no longer affects the refund amount. "(fault: X)" still appears in the resolution
+notes as a factual record when a fault is set. The now-unused FeeAgreement
+dependency (import, field, constructor param) was removed from DisputeService;
+grep confirms zero remaining references.
+
+**Legacy deals (no seller fee charge) also pay the full held amount** — there is
+deliberately no discriminator in the dispute path; the platform forgoes the
+seller's 1% on that draining cohort.
+
+**Fixed a pre-existing promise-vs-payment mismatch (found during verification):**
+on a refund-after-return resolution the dispute layer told the buyer their refund
+would be the fault-reduced figure (in the notes and the "your refund of NGN X"
+notification), but the money is actually released later by ReturnService, whose
+refund sites all record tx.getAgreedAmount() — the full amount, no fault
+deduction. So on SHARED and BUYER_FAULT mandated returns the buyer was quoted LESS
+than they were actually paid. Making the dispute figure flat fixes the quote to
+match what ReturnService has always paid. ReturnService itself needed no change —
+grep -n "recordRefundFor" ReturnService.java shows five sites (lines 995, 1185,
+1928, 2069, 2241), every one at tx.getAgreedAmount(); it was already flat, only
+the dispute layer's promise was wrong.
+
+### Change 2 — admin-granted cancellations refund the full original charge
+
+An admin granting CANCEL_REFUND used to pay only escrow.getHeldAmount() (the item
+amount), while an accepted mutual cancellation paid agreed + buyer fee. Same event
+(a pre-dispatch cancellation), different route, and the buyer forced to escalate
+(because their counterparty declined) got LESS than the buyer whose counterparty
+simply agreed. CANCEL_REFUND now pays tx.getAgreedAmount() + calculateBuyerFee
+(agreedAmount) — character-for-character the same computation as acceptCancellation,
+so the two cancellation routes are verifiably identical. TransactionFeeService was
+injected into DisputeService for this. The amount is anchored to agreedAmount (not
+heldAmount) because it means "the original charge" — held merely equals agreed
+today. This completes the buyer-fee refund mechanics the old CANCEL_REFUND comment
+explicitly deferred to Phase 7.
+
+**Code-only, no data footprint:** unlike the fee restructure (which needs the
+enum migration) this fix changes no schema, needs no data migration, and adds
+NOTHING to the deploy runbook. It governs future CANCEL_REFUND resolutions only;
+any historical CANCEL_REFUND rows that recorded the old held-amount figure remain
+as settled history and are not retro-edited (same principle as row 94's preserved
+gateway reference — settled records reflect what was actually paid).
+
+### Verified end to end (live sandbox, tx 115 — a genuine new-model transaction)
+
+Buyer funded 20,200 (item 20,000 + buyer 1%), escrow HELD at 20,000; seller paid
+the 200 platform fee at dispatch (SELLER_PLATFORM_FEE SUCCESSFUL, SELLER fee row
+with paid_at); seller dispatched; buyer raised a dispute; admin resolved
+FAVOUR_BUYER refund-now (fault left unset). The refund recorded at the FULL held
+amount — refunds.amount = 20,000.00 — and the refund row's gateway reference is
+the FUNDING charge (ALARINA-115-FAF67585), live-proving the purpose-filtered
+origin lookup selected the buyer's funding charge even with a second SUCCESSFUL
+(fee) payment on the transaction. Escrow REFUNDED, tx REFUNDED, resolution notes
+and the buyer's notification both quote the full NGN 20,000.00 — the promise
+matching the payment. The fault-independence of the amount is proven at the code
+level: the fault switch is deleted outright, so no fault-dependent amount
+computation exists; "(fault: X)" still appears in notes as a factual record when
+set. (Refund status PENDING; the Paystack POST itself is the starter-tier/CAC
+concern, immaterial to the amount assertion.)
+
+The CANCEL_REFUND fix (change 2) rests on code-level correctness: its expression
+is now character-for-character identical to acceptCancellation's, which was
+live-verified in real use, and recordRefundFor's machinery was proven on tx 115
+above — so no separate decline-then-escalate fixture was run.
+
+### Register (deferred, no code change)
+
+- Held-vs-agreed dual accessor: the dispute path reads escrow.getHeldAmount()
+  while ReturnService and both cancellation sites read tx.getAgreedAmount(). They
+  are equal today (escrow holds exactly the agreed amount), so this is cosmetic —
+  but a latent trap if the two ever diverge (e.g. partial escrow holds). It is
+  also the reason CANCEL_REFUND anchors on agreedAmount ("the original charge"),
+  not heldAmount. Noted, not fixed.
