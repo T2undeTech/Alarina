@@ -21,7 +21,7 @@ import java.time.Instant;
 
 /**
  * An in-platform transaction invitation from one registered user to
- * another. Distinct from {@link InviteLink}: InviteLink brings
+ * another. Distinct from {@link ReferralLink}: ReferralLink brings
  * non-users in; TransactionInvite is between existing users and
  * carries optional transaction preview details.
  */

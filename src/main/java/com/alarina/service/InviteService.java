@@ -1,9 +1,9 @@
 package com.alarina.service;
 
 import com.alarina.exception.EntityValidationException;
-import com.alarina.model.entity.InviteLink;
+import com.alarina.model.entity.ReferralLink;
 import com.alarina.model.entity.User;
-import com.alarina.repository.InviteLinkRepository;
+import com.alarina.repository.ReferralLinkRepository;
 import com.alarina.repository.UserRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -12,7 +12,6 @@ import java.util.HexFormat;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.alarina.controller.dto.SendInviteRequest;
@@ -47,16 +46,16 @@ public class InviteService {
 
     private static final SecureRandom TOKEN_RNG = new SecureRandom();
 
-    private final InviteLinkRepository inviteLinkRepository;
+    private final ReferralLinkRepository referralLinkRepository;
     private final TransactionInviteRepository transactionInviteRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
 
-    public InviteService(InviteLinkRepository inviteLinkRepository,
+    public InviteService(ReferralLinkRepository referralLinkRepository,
                          TransactionInviteRepository transactionInviteRepository,
                          UserRepository userRepository,
                          NotificationService notificationService) {
-        this.inviteLinkRepository = inviteLinkRepository;
+        this.referralLinkRepository = referralLinkRepository;
         this.transactionInviteRepository = transactionInviteRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
@@ -76,21 +75,21 @@ public class InviteService {
      *                with the link. Null/blank is fine.
      */
     @Transactional(rollbackFor = Exception.class)
-    public InviteLink generateInviteLink(User inviter, String note) {
+    public ReferralLink generateReferralLink(User inviter, String note) {
         User managedInviter = userRepository.findById(inviter.getId())
                 .orElseThrow(() -> new EntityValidationException(
                         "Inviter not found: " + inviter.getId()));
 
         String token = generateUniqueToken();
 
-        InviteLink link = new InviteLink();
+        ReferralLink link = new ReferralLink();
         link.setInviter(managedInviter);
         link.setToken(token);
         link.setNote(note != null && !note.isBlank() ? note.trim() : null);
         link.setUsed(false);
         link.setExpiresAt(Instant.now().plus(EXPIRY_HOURS, ChronoUnit.HOURS));
 
-        InviteLink saved = inviteLinkRepository.save(link);
+        ReferralLink saved = referralLinkRepository.save(link);
         log.info("Invite link generated: id={}, inviterId={}, expiresAt={}",
                 saved.getId(), managedInviter.getId(), saved.getExpiresAt());
         return saved;
@@ -101,7 +100,7 @@ public class InviteService {
             byte[] raw = new byte[TOKEN_BYTES];
             TOKEN_RNG.nextBytes(raw);
             String token = HexFormat.of().formatHex(raw);
-            if (inviteLinkRepository.findByToken(token).isEmpty()) {
+            if (referralLinkRepository.findByToken(token).isEmpty()) {
                 return token;
             }
             log.warn("Token collision on attempt {} - retrying", attempt);
@@ -126,13 +125,13 @@ public class InviteService {
         if (token == null || token.isBlank()) {
             return;
         }
-        Optional<InviteLink> opt = inviteLinkRepository.findByToken(token);
+        Optional<ReferralLink> opt = referralLinkRepository.findByToken(token);
         if (opt.isEmpty()) {
             log.info("Invite token not recognized — newUserId={}, token={}",
                     newUser.getId(), maskToken(token));
             return;
         }
-        InviteLink link = opt.get();
+        ReferralLink link = opt.get();
 
         if (link.isUsed()) {
             log.info("Invite link already used — linkId={}, originallyUsedAt={}, newUserId={}",
@@ -148,7 +147,7 @@ public class InviteService {
         Instant now = Instant.now();
         link.setUsed(true);
         link.setUsedAt(now);
-        inviteLinkRepository.save(link);
+        referralLinkRepository.save(link);
 
         StringBuilder body = new StringBuilder();
         body.append(newUser.getFullName())

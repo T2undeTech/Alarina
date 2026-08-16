@@ -26,8 +26,8 @@ import java.time.Instant;
  * is what appears in the shareable URL.
  */
 @Entity
-@Table(name = "invite_links")
-public class InviteLink {
+@Table(name = "referral_links")
+public class ReferralLink {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

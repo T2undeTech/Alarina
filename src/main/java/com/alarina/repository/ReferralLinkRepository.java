@@ -1,6 +1,6 @@
 package com.alarina.repository;
 
-import com.alarina.model.entity.InviteLink;
+import com.alarina.model.entity.ReferralLink;
 import com.alarina.model.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
@@ -9,14 +9,14 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Data-access layer for {@link InviteLink}.
+ * Data-access layer for {@link ReferralLink}.
  */
 @Repository
-public interface InviteLinkRepository extends JpaRepository<InviteLink, Long> {
+public interface ReferralLinkRepository extends JpaRepository<ReferralLink, Long> {
 
     /** Look up an invite link by its token — used when someone opens the URL. */
-    Optional<InviteLink> findByToken(String token);
+    Optional<ReferralLink> findByToken(String token);
 
     /** All invite links created by a given user. */
-    List<InviteLink> findByInviter(User inviter);
+    List<ReferralLink> findByInviter(User inviter);
 }
