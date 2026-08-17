@@ -499,6 +499,127 @@ public class InviteService {
     }
 
     /**
+     * True if this token resolves to a live (PENDING, not expired) transaction
+     * invite — used at registration to decide whether to force the seller role.
+     * A missing, used, or expired token returns false, so a garbage ?invite=
+     * value never overrides the role the person picked on the form. Read-only,
+     * never throws.
+     */
+    @Transactional(readOnly = true)
+    public boolean isBindableInvite(String token) {
+        if (token == null || token.isBlank()) {
+            return false;
+        }
+        return transactionInviteRepository.findByToken(token)
+                .filter(inv -> inv.getStatus() == InviteStatus.PENDING)
+                .filter(inv -> !inv.isExpired())
+                .isPresent();
+    }
+
+    /**
+     * Bind a newly-registered account to a transaction invite, called from
+     * registration when the person arrived via an invite link. Mirrors
+     * processExternalInviteOnSignup's contract: it must NEVER throw — a failure
+     * here must not break registration — so every problem is logged and ignored.
+     *
+     * <p>The account is bound only if it's the intended recipient: the new
+     * account's email or phone must match the invite's recipientIdentifier (the
+     * same normalised check the landing page uses). This stops someone signing
+     * up with a different email from capturing an invite that wasn't for them.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void bindTransactionInviteOnSignup(String token, User newUser) {
+        if (token == null || token.isBlank()) {
+            return;
+        }
+        Optional<TransactionInvite> opt = transactionInviteRepository.findByToken(token);
+        if (opt.isEmpty()) {
+            log.info("Transaction-invite token not recognized on signup — newUserId={}, token={}",
+                    newUser.getId(), maskToken(token));
+            return;
+        }
+        TransactionInvite invite = opt.get();
+
+        if (invite.getStatus() != InviteStatus.PENDING) {
+            log.info("Transaction invite not pending on signup — inviteId={}, status={}, newUserId={}",
+                    invite.getId(), invite.getStatus(), newUser.getId());
+            return;
+        }
+        if (invite.isExpired()) {
+            log.info("Transaction invite expired on signup — inviteId={}, newUserId={}",
+                    invite.getId(), newUser.getId());
+            return;
+        }
+        if (invite.getRecipient() != null) {
+            log.info("Transaction invite already bound on signup — inviteId={}, newUserId={}",
+                    invite.getId(), newUser.getId());
+            return;
+        }
+        if (!identifierMatchesUser(invite.getRecipientIdentifier(), newUser)) {
+            log.info("Signup identifier did not match invite recipient — inviteId={}, newUserId={}",
+                    invite.getId(), newUser.getId());
+            return;
+        }
+
+        invite.setRecipient(newUser);
+        transactionInviteRepository.save(invite);
+        log.info("Transaction invite bound to new account — inviteId={}, newUserId={}",
+                invite.getId(), newUser.getId());
+    }
+
+
+    /**
+     * Landing-page late-bind: if this unbound invite's recipientIdentifier matches
+     * the logged-in viewer (same normalised rule as the signup bind), bind them.
+     * Never throws; a no-op if already bound or no match. The passed invite is
+     * re-fetched inside the transaction so the save is on a managed entity.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void bindInviteToViewerIfMatch(TransactionInvite invite, User viewer) {
+        if (invite == null || viewer == null) {
+            return;
+        }
+        Optional<TransactionInvite> opt = transactionInviteRepository.findByToken(invite.getToken());
+        if (opt.isEmpty()) {
+            return;
+        }
+        TransactionInvite managed = opt.get();
+        if (managed.getRecipient() != null
+                || managed.getStatus() != InviteStatus.PENDING
+                || managed.isExpired()) {
+            return;
+        }
+        if (!identifierMatchesUser(managed.getRecipientIdentifier(), viewer)) {
+            return;
+        }
+        managed.setRecipient(viewer);
+        transactionInviteRepository.save(managed);
+        // Reflect the binding on the caller's instance so the fork sees it.
+        invite.setRecipient(viewer);
+        log.info("Transaction invite late-bound at landing — inviteId={}, viewerId={}",
+                managed.getId(), viewer.getId());
+    }
+
+    /**
+     * Shared, normalised match between an invite's recipientIdentifier (an email
+     * or phone) and a user. Both sides trimmed; email compared case-insensitively,
+     * phone compared as trimmed text. Used by both the signup bind and the landing
+     * late-bind so the rule can't drift between the two.
+     */
+    private boolean identifierMatchesUser(String recipientIdentifier, User user) {
+        if (recipientIdentifier == null) {
+            return false;
+        }
+        String id = recipientIdentifier.trim();
+        if (id.isEmpty()) {
+            return false;
+        }
+        String email = user.getEmail() == null ? "" : user.getEmail().trim();
+        String phone = user.getPhoneNumber() == null ? "" : user.getPhoneNumber().trim();
+        return id.equalsIgnoreCase(email) || id.equals(phone);
+    }
+
+    /**
      * Look up a registered user by email first, then by phone number.
      * Returns null when no user matches — the caller keeps the invite alive and
      * lets it travel by token until the recipient signs up. Still throws when the

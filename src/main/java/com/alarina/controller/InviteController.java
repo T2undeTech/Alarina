@@ -75,10 +75,14 @@ public class InviteController {
 
         User viewer = principal.getUser();
 
-        // 2b placeholder: a logged-in viewer of an UNBOUND invite whose email or
-        // phone matches the recipientIdentifier will be bound here (the same match
-        // rule as signup-binding — a second call site). Not wired in 2a; 2a
-        // recipients are pre-bound at send time.
+        // Late-bind: a logged-in viewer of an UNBOUND invite whose email or phone
+        // matches the recipientIdentifier is bound here — the second call site of
+        // the same normalised match rule the signup bind uses. Covers the case
+        // where someone was invited by an identifier they later registered with
+        // independently, then opened the link while logged in.
+        if (invite.getRecipient() == null) {
+            inviteService.bindInviteToViewerIfMatch(invite, viewer);
+        }
 
         boolean isBoundRecipient = invite.getRecipient() != null
                 && invite.getRecipient().getId().equals(viewer.getId());
@@ -89,6 +93,12 @@ public class InviteController {
 
         model.addAttribute("invite", invite);
         model.addAttribute("token", token);
+        // KYC gate (display): the service already refuses to create a transaction
+        // for an unverified party, so an unverified seller can't actually accept.
+        // This drives the review page to show a "verify first" prompt instead of
+        // an Accept button that would only lead to an error.
+        model.addAttribute("viewerVerified",
+                viewer.getKycStatus() == com.alarina.model.enums.KycStatus.VERIFIED);
         return "invite/review";
     }
 
@@ -98,6 +108,15 @@ public class InviteController {
                          @RequestParam(value = "dispatchConsent", required = false) Boolean dispatchConsent,
                          RedirectAttributes flash) {
         User accepter = principal.getUser();
+        // KYC gate: pre-empt the service's raw "Seller KYC must be VERIFIED"
+        // error with a friendly redirect to the verification form. The service
+        // (validateBothKycVerified) remains the real guard behind this — this
+        // only improves the message for an unverified accepter.
+        if (accepter.getKycStatus() != com.alarina.model.enums.KycStatus.VERIFIED) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please complete KYC verification before accepting a transaction invite.");
+            return "redirect:/kyc/submit";
+        }
         try {
             Transaction tx = inviteService.acceptInvite(
                     token, accepter, Boolean.TRUE.equals(dispatchConsent));

@@ -54,31 +54,51 @@
             to proceed on the transaction page.
         </p>
 
-        <!-- Accept -->
-        <form th:action="@{'/invite/' + ${token} + '/accept'}" method="post" class="mb-3">
-            <!-- Local Dispatch requires the seller's consent before the deal can
-                 be accepted. The checkbox is REQUIRED, so a Local Dispatch invite
-                 can't be accepted without consenting. Shown only for that mode. -->
-            <div th:if="${invite.deliveryMode.name() == 'LOCAL_DISPATCH'}"
-                 class="alert alert-alarina-info mb-3">
-                <i class="bi bi-info-circle me-2"></i>
-                <strong>Mutual Consent Required.</strong>
-                This deal uses Local Dispatch (informal logistics). By accepting, you
-                consent to this delivery mode.
-                <div class="form-check mt-2">
-                    <input class="form-check-input" type="checkbox"
-                           id="dispatchConsent" name="dispatchConsent" value="true" required>
-                    <label class="form-check-label" for="dispatchConsent">
-                        I consent to Local Dispatch for this transaction.
-                    </label>
+        <!-- Accept (verified sellers only). The service refuses to create a
+             transaction for an unverified party, so the button is shown only to a
+             verified viewer; an unverified one gets the verify prompt below. -->
+        <div th:if="${viewerVerified}">
+            <form th:action="@{'/invite/' + ${token} + '/accept'}" method="post" class="mb-3">
+                <!-- Local Dispatch requires the seller's consent before the deal can
+                     be accepted. The checkbox is REQUIRED, so a Local Dispatch invite
+                     can't be accepted without consenting. Shown only for that mode. -->
+                <div th:if="${invite.deliveryMode.name() == 'LOCAL_DISPATCH'}"
+                     class="alert alert-alarina-info mb-3">
+                    <i class="bi bi-info-circle me-2"></i>
+                    <strong>Mutual Consent Required.</strong>
+                    This deal uses Local Dispatch (informal logistics). By accepting, you
+                    consent to this delivery mode.
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox"
+                               id="dispatchConsent" name="dispatchConsent" value="true" required>
+                        <label class="form-check-label" for="dispatchConsent">
+                            I consent to Local Dispatch for this transaction.
+                        </label>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-alarina-primary w-100"
+                        th:id="${invite.deliveryMode.name() == 'LOCAL_DISPATCH'} ? 'acceptBtn' : null"
+                        th:disabled="${invite.deliveryMode.name() == 'LOCAL_DISPATCH'}">
+                    <i class="bi bi-check-lg me-1"></i>Accept &amp; Create Transaction
+                </button>
+            </form>
+        </div>
+
+        <!-- Unverified: must complete KYC before accepting. Same rule the service
+             enforces, surfaced here so the requirement is clear before any click. -->
+        <div th:unless="${viewerVerified}" class="alert alert-alarina-info mb-3">
+            <div class="d-flex align-items-start gap-2">
+                <i class="bi bi-shield-exclamation fs-5"></i>
+                <div>
+                    <div class="fw-semibold mb-1">Verify your account to accept</div>
+                    <p class="small mb-2">You need to verify your account before you can
+                        accept this invite and create the transaction.</p>
+                    <a th:href="@{/kyc/submit}" class="btn btn-alarina-primary btn-sm">
+                        <i class="bi bi-patch-check me-1"></i>Verify now
+                    </a>
                 </div>
             </div>
-            <button type="submit" class="btn btn-alarina-primary w-100"
-                    th:id="${invite.deliveryMode.name() == 'LOCAL_DISPATCH'} ? 'acceptBtn' : null"
-                    th:disabled="${invite.deliveryMode.name() == 'LOCAL_DISPATCH'}">
-                <i class="bi bi-check-lg me-1"></i>Accept &amp; Create Transaction
-            </button>
-        </form>
+        </div>
 
         <!-- Decline -->
         <form th:action="@{'/invite/' + ${token} + '/decline'}" method="post">
