@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{common/layout :: head('Review Transaction Invite')}"></head>
+<body class="bg-light">
+
+<div th:replace="~{common/app-shell :: shell('invites-inbox')}"></div>
+
+<div class="page-narrow">
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-envelope-open me-2"></i>Transaction Invite</h2>
+        <p class="text-white-50 mb-0">
+            <span th:text="${invite.sender.fullName}">Sender</span> has invited you into
+            this deal. Review the details and accept to create the transaction, or decline.
+        </p>
+    </div>
+
+    <div class="alarina-card p-4 mb-3">
+        <dl class="row mb-0">
+            <dt class="col-sm-4 text-muted">From</dt>
+            <dd class="col-sm-8" th:text="${invite.sender.fullName}">Sender</dd>
+            <dt class="col-sm-4 text-muted">Item</dt>
+            <dd class="col-sm-8" th:text="${invite.itemTitle}">Item</dd>
+            <dt class="col-sm-4 text-muted">Description</dt>
+            <dd class="col-sm-8" th:text="${invite.itemDescription}">Description</dd>
+            <dt class="col-sm-4 text-muted">Amount</dt>
+            <dd class="col-sm-8">
+                NGN <span th:text="${#numbers.formatDecimal(invite.proposedAmount, 1, 2)}">0.00</span>
+            </dd>
+            <dt class="col-sm-4 text-muted">Delivery</dt>
+            <dd class="col-sm-8" th:text="${invite.deliveryMode}">Mode</dd>
+            <dt class="col-sm-4 text-muted" th:if="${invite.deliveryDeadline != null}">Deadline</dt>
+            <dd class="col-sm-8" th:if="${invite.deliveryDeadline != null}"
+                th:text="${invite.deliveryDeadline}">Deadline</dd>
+            <dt class="col-sm-4 text-muted"
+                th:if="${invite.deliveryAddress != null}">Delivery Address</dt>
+            <dd class="col-sm-8" th:if="${invite.deliveryAddress != null}"
+                th:text="${invite.deliveryAddress}">Address</dd>
+            <dt class="col-sm-4 text-muted" th:if="${invite.pickupType != null}">Pickup</dt>
+            <dd class="col-sm-8" th:if="${invite.pickupType != null}">
+                <span th:text="${invite.pickupType}">Type</span>
+                — <span th:text="${invite.pickupLocation}">Location</span>
+            </dd>
+            <dt class="col-sm-4 text-muted" th:if="${invite.message != null}">Message</dt>
+            <dd class="col-sm-8" th:if="${invite.message != null}"
+                th:text="${invite.message}">Message</dd>
+        </dl>
+    </div>
+
+    <div class="alarina-card p-4">
+        <p class="text-muted small mb-3">
+            Accepting creates the transaction with you as the seller. You'll then be able
+            to proceed on the transaction page.
+        </p>
+
+        <!-- Accept -->
+        <form th:action="@{'/invite/' + ${token} + '/accept'}" method="post" class="mb-3">
+            <!-- Local Dispatch requires the seller's consent before the deal can
+                 be accepted. The checkbox is REQUIRED, so a Local Dispatch invite
+                 can't be accepted without consenting. Shown only for that mode. -->
+            <div th:if="${invite.deliveryMode.name() == 'LOCAL_DISPATCH'}"
+                 class="alert alert-alarina-info mb-3">
+                <i class="bi bi-info-circle me-2"></i>
+                <strong>Mutual Consent Required.</strong>
+                This deal uses Local Dispatch (informal logistics). By accepting, you
+                consent to this delivery mode.
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="checkbox"
+                           id="dispatchConsent" name="dispatchConsent" value="true" required>
+                    <label class="form-check-label" for="dispatchConsent">
+                        I consent to Local Dispatch for this transaction.
+                    </label>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-alarina-primary w-100"
+                    th:id="${invite.deliveryMode.name() == 'LOCAL_DISPATCH'} ? 'acceptBtn' : null"
+                    th:disabled="${invite.deliveryMode.name() == 'LOCAL_DISPATCH'}">
+                <i class="bi bi-check-lg me-1"></i>Accept &amp; Create Transaction
+            </button>
+        </form>
+
+        <!-- Decline -->
+        <form th:action="@{'/invite/' + ${token} + '/decline'}" method="post">
+            <div class="mb-2">
+                <label for="reason" class="form-label small text-muted">
+                    Reason for declining (optional)
+                </label>
+                <textarea id="reason" name="reason" class="form-control" rows="2"
+                          maxlength="500" placeholder="Optional note to the sender."></textarea>
+            </div>
+            <button type="submit" class="btn btn-outline-danger w-100">
+                <i class="bi bi-x-lg me-1"></i>Decline
+            </button>
+        </form>
+    </div>
+</div>
+
+<div th:replace="~{common/app-shell :: shell-close}"></div>
+<div th:replace="~{common/layout :: scripts}"></div>
+<script>
+    // Local Dispatch only: keep the Accept button disabled until the seller
+    // ticks the consent checkbox. The server still enforces consent (the button
+    // state is a convenience, never the guard) — this just stops a click that
+    // would bounce back with an error. Non-Local-Dispatch invites have no
+    // checkbox and no disabled button, so this is a harmless no-op for them.
+    (function () {
+        var consent = document.getElementById('dispatchConsent');
+        var acceptBtn = document.getElementById('acceptBtn');
+        if (consent && acceptBtn) {
+            acceptBtn.disabled = !consent.checked;
+            consent.addEventListener('change', function () {
+                acceptBtn.disabled = !consent.checked;
+            });
+        }
+    })();
+</script>
+</body>
+</html>

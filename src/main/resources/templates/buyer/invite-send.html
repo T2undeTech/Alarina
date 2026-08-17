@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{common/layout :: head('Send a Transaction Invite')}"></head>
+<body class="bg-light">
+
+<div th:replace="~{common/app-shell :: shell('invite-send')}"></div>
+
+<div class="page-narrow">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-person-plus me-2"></i>Send a Transaction Invite</h2>
+        <p class="text-white-50 mb-0">
+            Invite someone into a deal by email or phone. You set the full details
+            here; when they accept, the transaction is created with both of you
+            bound to it — no need to find each other on the platform first.
+        </p>
+    </div>
+
+    <div class="alarina-card p-4">
+        <form th:action="@{/buyer/invites/send}"
+              th:object="${request}"
+              method="post"
+              novalidate>
+
+            <!-- ── Recipient (email or phone) ───────────────────────── -->
+            <div class="mb-4">
+                <label for="recipientIdentifier" class="form-label fw-bold">
+                    Recipient's Email or Phone
+                </label>
+                <input type="text"
+                       id="recipientIdentifier"
+                       th:field="*{recipientIdentifier}"
+                       class="form-control"
+                       th:classappend="${#fields.hasErrors('recipientIdentifier')} ? 'is-invalid' : ''"
+                       maxlength="100"
+                       placeholder="e.g. seller@example.com or 08012345678"
+                       required>
+                <div class="invalid-feedback"
+                     th:if="${#fields.hasErrors('recipientIdentifier')}"
+                     th:errors="*{recipientIdentifier}">Recipient error</div>
+                <div class="form-text text-muted">
+                    If they're already on Alarina, they'll see the invite in their inbox.
+                    If not, the link takes them through sign-up and links them automatically.
+                </div>
+            </div>
+
+            <!-- ── Item title ───────────────────────────────────────── -->
+            <div class="mb-4">
+                <label for="itemTitle" class="form-label fw-bold">Item Title</label>
+                <input type="text"
+                       id="itemTitle"
+                       th:field="*{itemTitle}"
+                       class="form-control"
+                       th:classappend="${#fields.hasErrors('itemTitle')} ? 'is-invalid' : ''"
+                       maxlength="200"
+                       placeholder="e.g. iPhone 13 Pro Max - 256GB"
+                       required>
+                <div class="invalid-feedback"
+                     th:if="${#fields.hasErrors('itemTitle')}"
+                     th:errors="*{itemTitle}">Title error</div>
+            </div>
+
+            <!-- ── Item description ─────────────────────────────────── -->
+            <div class="mb-4">
+                <label for="itemDescription" class="form-label fw-bold">Item Description</label>
+                <textarea id="itemDescription"
+                          th:field="*{itemDescription}"
+                          class="form-control"
+                          th:classappend="${#fields.hasErrors('itemDescription')} ? 'is-invalid' : ''"
+                          rows="4"
+                          maxlength="2000"
+                          placeholder="Describe the item — model, condition, accessories, anything that defines the deal."
+                          required></textarea>
+                <div class="invalid-feedback"
+                     th:if="${#fields.hasErrors('itemDescription')}"
+                     th:errors="*{itemDescription}">Description error</div>
+            </div>
+
+            <!-- ── Agreed amount + live 1% fee preview ──────────────── -->
+            <div class="mb-4">
+                <label for="agreedAmount" class="form-label fw-bold">
+                    Agreed Amount <span class="text-muted fw-normal">(Naira)</span>
+                </label>
+                <div class="input-group">
+                    <span class="input-group-text">NGN</span>
+                    <input type="number"
+                           id="agreedAmount"
+                           th:field="*{agreedAmount}"
+                           class="form-control"
+                           th:classappend="${#fields.hasErrors('agreedAmount')} ? 'is-invalid' : ''"
+                           min="1000"
+                           max="10000000"
+                           step="0.01"
+                           placeholder="e.g. 250000.00"
+                           required>
+                </div>
+                <div class="invalid-feedback d-block"
+                     th:if="${#fields.hasErrors('agreedAmount')}"
+                     th:errors="*{agreedAmount}">Amount error</div>
+                <div class="form-text mt-2">
+                    <span class="text-muted">Your platform fee (1%):</span>
+                    <strong id="feePreview">NGN 0.00</strong>
+                    <span class="text-muted ms-2">— estimated, charged to you at funding time</span>
+                </div>
+                <div class="form-text">
+                    <span class="text-muted">
+                        The platform fee is 2% of the agreed amount, split evenly — you pay 1%
+                        on top at funding, and the seller pays their own 1% separately.
+                    </span>
+                </div>
+            </div>
+
+            <!-- ── Delivery mode (three radios) ─────────────────────── -->
+            <div class="mb-4">
+                <label class="form-label fw-bold mb-3">Delivery Mode</label>
+
+                <div class="form-check mb-3 p-3 border rounded">
+                    <input class="form-check-input"
+                           type="radio"
+                           id="modeStandard"
+                           th:field="*{deliveryMode}"
+                           value="STANDARD_COURIER"
+                           required>
+                    <label class="form-check-label w-100" for="modeStandard">
+                        <strong>Standard Courier</strong>
+                        <div class="text-muted small mt-1">
+                            Formal courier service (GIG, Red Star, DHL, FedEx).
+                            The seller provides a tracking number at dispatch.
+                        </div>
+                    </label>
+                </div>
+
+                <div class="form-check mb-3 p-3 border rounded">
+                    <input class="form-check-input"
+                           type="radio"
+                           id="modeLocal"
+                           th:field="*{deliveryMode}"
+                           value="LOCAL_DISPATCH">
+                    <label class="form-check-label w-100" for="modeLocal">
+                        <strong>Local Dispatch</strong>
+                        <div class="text-muted small mt-1">
+                            Interstate motor-park drivers or commercial motorcycle
+                            riders carry the goods. A system-generated delivery code
+                            replaces the tracking number.
+                        </div>
+                    </label>
+                </div>
+
+                <div class="form-check mb-3 p-3 border rounded">
+                    <input class="form-check-input"
+                           type="radio"
+                           id="modePickup"
+                           th:field="*{deliveryMode}"
+                           value="PICKUP">
+                    <label class="form-check-label w-100" for="modePickup">
+                        <strong>Buyer Pickup</strong>
+                        <div class="text-muted small mt-1">
+                            The buyer collects the item in person from the seller.
+                            Receipt is confirmed by manual action in the app.
+                        </div>
+                    </label>
+                </div>
+
+                <div class="invalid-feedback d-block"
+                     th:if="${#fields.hasErrors('deliveryMode')}"
+                     th:errors="*{deliveryMode}">Delivery mode error</div>
+
+                <div id="localDispatchNote"
+                     class="alert alert-alarina-info mt-3"
+                     style="display: none;"
+                     role="alert">
+                    <i class="bi bi-info-circle me-2"></i>
+                    <strong>Mutual Consent Required.</strong>
+                    Because Local Dispatch uses informal logistics, both parties must
+                    individually confirm consent to this delivery mode before payment
+                    can proceed. This is handled on the transaction page after the
+                    invite is accepted.
+                </div>
+            </div>
+
+            <!-- ── Pickup details (Buyer Pickup only) ───────────────── -->
+            <!-- Disabled-when-hidden pattern (verbatim from transaction-new):
+                 a disabled control is omitted from the POST, so a non-PICKUP
+                 submit never carries an empty pickupType where the enum is
+                 expected. updateDeliveryUi() drives visibility + disabled state. -->
+            <div class="mb-4" id="pickupBlock" style="display: none;">
+                <label class="form-label fw-bold mb-3">Pickup Details</label>
+
+                <div class="form-check mb-2 p-3 border rounded">
+                    <input class="form-check-input"
+                           type="radio"
+                           id="pickupStore"
+                           th:field="*{pickupType}"
+                           value="STORE"
+                           disabled>
+                    <label class="form-check-label w-100" for="pickupStore">
+                        <strong>At the seller's store</strong>
+                        <div class="text-muted small mt-1">
+                            The buyer collects at the seller's shop or business premises.
+                        </div>
+                    </label>
+                </div>
+
+                <div class="form-check mb-3 p-3 border rounded">
+                    <input class="form-check-input"
+                           type="radio"
+                           id="pickupMeetup"
+                           th:field="*{pickupType}"
+                           value="MEETUP"
+                           disabled>
+                    <label class="form-check-label w-100" for="pickupMeetup">
+                        <strong>At an agreed meeting place</strong>
+                        <div class="text-muted small mt-1">
+                            Both parties meet at a venue they've agreed — somewhere
+                            public is safest.
+                        </div>
+                    </label>
+                </div>
+
+                <div class="invalid-feedback d-block"
+                     th:if="${#fields.hasErrors('pickupType')}"
+                     th:errors="*{pickupType}">Pickup type error</div>
+
+                <label for="pickupLocation" class="form-label fw-bold">Pickup Location</label>
+                <textarea id="pickupLocation"
+                          th:field="*{pickupLocation}"
+                          class="form-control"
+                          th:classappend="${#fields.hasErrors('pickupLocation')} ? 'is-invalid' : ''"
+                          rows="2"
+                          maxlength="500"
+                          placeholder="The store address, or the meeting place you've agreed — include a landmark."
+                          disabled></textarea>
+                <div class="invalid-feedback d-block"
+                     th:if="${#fields.hasErrors('pickupLocation')}"
+                     th:errors="*{pickupLocation}">Pickup location error</div>
+            </div>
+
+            <!-- ── Delivery address (shipped modes only) ────────────── -->
+            <div class="mb-4" id="deliveryAddressBlock">
+                <label for="deliveryAddress" class="form-label fw-bold">Delivery Address</label>
+                <textarea id="deliveryAddress"
+                          th:field="*{deliveryAddress}"
+                          class="form-control"
+                          th:classappend="${#fields.hasErrors('deliveryAddress')} ? 'is-invalid' : ''"
+                          rows="3"
+                          maxlength="500"
+                          placeholder="Where should the seller send the item? Include landmark and a phone number."
+                          required></textarea>
+                <div class="invalid-feedback"
+                     th:if="${#fields.hasErrors('deliveryAddress')}"
+                     th:errors="*{deliveryAddress}">Address error</div>
+                <div class="form-text text-muted">
+                    Shared with the seller so they can ship. Not needed for Buyer Pickup.
+                </div>
+            </div>
+
+            <!-- ── Delivery deadline ────────────────────────────────── -->
+            <div class="mb-4">
+                <label for="deliveryDeadline" class="form-label fw-bold">Delivery Deadline</label>
+                <input type="date"
+                       id="deliveryDeadline"
+                       th:field="*{deliveryDeadline}"
+                       class="form-control"
+                       th:classappend="${#fields.hasErrors('deliveryDeadline')} ? 'is-invalid' : ''"
+                       required>
+                <div class="invalid-feedback"
+                     th:if="${#fields.hasErrors('deliveryDeadline')}"
+                     th:errors="*{deliveryDeadline}">Deadline error</div>
+                <div class="form-text text-muted">
+                    The date by which the seller must dispatch. Can be today or later.
+                </div>
+            </div>
+
+            <!-- ── Message (optional) ───────────────────────────────── -->
+            <div class="mb-4">
+                <label for="message" class="form-label fw-bold">
+                    Message <span class="text-muted fw-normal">(optional)</span>
+                </label>
+                <textarea id="message"
+                          th:field="*{message}"
+                          class="form-control"
+                          th:classappend="${#fields.hasErrors('message')} ? 'is-invalid' : ''"
+                          rows="2"
+                          maxlength="500"
+                          placeholder="A personal note to the recipient — optional."></textarea>
+                <div class="invalid-feedback"
+                     th:if="${#fields.hasErrors('message')}"
+                     th:errors="*{message}">Message error</div>
+            </div>
+
+            <!-- ── Submit / Cancel ──────────────────────────────────── -->
+            <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+                <a th:href="@{/buyer/dashboard}" class="btn btn-outline-secondary">
+                    <i class="bi bi-x-lg me-1"></i>Cancel
+                </a>
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-person-plus me-1"></i>Create Invite
+                </button>
+            </div>
+
+        </form>
+    </div>
+
+</div>
+
+<div th:replace="~{common/app-shell :: shell-close}"></div>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+<script>
+    (function() {
+        const amountInput   = document.getElementById('agreedAmount');
+        const feePreview    = document.getElementById('feePreview');
+        const deadlineInput = document.getElementById('deliveryDeadline');
+        const modeRadios    = document.querySelectorAll('input[name="deliveryMode"]');
+        const localNote     = document.getElementById('localDispatchNote');
+
+        function updateFee() {
+            const v = parseFloat(amountInput.value);
+            if (!isNaN(v) && v > 0) {
+                const fee = v * 0.01;
+                feePreview.textContent = 'NGN ' + fee.toLocaleString('en-NG', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                });
+            } else {
+                feePreview.textContent = 'NGN 0.00';
+            }
+        }
+        amountInput.addEventListener('input', updateFee);
+        updateFee();
+
+        const today = new Date();
+        const yyyy = today.getFullYear();
+        const mm   = String(today.getMonth() + 1).padStart(2, '0');
+        const dd   = String(today.getDate()).padStart(2, '0');
+        deadlineInput.min = yyyy + '-' + mm + '-' + dd;
+
+        // Delivery-mode / pickup toggle — verbatim from transaction-new.html.
+        const addressBlock = document.getElementById('deliveryAddressBlock');
+        const addressInput = document.getElementById('deliveryAddress');
+        const pickupBlock         = document.getElementById('pickupBlock');
+        const pickupStore         = document.getElementById('pickupStore');
+        const pickupMeetup        = document.getElementById('pickupMeetup');
+        const pickupLocationInput = document.getElementById('pickupLocation');
+        function updateDeliveryUi() {
+            const selected = document.querySelector('input[name="deliveryMode"]:checked');
+            const isLocal  = selected && selected.value === 'LOCAL_DISPATCH';
+            const isPickup = selected && selected.value === 'PICKUP';
+            localNote.style.display = isLocal ? 'block' : 'none';
+            addressBlock.style.display = isPickup ? 'none' : 'block';
+            addressInput.required = !isPickup;
+            if (isPickup) { addressInput.value = ''; }
+            pickupBlock.style.display = isPickup ? 'block' : 'none';
+            pickupStore.disabled         = !isPickup;
+            pickupMeetup.disabled        = !isPickup;
+            pickupLocationInput.disabled = !isPickup;
+            pickupStore.required         = isPickup;
+            pickupMeetup.required        = isPickup;
+            pickupLocationInput.required = isPickup;
+            if (!isPickup) {
+                pickupStore.checked = false;
+                pickupMeetup.checked = false;
+                pickupLocationInput.value = '';
+            }
+        }
+        modeRadios.forEach(r => r.addEventListener('change', updateDeliveryUi));
+        updateDeliveryUi();
+    })();
+</script>
+
+</body>
+</html>

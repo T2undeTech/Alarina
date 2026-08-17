@@ -1,7 +1,9 @@
 package com.alarina.service;
 
+import com.alarina.controller.dto.CreateTransactionRequest;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.model.entity.ReferralLink;
+import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.DeliveryMode;
 import com.alarina.model.enums.InviteIntent;
@@ -44,8 +46,11 @@ public class InviteService {
 
     private static final Logger log = LoggerFactory.getLogger(InviteService.class);
 
-    /** How long a link stays valid after creation. */
+    /** How long a referral link stays valid after creation. */
     private static final int EXPIRY_HOURS = 72;
+    /** How long a transaction invite stays valid after creation. Shorter than a
+     *  referral link — a deal offer shouldn't sit open indefinitely. */
+    private static final int TRANSACTION_INVITE_EXPIRY_HOURS = 24;
 
     /** Random bytes per token. 16 bytes formats to 32 hex chars. */
     private static final int TOKEN_BYTES = 16;
@@ -56,15 +61,23 @@ public class InviteService {
     private final TransactionInviteRepository transactionInviteRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private final TransactionService transactionService;
+
+    /** Browser-facing base URL (ngrok in dev, real domain in prod) — used to
+     *  build shareable invite links, the same mechanism the payment callbacks use. */
+    @org.springframework.beans.factory.annotation.Value("${alarina.public-base-url}")
+    private String publicBaseUrl;
 
     public InviteService(ReferralLinkRepository referralLinkRepository,
                          TransactionInviteRepository transactionInviteRepository,
                          UserRepository userRepository,
-                         NotificationService notificationService) {
+                         NotificationService notificationService,
+                         TransactionService transactionService) {
         this.referralLinkRepository = referralLinkRepository;
         this.transactionInviteRepository = transactionInviteRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
+        this.transactionService = transactionService;
     }
 
     // ── External invite link generation ────────────────────────────────
@@ -227,6 +240,14 @@ public class InviteService {
         if (recipient != null && recipient.getId().equals(managedSender.getId())) {
             throw new EntityValidationException("Cannot send an invite to yourself");
         }
+        // Send-time role gate: a registered recipient must be a SELLER, because
+        // accepting the invite makes them the seller. (An unregistered recipient
+        // is registered as a seller when they sign up via the link.)
+        if (recipient != null && recipient.getRole() != UserRole.SELLER) {
+            throw new EntityValidationException(
+                    "This person is registered as a buyer and can't sell on Alarina. You can "
+                            + "only send a transaction invite to a seller.");
+        }
 
         // MODE-CONDITIONAL validation — copied from
         // TransactionService.createTransaction so a send that passes here will
@@ -277,7 +298,7 @@ public class InviteService {
         invite.setIntent(InviteIntent.OFFER_TO_BUY);
         invite.setMessage(blankToNull(request.message()));
         invite.setStatus(InviteStatus.PENDING);
-        invite.setExpiresAt(Instant.now().plus(EXPIRY_HOURS, ChronoUnit.HOURS));
+        invite.setExpiresAt(Instant.now().plus(TRANSACTION_INVITE_EXPIRY_HOURS, ChronoUnit.HOURS));
 
         TransactionInvite saved = transactionInviteRepository.save(invite);
 
@@ -297,6 +318,7 @@ public class InviteService {
             if (invite.getMessage() != null) {
                 body.append(" Message: ").append(invite.getMessage());
             }
+            body.append(" Review it here: ").append(inviteUrl(saved.getToken()));
             notificationService.createInAppNotification(
                     recipient, "New Transaction Invite", body.toString());
         }
@@ -322,66 +344,117 @@ public class InviteService {
     }
 
     /**
-     * Recipient accepts a pending invite. Sender is notified.
-     * If the invite has expired, status is flipped to EXPIRED and an
-     * InvalidStateException is thrown.
+     * The bound recipient accepts a pending invite, which MATERIALISES the real
+     * transaction. In one transaction: re-check the gates (bound recipient, not
+     * expired, still PENDING, and the accepter must be a SELLER — an invite is an
+     * offer to buy, so the accepter becomes the seller), build a
+     * CreateTransactionRequest from the invite's stored deal, create the
+     * transaction through the normal path (buyer = the invite's sender, seller =
+     * the accepter), record seller consent for Local Dispatch so the accept
+     * won't be blocked, accept the transaction (INITIATED → ACCEPTED), and mark
+     * the invite ACCEPTED. Returns the created transaction so the caller can send
+     * the new seller to its detail page.
      */
     @Transactional(rollbackFor = Exception.class)
-    public TransactionInvite acceptInvite(Long inviteId, User accepter) {
-        TransactionInvite invite = transactionInviteRepository.findById(inviteId)
+    public Transaction acceptInvite(String token, User accepter, boolean sellerConsentGiven) {
+        TransactionInvite invite = transactionInviteRepository.findByToken(token)
                 .orElseThrow(() -> new EntityValidationException(
-                        "Invite not found: " + inviteId));
+                        "Invite not found for token"));
 
-        if (!invite.getRecipient().getId().equals(accepter.getId())) {
-            throw new AccessDeniedException("Only the recipient can accept this invite");
+        // Gate: only the bound recipient may accept.
+        if (invite.getRecipient() == null
+                || !invite.getRecipient().getId().equals(accepter.getId())) {
+            throw new AccessDeniedException("This invite isn't addressed to you.");
         }
+        // Gate: must still be pending.
         if (invite.getStatus() != InviteStatus.PENDING) {
             throw new InvalidStateException(
-                    "Invite can only be accepted from PENDING state. Current: " + invite.getStatus());
+                    "This invite can no longer be accepted (it's " + invite.getStatus() + ").");
         }
+        // Gate: read-time expiry — flip and refuse if it has aged out.
         if (invite.isExpired()) {
             invite.setStatus(InviteStatus.EXPIRED);
             transactionInviteRepository.save(invite);
-            throw new InvalidStateException("This invite has expired");
+            throw new InvalidStateException("This invite has expired.");
+        }
+        // Gate: the accepter must be a SELLER — accepting makes them the seller
+        // of the created transaction. (A registered buyer can't sell here.)
+        if (accepter.getRole() != UserRole.SELLER) {
+            throw new InvalidStateException(
+                    "Only a seller can accept a transaction invite. This invite asks you to "
+                            + "sell an item, which requires a seller account.");
         }
 
-        Instant now = Instant.now();
+        // Build the create request from the invite's stored deal. The invite's
+        // proposedAmount becomes the transaction's agreedAmount here — "proposed"
+        // while the invite was open, "agreed" now that the recipient has accepted
+        // and the deal is real. sellerId is the accepter (they become the seller).
+        CreateTransactionRequest createRequest = new CreateTransactionRequest(
+                accepter.getId(),
+                invite.getItemTitle(),
+                invite.getItemDescription(),
+                invite.getProposedAmount(),
+                invite.getDeliveryMode(),
+                invite.getDeliveryDeadline(),
+                invite.getDeliveryAddress(),
+                invite.getPickupType(),
+                invite.getPickupLocation());
+
+        // Create the real transaction through the normal path: buyer = the
+        // invite's sender, seller = the accepter. Lands in INITIATED.
+        Transaction tx = transactionService.createTransaction(invite.getSender(), createRequest);
+
+        // Local Dispatch: acceptTransaction refuses unless the seller has
+        // consented. The accepter agreed to the whole deal (delivery mode
+        // included) by accepting the invite, so record their consent now —
+        // through the guarded service method, on the INITIATED tx, before we
+        // accept. (The buyer consents later, post-acceptance, as normal.)
+        if (invite.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH) {
+            // The UI is never the guard: the seller must actively consent to
+            // Local Dispatch, checked here, not just by the form's checkbox.
+            if (!sellerConsentGiven) {
+                throw new InvalidStateException(
+                        "You must consent to Local Dispatch to accept this invite.");
+            }
+            transactionService.recordSellerDispatchConsent(tx.getId(), accepter);
+        }
+
+        // Accept the transaction (INITIATED → ACCEPTED), reusing the normal
+        // acceptance path — the same transition a seller uses in their console.
+        transactionService.acceptTransaction(tx.getId(), accepter);
+
+        // Mark the invite consumed.
         invite.setStatus(InviteStatus.ACCEPTED);
-        invite.setAcceptedAt(now);
-        TransactionInvite saved = transactionInviteRepository.save(invite);
+        invite.setAcceptedAt(Instant.now());
+        transactionInviteRepository.save(invite);
 
-        notificationService.createInAppNotification(
-                invite.getSender(),
-                "Invite Accepted",
-                invite.getRecipient().getFullName() + " accepted your transaction invite"
-                        + (invite.getItemTitle() != null ? " for \"" + invite.getItemTitle() + "\"" : "")
-                        + ". You can now create the transaction in your dashboard.");
-
-        log.info("Transaction invite accepted: id={}, recipientId={}, senderId={}",
-                saved.getId(), invite.getRecipient().getId(), invite.getSender().getId());
-        return saved;
+        log.info("Transaction invite accepted and materialised: inviteId={}, txId={}, "
+                        + "senderId={}, accepterId={}",
+                invite.getId(), tx.getId(), invite.getSender().getId(), accepter.getId());
+        return tx;
     }
 
     /**
-     * Recipient rejects a pending invite with an optional reason.
+     * The bound recipient declines a pending invite with an optional reason. The
+     * sender is notified. No transaction is created.
      */
     @Transactional(rollbackFor = Exception.class)
-    public TransactionInvite rejectInvite(Long inviteId, User rejecter, String reason) {
-        TransactionInvite invite = transactionInviteRepository.findById(inviteId)
+    public TransactionInvite declineInvite(String token, User recipient, String reason) {
+        TransactionInvite invite = transactionInviteRepository.findByToken(token)
                 .orElseThrow(() -> new EntityValidationException(
-                        "Invite not found: " + inviteId));
+                        "Invite not found for token"));
 
-        if (!invite.getRecipient().getId().equals(rejecter.getId())) {
-            throw new AccessDeniedException("Only the recipient can reject this invite");
+        if (invite.getRecipient() == null
+                || !invite.getRecipient().getId().equals(recipient.getId())) {
+            throw new AccessDeniedException("This invite isn't addressed to you.");
         }
         if (invite.getStatus() != InviteStatus.PENDING) {
             throw new InvalidStateException(
-                    "Invite can only be rejected from PENDING state. Current: " + invite.getStatus());
+                    "This invite can no longer be declined (it's " + invite.getStatus() + ").");
         }
 
-        Instant now = Instant.now();
         invite.setStatus(InviteStatus.REJECTED);
-        invite.setRejectedAt(now);
+        invite.setRejectedAt(Instant.now());
         invite.setRejectionReason(blankToNull(reason));
         TransactionInvite saved = transactionInviteRepository.save(invite);
 
@@ -398,9 +471,31 @@ public class InviteService {
         notificationService.createInAppNotification(
                 invite.getSender(), "Invite Declined", body.toString());
 
-        log.info("Transaction invite rejected: id={}, recipientId={}, senderId={}",
+        log.info("Transaction invite declined: inviteId={}, recipientId={}, senderId={}",
                 saved.getId(), invite.getRecipient().getId(), invite.getSender().getId());
         return saved;
+    }
+
+    /**
+     * Read-only helper for the landing page — resolve an invite by token with
+     * both parties fetched. Returns empty when the token matches nothing.
+     */
+    @Transactional(readOnly = true)
+    public Optional<TransactionInvite> findByTokenForLanding(String token) {
+        return transactionInviteRepository.findByToken(token);
+    }
+
+    /**
+     * Read-time expiry for the landing page — if a still-PENDING invite has aged
+     * past its deadline, flip it to EXPIRED. A no-op for any other state or a
+     * still-live invite. Its own transaction so the flip persists on a GET.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void markExpiredIfNeeded(TransactionInvite invite) {
+        if (invite.getStatus() == InviteStatus.PENDING && invite.isExpired()) {
+            invite.setStatus(InviteStatus.EXPIRED);
+            transactionInviteRepository.save(invite);
+        }
     }
 
     /**
@@ -425,5 +520,23 @@ public class InviteService {
 
     private String blankToNull(String s) {
         return (s == null || s.isBlank()) ? null : s.trim();
+    }
+
+    /**
+     * Build the shareable absolute URL for a transaction invite from its token,
+     * using the browser-facing base URL (the ngrok host in dev, the real domain
+     * in production) — the same mechanism the payment callbacks use.
+     */
+    public String inviteUrl(String token) {
+        return publicBaseUrl + "/invite/" + token;
+    }
+
+    /**
+     * A user's sent transaction invites, newest first — the buyer's sent-invites
+     * list.
+     */
+    @Transactional(readOnly = true)
+    public List<TransactionInvite> listSentBy(User sender) {
+        return transactionInviteRepository.findBySenderOrderByCreatedAtDesc(sender);
     }
 }
