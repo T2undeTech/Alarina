@@ -177,6 +177,7 @@ public class WebSecurityConfig {
                                 "/payments/*/callback",
                                 "/payments/*/platform-fee/callback"
                         ).permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/invite/*").permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .requestMatchers("/buyer/**").hasRole("BUYER")
                         .requestMatchers("/seller/**").hasRole("SELLER")

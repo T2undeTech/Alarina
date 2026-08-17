@@ -1,6 +1,7 @@
 package com.alarina.controller;
 
 import com.alarina.controller.dto.CreateTransactionRequest;
+import com.alarina.controller.dto.SendInviteRequest;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.CancellationRequest;
@@ -14,6 +15,7 @@ import com.alarina.security.UserPrincipal;
 import com.alarina.service.CancellationService;
 import com.alarina.service.DisputeService;
 import com.alarina.service.EscrowEngineService;
+import com.alarina.service.InviteService;
 import com.alarina.service.ReturnService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
@@ -63,6 +65,7 @@ public class BuyerController {
     private final com.alarina.web.TransactionBadgeHelper txBadge;
     private final com.alarina.service.RatingService ratingService;
     private final com.alarina.service.FraudReportService fraudReportService;
+    private final InviteService inviteService;
 
     public BuyerController(TransactionService transactionService,
                            UserRepository userRepository,
@@ -76,7 +79,8 @@ public class BuyerController {
                            com.alarina.service.RatingService ratingService,
                            com.alarina.service.FraudReportService fraudReportService,
                            com.alarina.repository.DeliveryConfirmationRepository deliveryConfirmationRepository,
-                           com.alarina.service.NotificationService notificationService) {
+                           com.alarina.service.NotificationService notificationService,
+                           InviteService inviteService) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
         this.feeService = feeService;
@@ -90,6 +94,7 @@ public class BuyerController {
         this.fraudReportService = fraudReportService;
         this.deliveryConfirmationRepository = deliveryConfirmationRepository;
         this.notificationService = notificationService;
+        this.inviteService = inviteService;
     }
 
     /** Bare /buyer → canonical dashboard URL. */
@@ -198,6 +203,111 @@ public class BuyerController {
             model.addAttribute("errorMessage", e.getMessage());
             return "buyer/transaction-new";
         }
+    }
+
+    // ── Transaction invites (send side) ───────────────────────────────────
+
+    /**
+     * Show the send-invite form. A buyer invites a specific person (by email or
+     * phone) into a transaction they define here; when the recipient accepts,
+     * the real transaction is created with both parties bound. KYC-gated, like
+     * creating a transaction directly.
+     */
+    @GetMapping("/invites/send")
+    public String sendInviteForm(@AuthenticationPrincipal UserPrincipal principal,
+                                 RedirectAttributes flash,
+                                 Model model) {
+        User buyer = principal.getUser();
+
+        if (buyer.getKycStatus() != KycStatus.VERIFIED) {
+            flash.addFlashAttribute("errorMessage",
+                    "You must complete KYC verification before sending a transaction invite.");
+            return "redirect:/buyer/dashboard";
+        }
+
+        model.addAttribute("user", buyer);
+        model.addAttribute("request", emptySendInviteRequest());
+        return "buyer/invite-send";
+    }
+
+    /**
+     * Submit the send-invite form. Validates the full deal (bean validation),
+     * then delegates to InviteService.sendInPlatformInvite, which enforces the
+     * buyer-only rule, the mode-conditional pickup/address rules (surfaced under
+     * the relevant field, like transaction creation), generates the token, and
+     * links the recipient if they already have an account. On success the buyer
+     * is taken to their sent-invites list, where the shareable link is shown.
+     */
+    @PostMapping("/invites/send")
+    public String sendInvite(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @ModelAttribute("request") SendInviteRequest request,
+            BindingResult bindingResult,
+            RedirectAttributes flash,
+            Model model) {
+
+        User buyer = principal.getUser();
+
+        if (buyer.getKycStatus() != KycStatus.VERIFIED) {
+            flash.addFlashAttribute("errorMessage",
+                    "You must complete KYC verification before sending a transaction invite.");
+            return "redirect:/buyer/dashboard";
+        }
+
+        if (bindingResult.hasErrors()) {
+            model.addAttribute("user", buyer);
+            return "buyer/invite-send";
+        }
+
+        try {
+            inviteService.sendInPlatformInvite(buyer, request);
+            flash.addFlashAttribute("successMessage",
+                    "Invite created. Share the link below with the person you want to "
+                            + "transact with — it's on your sent-invites list.");
+            return "redirect:/buyer/invites";
+        } catch (EntityValidationException e) {
+            model.addAttribute("user", buyer);
+            if (e.getField() != null) {
+                // Field-specific rule (e.g. the mode-conditional address/pickup
+                // rules from the service): show it under that input, matching the
+                // create-transaction flow. The rule stays defined once, in the service.
+                bindingResult.rejectValue(e.getField(), "invalid", e.getMessage());
+            } else {
+                model.addAttribute("errorMessage", e.getMessage());
+            }
+            return "buyer/invite-send";
+        } catch (InvalidStateException e) {
+            model.addAttribute("user", buyer);
+            model.addAttribute("errorMessage", e.getMessage());
+            return "buyer/invite-send";
+        }
+    }
+
+    /**
+     * The buyer's sent transaction invites, newest first, each with its
+     * shareable link (built by InviteService from the token). This is where the
+     * buyer copies the link to send after creating an invite.
+     */
+    @GetMapping("/invites")
+    public String sentInvites(@AuthenticationPrincipal UserPrincipal principal,
+                              Model model) {
+        User buyer = principal.getUser();
+        List<com.alarina.model.entity.TransactionInvite> invites =
+                inviteService.listSentBy(buyer);
+
+        // invite id → shareable URL, passed alongside the list (same pattern as
+        // buildOverlayMap for the dashboard) so the template does no URL assembly.
+        java.util.Map<Long, String> inviteUrls = new java.util.HashMap<>();
+        for (com.alarina.model.entity.TransactionInvite inv : invites) {
+            if (inv.getToken() != null) {
+                inviteUrls.put(inv.getId(), inviteService.inviteUrl(inv.getToken()));
+            }
+        }
+
+        model.addAttribute("user", buyer);
+        model.addAttribute("invites", invites);
+        model.addAttribute("inviteUrls", inviteUrls);
+        return "buyer/invites-sent";
     }
 
     @GetMapping("/transactions/{id}")
@@ -1008,6 +1118,13 @@ public class BuyerController {
 
     private static CreateTransactionRequest emptyRequest() {
         return new CreateTransactionRequest(null, "", "", null, null, null, "", null, "");
+    }
+
+    // Field order matches the SendInviteRequest record declaration exactly:
+    // recipientIdentifier, itemTitle, itemDescription, agreedAmount, deliveryMode,
+    // deliveryDeadline, deliveryAddress, pickupType, pickupLocation, message.
+    private static SendInviteRequest emptySendInviteRequest() {
+        return new SendInviteRequest("", "", "", null, null, null, "", null, "", "");
     }
 
     /**

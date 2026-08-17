@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{common/layout :: head('Transaction Invite')}"></head>
+<body class="bg-light">
+<div class="container py-5" style="max-width: 32rem;">
+    <div class="alarina-card p-4 text-center">
+        <i class="bi bi-envelope-paper display-4 text-alarina-gold"></i>
+        <h3 class="mt-3">You've been invited to a transaction</h3>
+        <p class="text-muted">
+            <span th:text="${senderName}">Someone</span> has invited you to sell
+            <strong th:text="${itemTitle}">an item</strong> on Alarina, a secure escrow
+            platform. Log in or create a seller account to review the full details and respond.
+        </p>
+        <div class="d-grid gap-2 mt-4">
+            <a th:href="@{/auth/login}" class="btn btn-alarina-primary">Log in to review</a>
+            <a th:href="@{'/auth/register'(invite=${token})}" class="btn btn-outline-secondary">
+                Create an account
+            </a>
+        </div>
+    </div>
+</div>
+</body>
+</html>

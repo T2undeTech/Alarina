@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{common/layout :: head('Transaction Invite')}"></head>
+<body class="bg-light">
+<div class="container py-5" style="max-width: 32rem;">
+    <div class="alarina-card p-4 text-center">
+        <i class="bi bi-check2-circle display-4 text-muted"></i>
+        <h3 class="mt-3">This invite has already been dealt with</h3>
+        <p class="text-muted">
+            It's currently <strong th:text="${invite.status}">STATUS</strong>. There's
+            nothing further to do here.
+        </p>
+        <a th:href="@{/}" class="btn btn-alarina-primary mt-2">Go to Alarina</a>
+    </div>
+</div>
+</body>
+</html>

@@ -36,6 +36,19 @@
         </span>
             </div>
 
+            <!-- Transaction-invite banner (when arriving via ?invite=...). The
+                 role is locked to Seller because accepting the invite makes this
+                 account the seller of the deal. -->
+            <div th:if="${invitedSeller}"
+                 class="alert alert-alarina-info d-flex align-items-center gap-2 mb-3">
+                <i class="bi bi-shop fs-5"></i>
+                <span class="small mb-0">
+          You've been invited to sell an item on Alarina. Create a seller account
+          below to review the deal and respond — the invitation will be waiting on
+          your Invitations page.
+        </span>
+            </div>
+
             <!-- Card -->
             <div class="card border-0 shadow-lg rounded-4">
                 <div class="card-body p-4">
@@ -57,6 +70,11 @@
                              hidden field re-renders itself on a failed submit. -->
                         <input type="hidden" name="token"
                                th:if="${param.token}" th:value="${param.token}">
+
+                        <!-- Preserve the transaction-invite token (?invite=) the
+                             same way, so it survives a failed submit. -->
+                        <input type="hidden" name="invite"
+                               th:if="${param.invite}" th:value="${param.invite}">
 
                         <div class="mb-3">
                             <label class="form-label fw-semibold">Full Name</label>
@@ -110,7 +128,20 @@
                                  th:if="${#fields.hasErrors('password')}" th:errors="*{password}">Password error</div>
                         </div>
 
-                        <div class="mb-4">
+                        <!-- Role selection. For an invited seller the choice is
+                             locked to Seller (shown as a read-only note); the
+                             server also forces SELLER, so this is display only. -->
+                        <div class="mb-4" th:if="${invitedSeller}">
+                            <label class="form-label fw-semibold">Account type</label>
+                            <div class="d-flex align-items-center gap-2 p-2 border rounded bg-light">
+                                <i class="bi bi-shop text-alarina-navy"></i>
+                                <span class="fw-semibold text-alarina-navy">Seller</span>
+                                <span class="text-muted small ms-1">— set by your invitation</span>
+                            </div>
+                            <input type="hidden" th:field="*{role}">
+                        </div>
+
+                        <div class="mb-4" th:unless="${invitedSeller}">
                             <label class="form-label fw-semibold">I want to</label>
                             <div class="d-flex gap-3">
                                 <div class="form-check form-check-inline">

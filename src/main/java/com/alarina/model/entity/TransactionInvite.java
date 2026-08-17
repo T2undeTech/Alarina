@@ -1,7 +1,9 @@
 package com.alarina.model.entity;
 
+import com.alarina.model.enums.DeliveryMode;
 import com.alarina.model.enums.InviteIntent;
 import com.alarina.model.enums.InviteStatus;
+import com.alarina.model.enums.PickupType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -18,6 +20,7 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * An in-platform transaction invitation from one registered user to
@@ -40,21 +43,67 @@ public class TransactionInvite {
     @JoinColumn(name = "sender_id", nullable = false)
     private User sender;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "recipient_id", nullable = false)
+    /**
+     * The recipient, once known. NULLABLE by design: a token-based invite
+     * link may be opened by someone who has no account yet — they sign up
+     * first, and the new account is bound here at that point. For an invite
+     * sent to an already-registered user, this is set at creation.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "recipient_id")
     private User recipient;
 
     /** What the sender typed to locate the recipient (email or phone). Stored for audit. */
     @Column(name = "recipient_identifier", nullable = false, length = 100)
     private String recipientIdentifier;
 
+    /**
+     * The unique token embedded in the shareable invite URL. Nullable at the
+     * column level (ddl-auto can't retrofit NOT NULL onto existing rows), but
+     * always set for invites created from this feature forward. Unique so a
+     * token resolves to exactly one invite.
+     */
+    @Column(name = "token", unique = true, length = 100)
+    private String token;
+
     /** Optional preview of the item the sender wants to transact for. */
     @Column(name = "item_title", length = 200)
     private String itemTitle;
 
-    /** Optional proposed transaction amount. */
+    /** Optional proposed transaction amount. Mapped to the transaction's
+     *  agreedAmount when the invite is accepted (proposed until accepted,
+     *  agreed after — the mapping at acceptance IS that transition). */
     @Column(name = "proposed_amount", precision = 15, scale = 2)
     private BigDecimal proposedAmount;
+
+    /** Full item description carried into the transaction at acceptance.
+     *  Nullable at the column level (ddl-auto), but required by the send form
+     *  for invites created from this feature forward. */
+    @Column(name = "item_description", length = 2000)
+    private String itemDescription;
+
+    /** Delivery mode for the transaction created at acceptance. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "delivery_mode", length = 20)
+    private DeliveryMode deliveryMode;
+
+    /** Delivery deadline for the transaction created at acceptance. */
+    @Column(name = "delivery_deadline")
+    private LocalDate deliveryDeadline;
+
+    /** Delivery address — required (at send time) for courier and
+     *  local-dispatch modes; null for pickup. */
+    @Column(name = "delivery_address", length = 500)
+    private String deliveryAddress;
+
+    /** Pickup type (STORE/MEETUP) — set only when deliveryMode is PICKUP. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pickup_type", length = 20)
+    private PickupType pickupType;
+
+    /** Pickup location — set only when deliveryMode is PICKUP. */
+    @Column(name = "pickup_location", length = 500)
+    private String pickupLocation;
 
     /** Which side the sender wants to play in the resulting transaction. */
     @Enumerated(EnumType.STRING)
@@ -151,4 +200,25 @@ public class TransactionInvite {
 
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+
+    public String getToken() { return token; }
+    public void setToken(String token) { this.token = token; }
+
+    public String getItemDescription() { return itemDescription; }
+    public void setItemDescription(String itemDescription) { this.itemDescription = itemDescription; }
+
+    public DeliveryMode getDeliveryMode() { return deliveryMode; }
+    public void setDeliveryMode(DeliveryMode deliveryMode) { this.deliveryMode = deliveryMode; }
+
+    public LocalDate getDeliveryDeadline() { return deliveryDeadline; }
+    public void setDeliveryDeadline(LocalDate deliveryDeadline) { this.deliveryDeadline = deliveryDeadline; }
+
+    public String getDeliveryAddress() { return deliveryAddress; }
+    public void setDeliveryAddress(String deliveryAddress) { this.deliveryAddress = deliveryAddress; }
+
+    public PickupType getPickupType() { return pickupType; }
+    public void setPickupType(PickupType pickupType) { this.pickupType = pickupType; }
+
+    public String getPickupLocation() { return pickupLocation; }
+    public void setPickupLocation(String pickupLocation) { this.pickupLocation = pickupLocation; }
 }

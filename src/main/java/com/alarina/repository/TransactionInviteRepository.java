@@ -22,6 +22,15 @@ public interface TransactionInviteRepository extends JpaRepository<TransactionIn
     @EntityGraph(attributePaths = {"sender", "recipient"})
     List<TransactionInvite> findBySenderOrderByCreatedAtDesc(User sender);
 
+    /** True if a transaction-invite already holds this token — the uniqueness
+     *  check for token generation (separate namespace from referral links). */
+    boolean existsByToken(String token);
+
+    /** Resolve an invite by its shareable token, eagerly fetching both parties —
+     *  the token landing page needs them. */
+    @EntityGraph(attributePaths = {"sender", "recipient"})
+    Optional<TransactionInvite> findByToken(String token);
+
     /** Override findById to eagerly fetch both parties — accept/reject flow needs them. */
     @EntityGraph(attributePaths = {"sender", "recipient"})
     @Override

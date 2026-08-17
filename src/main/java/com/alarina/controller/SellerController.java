@@ -12,6 +12,7 @@ import com.alarina.service.CancellationService;
 import com.alarina.service.DisputeService;
 import com.alarina.service.ReturnService;
 import com.alarina.service.TransactionFeeService;
+import com.alarina.service.InviteService;
 import com.alarina.service.TransactionService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
@@ -66,6 +67,7 @@ public class SellerController {
     private final com.alarina.web.TransactionBadgeHelper txBadge;
     private final com.alarina.service.RatingService ratingService;
     private final com.alarina.service.FraudReportService fraudReportService;
+    private final InviteService inviteService;
 
     public SellerController(TransactionService transactionService,
                             TransactionFeeService feeService,
@@ -80,7 +82,8 @@ public class SellerController {
                             com.alarina.repository.DeliveryConfirmationRepository deliveryConfirmationRepository,
                             com.alarina.repository.ReturnRequestRepository returnRequestRepository,
                             com.alarina.repository.UserRepository userRepository,
-                            com.alarina.service.NotificationService notificationService) {
+                            com.alarina.service.NotificationService notificationService,
+                            InviteService inviteService) {
         this.transactionService = transactionService;
         this.feeService = feeService;
         this.escrowEngineService = escrowEngineService;
@@ -95,12 +98,38 @@ public class SellerController {
         this.returnRequestRepository = returnRequestRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
+        this.inviteService = inviteService;
     }
 
     /** Bare /seller → canonical dashboard URL. */
     @GetMapping
     public String sellerRoot() {
         return "redirect:/seller/dashboard";
+    }
+
+    /**
+     * The seller's received transaction invites (pending), newest first. Each
+     * links to its review page, where the seller accepts or declines. This is
+     * where an invite notification brings them.
+     */
+    @GetMapping("/invites")
+    public String receivedInvites(@AuthenticationPrincipal UserPrincipal principal,
+                                  Model model) {
+        User seller = principal.getUser();
+        List<com.alarina.model.entity.TransactionInvite> invites =
+                inviteService.listInbox(seller);
+
+        java.util.Map<Long, String> inviteUrls = new java.util.HashMap<>();
+        for (com.alarina.model.entity.TransactionInvite inv : invites) {
+            if (inv.getToken() != null) {
+                inviteUrls.put(inv.getId(), inviteService.inviteUrl(inv.getToken()));
+            }
+        }
+
+        model.addAttribute("user", seller);
+        model.addAttribute("invites", invites);
+        model.addAttribute("inviteUrls", inviteUrls);
+        return "seller/invites";
     }
 
     @GetMapping("/dashboard")
