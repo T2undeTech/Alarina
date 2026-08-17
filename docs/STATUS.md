@@ -863,3 +863,128 @@ BEFORE this code boots there — otherwise the app maps to a table that no longe
 exists and ddl-auto creates a fresh empty `invite_links` alongside the real data.
 This is now the second manual pre-boot DB step owed at the next prod deploy,
 alongside the SELLER_PLATFORM_FEE enum migration recorded above.
+
+## Login "Bad Request" after logout — FIXED + MERGED
+
+Branch: fix/login-csrf-graceful-failure (merged to main, PR #57).
+
+Logging out cleared the CSRF cookie, but the login page that logout redirects to
+could still be holding a CSRF token minted before the wipe. Submitting that stale
+form failed the CSRF check and the browser showed a bare "Bad Request"; a reload
+re-synced the token, which is why it looked intermittent. Root cause: the logout
+handler was expiring the XSRF-TOKEN cookie. A CSRF token is an anti-forgery value,
+not a credential, so persisting it across logout is safe — and wiping it only
+desynced the just-rendered form from the cookie. Token rotation was already off
+(NullAuthenticatedSessionStrategy), so the wipe was not complementing any rotation;
+it simply contradicted the stateless design.
+
+Fix (two edits in WebSecurityConfig + one template alert): removed the XSRF-TOKEN
+wipe from the logout handler (the JWT auth cookie is still cleared, as it must be);
+added a narrowly-scoped AccessDeniedHandler that, for a CsrfException on the
+POST /auth/login path ALONE, redirects to /auth/login?expired=true with a friendly
+"your sign-in page had gone stale" notice — every other access-denied case keeps
+today's 403. login.html shows the notice on ?expired=true. Verified: normal login
+OK; repeated logout->login with no Bad Request; a manufactured mismatch (delete the
+XSRF-TOKEN cookie, submit) redirects gracefully; a logged-in buyer hitting /seller/**
+still gets the normal 403 (the handler did not overreach).
+
+Code-only, no schema change, nothing owed at deploy.
+
+NOTE (separate, still OPEN): a DIFFERENT "Bad Request" was later observed on an
+authenticated GET to /buyer/dashboard (status 400, GET not POST, so NOT a CSRF
+failure — GETs skip CSRF). The request carried a large Cookie header (alarina_jwt
+JWT + JSESSIONID + XSRF-TOKEN). Working hypothesis: a cookie/header-size or
+malformed-header rejection at the container level, possibly aggravated by the stray
+JSESSIONID (which should not exist under STATELESS — likely ngrok's interstitial,
+not app session state). Intermittent, reload-fixable, unrelated to the invite work.
+Own branch when tackled; first step is the Tomcat/IntelliJ log line at the moment of
+the 400 (it names the reason), then check maxHttpHeaderSize and the JSESSIONID
+source. Registered here so it is not lost.
+
+## Transaction Invite feature — COMPLETE + MERGED
+
+Branch: feature/transaction-invite (backend rework, seller-accept materialisation,
+unregistered signup-binding, and a KYC gate on acceptance — merged).
+
+A buyer can invite a specific counterparty (by email or phone) into a deal that is
+created only when the invited person accepts. Distinct from the referral link
+(?token=, which brings a new person to the platform generally); this invite
+(?invite=) carries a specific deal and materialises it on acceptance. The two are
+deliberately separate and never share a token.
+
+**What shipped:**
+- The invite carries the full deal (item, amount, delivery mode + address,
+  deadline, message). On acceptance the real transaction is created through the
+  normal createTransaction path with buyer = the sender and seller = the accepter,
+  runs INITIATED -> ACCEPTED, and the invite's proposedAmount becomes the
+  transaction's agreedAmount. An accepted invite becomes an ordinary transaction
+  with nothing special bolted on. Declining notifies the sender and creates nothing.
+- The public landing page (GET /invite/{token}, permitAll for GET only) forks by
+  viewer: logged-out -> a short summary + login/sign-up CTAs; not-the-recipient ->
+  "not for you"; the invited seller -> the review page (accept/decline). Invites
+  expire 24h after creation, checked when the link is opened (read-time, no sweep).
+- For LOCAL_DISPATCH the review page requires a consent tick before the Accept
+  button enables, AND the server refuses acceptance without that consent, so the
+  delivery mode cannot be accepted unconsented (UI is never the sole guard).
+- Sellers reach invites from an Invitations page in the sidebar; buyers get
+  separate Send Invite (the form) and Sent Invites (the list, with each invite's
+  shareable link + copy button) links.
+- Unregistered recipient: an invite to an email/phone with no account travels with
+  recipient_id NULL. That person can sign up THROUGH the link (?invite=): the account
+  is forced to SELLER (accepting makes them the seller), and is bound to the invite
+  ONLY if the email/phone they register with matches the recipientIdentifier — a
+  different address registers normally and leaves the invite unclaimed; a stale/used/
+  fake token forces nothing and binds nothing. The same identifier match also runs as
+  a late-bind when an already-logged-in person opens a link addressed to an identifier
+  they later registered independently. The match rule (trim both sides; email
+  case-insensitive; phone trimmed) lives in ONE shared helper used by both the signup
+  bind and the late-bind, so it cannot drift.
+- Send-time and accept-time SELLER checks: a registered recipient must be a seller at
+  send time; acceptance re-checks the accepter is a seller (a bound BUYER can VIEW the
+  review page but acceptance is refused with "only a seller can accept" — bind is
+  identity-based, the accept gate is role-based, and the two are correctly separate).
+- KYC gate on acceptance: the service (validateBothKycVerified, called by
+  validateAll inside createTransaction) already refused to create a transaction
+  unless BOTH parties are VERIFIED — so an unverified seller could never actually
+  accept. Made that graceful and clear: the review page shows a "verify your account"
+  prompt with a Verify-now link (to /kyc/submit) instead of an Accept button when the
+  viewer is unverified, and the accept POST redirects an unverified accepter to the
+  verification form rather than surfacing the raw validation error. Decline stays
+  available to an unverified viewer. No service change — the guard was already there.
+
+**Verified end to end (live, via ngrok):** registered-recipient accept -> transaction
+materialises (STANDARD_COURIER and LOCAL_DISPATCH with seller_dispatch_consented=1);
+decline; the logged-out/not-for-you/review landing forks; unregistered signup with a
+MATCHING email -> forced seller + bound + invite in inbox -> (verify -> admin approve)
+-> accept -> materialises; NON-matching signup -> registers, invite stays NULL/unclaimed;
+garbage ?invite= -> normal form both roles; late-bind BOTH flavors (seller-registered
+match -> bound -> accept works; buyer-registered match -> bound, review shows, accept
+refused). DB-confirmed recipient_id populates on bind and stays NULL when unmatched.
+
+**!! DEPLOY-RUNBOOK — third manual pre-boot DB step (no Flyway; ddl-auto=update does
+NOT relax an existing NOT NULL constraint):** an unregistered recipient's invite stores
+recipient_id NULL, so the column must be nullable. Done by hand in dev; owed on prod
+BEFORE this code boots:
+
+    ALTER TABLE transaction_invites MODIFY recipient_id BIGINT NULL;
+
+This is the THIRD manual pre-boot step owed at the next prod deploy, joining the two
+already recorded above: the SELLER_PLATFORM_FEE payments-enum migration (Phase 7 fee
+restructure section) and the invite_links -> referral_links table rename (InviteLink
+rename section). All three must run, in any order relative to each other, before the
+new code boots on prod.
+
+**Register (deferred, no code change):**
+- Sent-invites "registered / not yet registered" badge reflects the invite's BIND
+  state, not live account existence: an invite to an address that later registers
+  independently (but has not yet opened the link to late-bind) still shows "not
+  registered." Technically correct (the invite is not linked to that account yet) but
+  arguably misleading to the sender. Consider a live lookup vs. leaving it as bind-state.
+  Design decision, not a bug.
+- Automatic invite EMAIL to unregistered recipients: currently the buyer copies the
+  link and shares it out-of-band (WhatsApp/SMS/etc.); registered recipients get an
+  in-app notification. Whether to also send the link by email (the Mailtrap mailer is
+  wired) is an enhancement, not a gap.
+- The referral register banner (?token=) mislabels the referral link as a "transaction
+  invite" in its wording — a pre-existing referral-flow copy bug, out of scope here.
+  Fix on the referral branch.
