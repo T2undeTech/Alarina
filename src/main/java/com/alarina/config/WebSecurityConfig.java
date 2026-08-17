@@ -106,6 +106,26 @@ public class WebSecurityConfig {
                         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
                         .ignoringRequestMatchers("/webhooks/**")
                 )
+                .exceptionHandling(ex -> ex
+                        // A CSRF failure on the login POST is almost always a stale
+                        // form (its token no longer matches the cookie) rather than an
+                        // attack — send the user back to a fresh login with a friendly
+                        // notice instead of a raw 403/400. EVERY other access-denied
+                        // case keeps today's behaviour (a 403), so this doesn't soften
+                        // authorization anywhere else.
+                        .accessDeniedHandler((request, response, accessDeniedException) -> {
+                            boolean staleLoginCsrf =
+                                    accessDeniedException instanceof
+                                            org.springframework.security.web.csrf.CsrfException
+                                            && "POST".equalsIgnoreCase(request.getMethod())
+                                            && "/auth/login".equals(request.getServletPath());
+                            if (staleLoginCsrf) {
+                                response.sendRedirect("/auth/login?expired=true");
+                            } else {
+                                response.sendError(jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN);
+                            }
+                        })
+                )
                 .headers(headers -> headers
                         // Referrer-Policy: send origin (scheme+host) but not the full
                         // path off-site, so internal URLs with ids don't leak in Referer.
@@ -187,13 +207,15 @@ public class WebSecurityConfig {
                             jwt.setAttribute("SameSite", "Lax");
                             response.addCookie(jwt);
 
-                            // Expire the CSRF cookie too, so the next login
-                            // starts with a fresh token. Prevents stale tokens
-                            // from poisoning the next session.
-                            Cookie xsrf = new Cookie("XSRF-TOKEN", "");
-                            xsrf.setPath("/");
-                            xsrf.setMaxAge(0);
-                            response.addCookie(xsrf);
+                            // The CSRF cookie is deliberately NOT expired here. A
+                            // CSRF token is an anti-forgery value, not a credential,
+                            // so it's safe to persist across logout — and wiping it
+                            // was actively harmful: it left the just-rendered login
+                            // form carrying a token whose cookie had been deleted, so
+                            // a submit failed CSRF and returned a raw 400. Letting the
+                            // token persist keeps the form and cookie in sync. (Token
+                            // rotation is already off via NullAuthenticatedSessionStrategy,
+                            // so there was no rotation for the wipe to complement.)
                         })
                         .permitAll()
                 )
