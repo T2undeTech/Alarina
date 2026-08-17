@@ -73,6 +73,13 @@
                         <i class="bi bi-info-circle-fill"></i>
                         <span>Your email was changed. Please sign in with your new email.</span>
                     </div>
+                    <!-- Stale sign-in page: the form's CSRF token no longer matched the
+                         cookie (e.g. it sat open across a logout). Ask them to retry. -->
+                    <div th:if="${param.expired}"
+                         class="alert alert-alarina-info d-flex align-items-center gap-2 py-2">
+                        <i class="bi bi-arrow-clockwise"></i>
+                        <span>Your sign-in page had gone stale — please sign in again.</span>
+                    </div>
 
                     <!-- Flash success (e.g. from successful registration) -->
                     <div th:if="${successMessage}"
