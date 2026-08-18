@@ -101,6 +101,14 @@
                     </a>
                 </li>
 
+                <!-- Referrals: any signed-in user can invite people to join
+                     Alarina, so this sits outside the role-specific sections. -->
+                <li class="nav-item">
+                    <a th:href="@{/referrals}" class="nav-link app-nav-link"
+                       th:classappend="${active == 'referrals'} ? 'active'">
+                        <i class="bi bi-people me-2"></i>Refer a Friend
+                    </a>
+                </li>
                 <li class="nav-item">
                     <a th:href="@{/notifications}" class="nav-link app-nav-link"
                        th:classappend="${active == 'notifications'} ? 'active'">

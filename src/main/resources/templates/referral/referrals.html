@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{common/layout :: head('Refer a Friend')}"></head>
+<body class="bg-light">
+
+<div th:replace="~{common/app-shell :: shell('referrals')}"></div>
+
+<div class="page-wide">
+
+    <div th:replace="~{common/flash :: messages}"></div>
+
+    <div class="page-title-bar mb-4">
+        <h2><i class="bi bi-people me-2"></i>Refer a Friend</h2>
+        <p class="text-white-50 mb-0">
+            Invite people to join Alarina. Generate a link, share it however you
+            like, and you'll be notified when someone signs up through it.
+        </p>
+    </div>
+
+    <!-- Generate a new referral link -->
+    <div class="alarina-card p-4 mb-4">
+        <form th:action="@{/referrals/generate}" method="post">
+            <label for="note" class="form-label fw-bold">
+                Note <span class="text-muted fw-normal">(optional)</span>
+            </label>
+            <textarea id="note" name="note" class="form-control mb-3"
+                      rows="2" maxlength="500"
+                      placeholder="A note to remind you who this link is for — e.g. 'For my cousin Ada'. Only you see this."></textarea>
+            <div class="d-flex justify-content-end">
+                <button type="submit" class="btn btn-alarina-primary">
+                    <i class="bi bi-link-45deg me-1"></i>Generate Referral Link
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Existing referral links -->
+    <div th:if="${referrals.isEmpty()}" class="alarina-card p-5 text-center">
+        <i class="bi bi-people fs-1 text-muted d-block mb-3"></i>
+        <p class="text-muted mb-0">
+            You haven't created any referral links yet. Generate one above to invite
+            someone to Alarina.
+        </p>
+    </div>
+
+    <div th:unless="${referrals.isEmpty()}">
+        <div th:each="r : ${referrals}" class="alarina-card p-4 mb-3">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <div>
+                    <span th:if="${r.note}" class="fw-semibold" th:text="${r.note}">Note</span>
+                    <span th:unless="${r.note}" class="text-muted fst-italic">No note</span>
+                </div>
+                <!-- Status: Joined (used), Expired (past expiry, unused), or Pending. -->
+                <span th:if="${r.used}"
+                      class="badge bg-success-subtle text-success-emphasis">Joined</span>
+                <span th:if="${!r.used and r.expired}"
+                      class="badge bg-secondary-subtle text-secondary-emphasis">Expired</span>
+                <span th:if="${!r.used and !r.expired}"
+                      class="badge bg-warning-subtle text-warning-emphasis">Pending</span>
+            </div>
+
+            <!-- Shareable link + copy button (same pattern as sent-invites). -->
+            <div class="d-flex align-items-center gap-2 bg-light rounded p-2">
+                <code class="flex-grow-1 text-break small"
+                      th:text="${referralUrls.get(r.id)}"
+                      th:id="'referral-url-' + ${r.id}">https://…</code>
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary flex-shrink-0"
+                        th:attr="data-url=${referralUrls.get(r.id)}"
+                        onclick="copyReferralLink(this)">
+                    <i class="bi bi-clipboard me-1"></i>Copy
+                </button>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<div th:replace="~{common/app-shell :: shell-close}"></div>
+<div th:replace="~{common/layout :: scripts}"></div>
+
+<script>
+    function copyReferralLink(btn) {
+        const url = btn.getAttribute('data-url');
+        const restore = () => { btn.innerHTML = '<i class="bi bi-clipboard me-1"></i>Copy'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(() => {
+                btn.innerHTML = '<i class="bi bi-check2 me-1"></i>Copied';
+                setTimeout(restore, 1500);
+            }).catch(() => {
+                btn.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>Copy failed';
+                setTimeout(restore, 1500);
+            });
+        } else {
+            btn.innerHTML = '<i class="bi bi-exclamation-triangle me-1"></i>Select the text';
+            setTimeout(restore, 1500);
+        }
+    }
+</script>
+
+</body>
+</html>
