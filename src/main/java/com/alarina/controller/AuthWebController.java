@@ -128,7 +128,7 @@ public class AuthWebController {
 
             // Referral link (?token=): consume it to credit the referrer. Never throws.
             if (referralToken != null && !referralToken.isBlank()) {
-                inviteService.processExternalInviteOnSignup(referralToken, newUser);
+                inviteService.processReferralOnSignup(referralToken, newUser);
             }
 
             // Transaction invite (?invite=): bind this account to the invite if it

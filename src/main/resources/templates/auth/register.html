@@ -26,13 +26,16 @@
                 <p class="text-white-50">Create your secure escrow account</p>
             </div>
 
-            <!-- Invite link banner (when arriving via ?token=...) -->
+            <!-- Referral link banner (when arriving via ?token=...). This is a
+                 referral — a "come join Alarina" link that credits the person who
+                 shared it — NOT a transaction invite (?invite=), which carries a
+                 specific deal. Wording kept accordingly. -->
             <div th:if="${param.token}"
                  class="alert alert-alarina-info d-flex align-items-center gap-2 mb-3">
-                <i class="bi bi-link-45deg fs-5"></i>
+                <i class="bi bi-people fs-5"></i>
                 <span class="small mb-0">
-          You arrived via a transaction invite link. Your account will be linked
-          to that transaction once you complete registration.
+          You've been invited to join Alarina. Create your account below to get
+          started. The person who referred you will be notified once you sign up.
         </span>
             </div>
 

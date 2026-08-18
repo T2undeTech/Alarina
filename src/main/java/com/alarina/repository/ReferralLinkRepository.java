@@ -19,4 +19,7 @@ public interface ReferralLinkRepository extends JpaRepository<ReferralLink, Long
 
     /** All invite links created by a given user. */
     List<ReferralLink> findByInviter(User inviter);
+
+    /** A user's referral links, newest first — for their Refer-a-friend page. */
+    List<ReferralLink> findByInviterOrderByCreatedAtDesc(User inviter);
 }

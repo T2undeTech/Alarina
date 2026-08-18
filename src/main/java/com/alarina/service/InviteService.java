@@ -46,8 +46,10 @@ public class InviteService {
 
     private static final Logger log = LoggerFactory.getLogger(InviteService.class);
 
-    /** How long a referral link stays valid after creation. */
-    private static final int EXPIRY_HOURS = 72;
+    /** How long a referral link stays valid after creation. A referral is a
+     *  single-use "come join Alarina" link, not time-sensitive like a specific
+     *  deal - so it lives far longer than a transaction invite. */
+    private static final int REFERRAL_LINK_EXPIRY_HOURS = 720; // 30 days
     /** How long a transaction invite stays valid after creation. Shorter than a
      *  referral link — a deal offer shouldn't sit open indefinitely. */
     private static final int TRANSACTION_INVITE_EXPIRY_HOURS = 24;
@@ -83,7 +85,7 @@ public class InviteService {
     // ── External invite link generation ────────────────────────────────
 
     /**
-     * Generate a fresh single-use invite link for the given user.
+     * Generate a fresh single-use referral link for the given user.
      *
      * <p>Token: 32 hex chars from 16 SecureRandom bytes - a full
      * 128 bits of entropy. A defensive 5-attempt loop guards against
@@ -99,22 +101,40 @@ public class InviteService {
                 .orElseThrow(() -> new EntityValidationException(
                         "Inviter not found: " + inviter.getId()));
 
-        String token = generateUniqueToken();
+        String token = generateUniqueReferralToken();
 
         ReferralLink link = new ReferralLink();
         link.setInviter(managedInviter);
         link.setToken(token);
         link.setNote(note != null && !note.isBlank() ? note.trim() : null);
         link.setUsed(false);
-        link.setExpiresAt(Instant.now().plus(EXPIRY_HOURS, ChronoUnit.HOURS));
+        link.setExpiresAt(Instant.now().plus(REFERRAL_LINK_EXPIRY_HOURS, ChronoUnit.HOURS));
 
         ReferralLink saved = referralLinkRepository.save(link);
-        log.info("Invite link generated: id={}, inviterId={}, expiresAt={}",
+        log.info("Referral link generated: id={}, inviterId={}, expiresAt={}",
                 saved.getId(), managedInviter.getId(), saved.getExpiresAt());
         return saved;
     }
 
-    private String generateUniqueToken() {
+    /**
+     * The full shareable URL for a referral token — the sign-up page carrying
+     * the token, which credits the referrer when a new person registers through
+     * it. Built from the same public base URL the transaction-invite links use.
+     */
+    public String referralUrl(String token) {
+        return publicBaseUrl + "/auth/register?token=" + token;
+    }
+
+    /**
+     * All referral links a user has generated, newest first — for their
+     * "Refer a friend" page. Read-only; wraps the repository ordering query.
+     */
+    @Transactional(readOnly = true)
+    public List<ReferralLink> listReferralsBy(User inviter) {
+        return referralLinkRepository.findByInviterOrderByCreatedAtDesc(inviter);
+    }
+
+    private String generateUniqueReferralToken() {
         for (int attempt = 0; attempt < 5; attempt++) {
             byte[] raw = new byte[TOKEN_BYTES];
             TOKEN_RNG.nextBytes(raw);
@@ -122,10 +142,10 @@ public class InviteService {
             if (referralLinkRepository.findByToken(token).isEmpty()) {
                 return token;
             }
-            log.warn("Token collision on attempt {} - retrying", attempt);
+            log.warn("Referral token collision on attempt {} - retrying", attempt);
         }
         throw new IllegalStateException(
-                "Failed to generate a unique invite token after 5 attempts");
+                "Failed to generate a unique referral token after 5 attempts");
     }
 
     /**
@@ -151,33 +171,33 @@ public class InviteService {
 
     /**
      * Called from AuthController.register when the registration came
-     * via an invite link. Marks the link used, sets usedAt, and
-     * notifies the inviter.
+     * via a referral link. Marks the link used, sets usedAt, and
+     * notifies the referrer.
      *
-     * <p>Designed to NEVER throw — invite processing must not break
+     * <p>Designed to NEVER throw — referral processing must not break
      * registration. Invalid/expired/already-used tokens are logged
      * and silently ignored.
      */
     @Transactional(rollbackFor = Exception.class)
-    public void processExternalInviteOnSignup(String token, User newUser) {
+    public void processReferralOnSignup(String token, User newUser) {
         if (token == null || token.isBlank()) {
             return;
         }
         Optional<ReferralLink> opt = referralLinkRepository.findByToken(token);
         if (opt.isEmpty()) {
-            log.info("Invite token not recognized — newUserId={}, token={}",
+            log.info("Referral token not recognized — newUserId={}, token={}",
                     newUser.getId(), maskToken(token));
             return;
         }
         ReferralLink link = opt.get();
 
         if (link.isUsed()) {
-            log.info("Invite link already used — linkId={}, originallyUsedAt={}, newUserId={}",
+            log.info("Referral link already used — linkId={}, originallyUsedAt={}, newUserId={}",
                     link.getId(), link.getUsedAt(), newUser.getId());
             return;
         }
         if (Instant.now().isAfter(link.getExpiresAt())) {
-            log.info("Invite link expired — linkId={}, expiresAt={}, newUserId={}",
+            log.info("Referral link expired — linkId={}, expiresAt={}, newUserId={}",
                     link.getId(), link.getExpiresAt(), newUser.getId());
             return;
         }
@@ -188,16 +208,19 @@ public class InviteService {
         referralLinkRepository.save(link);
 
         StringBuilder body = new StringBuilder();
+        // Only the new user's NAME — deliberately NOT their email. The referrer
+        // has a legitimate interest in knowing who joined via their link, but the
+        // new user didn't consent to sharing their contact details with whoever's
+        // link they clicked; the name serves the notice without leaking the email.
         body.append(newUser.getFullName())
-                .append(" (").append(newUser.getEmail())
-                .append(") just joined Alarina via your invite link!");
+                .append(" just joined Alarina via your referral link!");
         if (link.getNote() != null && !link.getNote().isBlank()) {
             body.append(" Note: ").append(link.getNote());
         }
         notificationService.createInAppNotification(
-                link.getInviter(), "Invite Accepted", body.toString());
+                link.getInviter(), "Someone joined via your referral", body.toString());
 
-        log.info("Invite link consumed: linkId={}, inviterId={}, newUserId={}, usedAt={}",
+        log.info("Referral link consumed: linkId={}, inviterId={}, newUserId={}, usedAt={}",
                 link.getId(), link.getInviter().getId(), newUser.getId(), now);
     }
 
@@ -519,7 +542,7 @@ public class InviteService {
     /**
      * Bind a newly-registered account to a transaction invite, called from
      * registration when the person arrived via an invite link. Mirrors
-     * processExternalInviteOnSignup's contract: it must NEVER throw — a failure
+     * processReferralOnSignup's contract: it must NEVER throw — a failure
      * here must not break registration — so every problem is logged and ignored.
      *
      * <p>The account is bound only if it's the intended recipient: the new
