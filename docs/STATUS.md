@@ -985,6 +985,84 @@ new code boots on prod.
   link and shares it out-of-band (WhatsApp/SMS/etc.); registered recipients get an
   in-app notification. Whether to also send the link by email (the Mailtrap mailer is
   wired) is an enhancement, not a gap.
-- The referral register banner (?token=) mislabels the referral link as a "transaction
-  invite" in its wording — a pre-existing referral-flow copy bug, out of scope here.
-  Fix on the referral branch.
+- [RESOLVED on feature/referral-invites] The referral register banner (?token=)
+  mislabelled the referral link as a "transaction invite" — fixed as Slice 3 of the
+  referral sending-side branch (see the Referral section below).
+
+## Referral sending side — COMPLETE + MERGED
+
+Branch: feature/referral-invites (merged).
+
+The referral feature's backend (generateReferralLink, the signup-time consume)
+existed but was DEAD — no UI or endpoint called it, so no user could actually
+create a referral link. This branch built the sending side and made it a real,
+usable feature. A referral is a "come join Alarina" link, distinct from a
+transaction invite (which carries a specific deal and creates a transaction); a
+referral carries no deal — it just brings a new person to the platform and
+credits the referrer when they sign up.
+
+**What shipped (four slices):**
+- A Refer-a-friend page (GET /referrals) where any signed-in user generates a
+  referral link with an optional private note, and sees their existing links with
+  a shareable URL, a copy button, and a status badge (Joined / Expired / Pending).
+  New ReferralController — deliberately NOT role-gated and NOT KYC-gated (referring
+  someone to join is open to every authenticated user; access is the anyRequest
+  authenticated default, no @PreAuthorize). InviteService helpers referralUrl (the
+  /auth/register?token= URL) and listReferralsBy (newest-first via a new repo
+  ordering query), plus a ReferralLink.isExpired() helper for the badge.
+- A Refer-a-friend sidebar link, visible to every signed-in user (placed outside
+  the role-specific sections, key 'referrals').
+- Fixed the sign-up banner that wrongly called a ?token= referral link a
+  "transaction invite linked to that transaction" — it now accurately says the
+  person was invited to JOIN Alarina and the referrer will be notified on signup.
+- Relabelled the referral backend that still carried transaction-invite wording in
+  its comments, logs, and the notification title (now "Someone joined via your
+  referral"), and renamed two methods: generateUniqueToken to
+  generateUniqueReferralToken, and processExternalInviteOnSignup to
+  processReferralOnSignup (both fully propagated — clean compile confirms).
+
+**Two behaviour decisions:**
+- Referral links now last 30 days (REFERRAL_LINK_EXPIRY_HOURS = 720, was 72h) — a
+  general join-the-platform link is not time-sensitive like a specific deal.
+- The join notification shows only the new user's NAME, deliberately NOT their
+  email — the new user didn't consent to sharing contact details with whoever's
+  link they clicked; the name serves the notice without leaking the email. (The
+  transaction-invite acceptance flow was checked and does not have this pattern.)
+
+**Verified end to end (live, via ngrok):** generate a referral link (with a note)
+-> row appears with a Pending badge and a copy button; open the link logged-out ->
+the corrected join banner; register a fresh user -> the referrer gets the
+"Someone joined via your referral" notification (name only, no email) and the row
+flips to Joined; the 30-day expiry confirmed in the DB (expires_at ~30 days out);
+the Expired badge confirmed on a past-expiry unused link; list filtering confirmed
+correct (a user sees only their own referrals). Clean compile, clean boot.
+
+**No schema change, nothing owed at deploy** — the referral_links table already
+existed (from the earlier InviteLink -> ReferralLink rename); this slice added only
+a page, an endpoint, comments, and method renames.
+
+**Register (deferred, no code change):**
+- Referral REWARD system (points/credit for successful referrals) — v1 only
+  NOTIFIES the referrer that someone joined; any actual reward is a separate future
+  feature. (This is also why "Joined" referrals are hideable-not-deletable in the
+  sent-list hide feature: the Joined row is proof of a completed referral.)
+- Created/Joined DATES on the referral rows — dropped from v1 because the codebase
+  has no verified Instant-format template pattern to copy (the invite templates
+  don't display timestamps either); add once a zone-aware format helper exists.
+- Revoke a PENDING referral/invite (invalidate a still-live link) — distinct from
+  hiding a settled row; not built. See the hide-feature note below.
+- Old test referral rows (alice's rows 1-2, charlie's row 4) left as-is as dev data.
+
+## Sent-list hide feature — PLANNED (next branch)
+
+Users asked to clear their growing Sent Invites and Sent Referrals lists. Approved
+design (own branch off main, since it touches both lists): SOFT delete only (a
+nullable `hidden` Boolean on ReferralLink and TransactionInvite; null = not hidden;
+filter with Boolean.TRUE.equals), never hard delete — an ACCEPTED invite is a live
+transaction's origin record and a Joined referral is proof for a future reward
+system. SETTLED ROWS ONLY are hideable: invites in ACCEPTED/REJECTED/EXPIRED,
+referrals Joined/Expired. PENDING is NOT hideable — a hidden pending invite would
+still be live and acceptable via its link, so the "hidden" invite could still become
+a transaction (revoking a pending invite is a SEPARATE feature, registered above, not
+built). The server enforces BOTH guards (ownership: viewer == sender/inviter; state:
+settled only); button visibility is UI courtesy; JS confirm() before the POST.
