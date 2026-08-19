@@ -131,7 +131,30 @@ public class InviteService {
      */
     @Transactional(readOnly = true)
     public List<ReferralLink> listReferralsBy(User inviter) {
-        return referralLinkRepository.findByInviterOrderByCreatedAtDesc(inviter);
+        return referralLinkRepository.findVisibleByInviter(inviter);
+    }
+
+    /**
+     * Hide a settled referral from the inviter's list (soft delete — the row is
+     * kept). Two guards: the caller must OWN it, and it must be SETTLED (Joined
+     * or expired). A live PENDING referral is refused — hiding a still-usable
+     * link would misrepresent it as gone. Never hard-deletes.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void hideReferral(Long referralId, User user) {
+        ReferralLink link = referralLinkRepository.findById(referralId)
+                .orElseThrow(() -> new EntityValidationException("Referral not found."));
+        if (!link.getInviter().getId().equals(user.getId())) {
+            throw new AccessDeniedException("That referral link isn't yours.");
+        }
+        boolean settled = link.isUsed() || link.isExpired();
+        if (!settled) {
+            throw new InvalidStateException(
+                    "A referral link can't be hidden while it's still active. It can be "
+                            + "hidden once it's been used or has expired.");
+        }
+        link.setHidden(true);
+        referralLinkRepository.save(link);
     }
 
     private String generateUniqueReferralToken() {
@@ -331,17 +354,32 @@ public class InviteService {
         if (recipient != null) {
             StringBuilder body = new StringBuilder();
             body.append(managedSender.getFullName())
-                    .append(" sent you a transaction invite.");
+                    .append(" has sent you a transaction invite.");
             if (invite.getItemTitle() != null) {
-                body.append(" Item: \"").append(invite.getItemTitle()).append("\".");
+                body.append("\n\nItem: ").append(invite.getItemTitle());
             }
             if (invite.getProposedAmount() != null) {
-                body.append(" Amount: NGN ").append(invite.getProposedAmount()).append(".");
+                // Whole naira if the amount has no kobo, else two decimals.
+                java.math.BigDecimal amt = invite.getProposedAmount();
+                String pattern = amt.stripTrailingZeros().scale() <= 0 ? "#,##0" : "#,##0.00";
+                java.text.DecimalFormat fmt = new java.text.DecimalFormat(pattern);
+                body.append("\nAmount: \u20A6").append(fmt.format(amt));
             }
-            if (invite.getMessage() != null) {
-                body.append(" Message: ").append(invite.getMessage());
+            if (invite.getMessage() != null && !invite.getMessage().isBlank()) {
+                body.append("\n\nMessage from ").append(managedSender.getFullName())
+                        .append(":\n\"").append(invite.getMessage().trim()).append("\"");
             }
-            body.append(" Review it here: ").append(inviteUrl(saved.getToken()));
+            // Deadline shown in WAT. Formatted Java-side (reliable for an Instant).
+            if (invite.getExpiresAt() != null) {
+                String when = invite.getExpiresAt()
+                        .atZone(java.time.ZoneId.of("Africa/Lagos"))
+                        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy 'at' h:mm a"));
+                body.append("\n\nPlease accept or decline before ").append(when)
+                        .append(". If you don't accept before then, this invitation will "
+                                + "expire and no transaction will be created.");
+            }
+            // Deliberately no invite link in the notification - the recipient opens
+            // it from their Invitations inbox; a raw URL here is redundant clutter.
             notificationService.createInAppNotification(
                     recipient, "New Transaction Invite", body.toString());
         }
@@ -681,6 +719,43 @@ public class InviteService {
      */
     @Transactional(readOnly = true)
     public List<TransactionInvite> listSentBy(User sender) {
-        return transactionInviteRepository.findBySenderOrderByCreatedAtDesc(sender);
+        return transactionInviteRepository.findVisibleBySender(sender);
+    }
+
+    /**
+     * Hide a settled sent invite from the sender's list (soft delete — the row
+     * is kept; an ACCEPTED invite is a live transaction's origin record). Two
+     * guards: the caller must OWN it, and it must be SETTLED. Stale-PENDING seam
+     * (third expiry call site): a PENDING invite PAST its expiry is flipped to
+     * EXPIRED first (as the landing does), then hidden, in one transaction — so
+     * an aged pending invite is treatable as settled. A LIVE pending invite (not
+     * yet expired) is refused: it's still acceptable via its link and could still
+     * become a transaction. Never hard-deletes.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void hideSentInvite(Long inviteId, User user) {
+        TransactionInvite invite = transactionInviteRepository.findById(inviteId)
+                .orElseThrow(() -> new EntityValidationException("Invite not found."));
+        if (!invite.getSender().getId().equals(user.getId())) {
+            throw new AccessDeniedException("That invite isn't yours.");
+        }
+        // Read-time expiry seam: an untouched PENDING invite that's past its
+        // window is really EXPIRED — flip it (same as the landing) so it counts
+        // as settled and can be hidden.
+        if (invite.getStatus() == InviteStatus.PENDING && invite.isExpired()) {
+            invite.setStatus(InviteStatus.EXPIRED);
+        }
+        InviteStatus s = invite.getStatus();
+        boolean settled = s == InviteStatus.ACCEPTED
+                || s == InviteStatus.REJECTED
+                || s == InviteStatus.EXPIRED;
+        if (!settled) {
+            throw new InvalidStateException(
+                    "A pending invite can't be hidden while it's still active — the "
+                            + "person can still accept it. It can be hidden once it's "
+                            + "accepted, rejected, or expired.");
+        }
+        invite.setHidden(true);
+        transactionInviteRepository.save(invite);
     }
 }

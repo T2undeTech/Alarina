@@ -136,6 +136,12 @@ public class TransactionInvite {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** When true, the sender has hidden this settled invite from their list.
+     *  Nullable: null means never hidden (every pre-column row). Soft delete
+     *  only — an ACCEPTED invite is a live transaction's origin record. */
+    @Column(name = "hidden")
+    private Boolean hidden;
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();
@@ -182,6 +188,20 @@ public class TransactionInvite {
 
     public InviteStatus getStatus() { return status; }
     public void setStatus(InviteStatus status) { this.status = status; }
+
+    public Boolean getHidden() { return hidden; }
+    public void setHidden(Boolean hidden) { this.hidden = hidden; }
+
+    /** True only when explicitly hidden — null (never hidden) reads as false. */
+    public boolean isHidden() { return Boolean.TRUE.equals(hidden); }
+
+    /** Whole hours until this invite expires (rounded); 0 once past. For the
+     *  sender's list — a live pending invite shows "expires in about N hours". */
+    public long getHoursUntilExpiry() {
+        if (expiresAt == null) return 0;
+        long mins = java.time.Duration.between(java.time.Instant.now(), expiresAt).toMinutes();
+        return mins <= 0 ? 0 : Math.round(mins / 60.0);
+    }
 
     public Instant getExpiresAt() { return expiresAt; }
     public void setExpiresAt(Instant expiresAt) { this.expiresAt = expiresAt; }

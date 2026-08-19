@@ -45,12 +45,35 @@
                           class="badge bg-secondary-subtle text-secondary-emphasis ms-1">not yet registered</span>
                 </div>
             </div>
-            <span class="badge"
-                  th:classappend="${inv.status.name() == 'PENDING'} ? 'bg-warning-subtle text-warning-emphasis'
+            <div class="d-flex align-items-center gap-2">
+                <!-- A pending invite past its expiry reads as EXPIRED (the read-time
+                 seam flips it on the next action). Showing EXPIRED here explains
+                 why an aged pending invite can be hidden. -->
+                <span class="badge"
+                      th:with="expiredPending=${inv.status.name() == 'PENDING' and inv.expired}"
+                      th:classappend="${expiredPending} ? 'bg-secondary-subtle text-secondary-emphasis'
+                                : (${inv.status.name() == 'PENDING'} ? 'bg-warning-subtle text-warning-emphasis'
                                 : (${inv.status.name() == 'ACCEPTED'} ? 'bg-success-subtle text-success-emphasis'
                                 : (${inv.status.name() == 'REJECTED'} ? 'bg-danger-subtle text-danger-emphasis'
-                                : 'bg-secondary-subtle text-secondary-emphasis'))"
-                  th:text="${inv.status}">STATUS</span>
+                                : 'bg-secondary-subtle text-secondary-emphasis')))"
+                      th:text="${expiredPending} ? 'EXPIRED' : ${inv.status}">STATUS</span>
+                <!-- Hide: settled invites, OR a pending one already past expiry
+                     (the server flips it to EXPIRED then hides). UI courtesy —
+                     the server re-checks ownership and state. -->
+                <form th:if="${inv.status.name() == 'ACCEPTED'
+                              or inv.status.name() == 'REJECTED'
+                              or inv.status.name() == 'EXPIRED'
+                              or (inv.status.name() == 'PENDING' and inv.expired)}"
+                      th:action="@{'/buyer/invites/' + ${inv.id} + '/hide'}"
+                      method="post"
+                      data-confirm="This only removes it from your view — the invite itself isn't deleted."
+                      data-confirm-title="Hide this invite"
+                      data-confirm-label="Hide">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-eye-slash me-1"></i>Hide
+                    </button>
+                </form>
+            </div>
         </div>
 
         <div class="small text-muted mb-3">
@@ -59,6 +82,15 @@
             </span>
             <span th:if="${inv.deliveryMode != null}" class="ms-2"
                   th:text="${inv.deliveryMode}">MODE</span>
+            <!-- Countdown: only a LIVE pending invite (not expired). Aged pending
+                 shows the EXPIRED badge instead; settled invites need no countdown. -->
+            <span th:if="${inv.status.name() == 'PENDING' and !inv.expired}"
+                  class="ms-2 text-warning-emphasis"
+                  th:text="${inv.hoursUntilExpiry == 0}
+                           ? 'Expires in less than an hour'
+                           : 'Expires in about ' + ${inv.hoursUntilExpiry} + ' hour' + (${inv.hoursUntilExpiry} == 1 ? '' : 's')">
+                Expires soon
+            </span>
         </div>
 
         <!-- Shareable link: visible text (fallback) + copy button (convenience) -->
