@@ -1053,16 +1053,70 @@ a page, an endpoint, comments, and method renames.
   hiding a settled row; not built. See the hide-feature note below.
 - Old test referral rows (alice's rows 1-2, charlie's row 4) left as-is as dev data.
 
-## Sent-list hide feature — PLANNED (next branch)
+## Sent-list hide feature — COMPLETE + MERGED
 
-Users asked to clear their growing Sent Invites and Sent Referrals lists. Approved
-design (own branch off main, since it touches both lists): SOFT delete only (a
-nullable `hidden` Boolean on ReferralLink and TransactionInvite; null = not hidden;
-filter with Boolean.TRUE.equals), never hard delete — an ACCEPTED invite is a live
-transaction's origin record and a Joined referral is proof for a future reward
-system. SETTLED ROWS ONLY are hideable: invites in ACCEPTED/REJECTED/EXPIRED,
-referrals Joined/Expired. PENDING is NOT hideable — a hidden pending invite would
-still be live and acceptable via its link, so the "hidden" invite could still become
-a transaction (revoking a pending invite is a SEPARATE feature, registered above, not
-built). The server enforces BOTH guards (ownership: viewer == sender/inviter; state:
-settled only); button visibility is UI courtesy; JS confirm() before the POST.
+Branch: feature/hide-settled-invites (merged).
+
+Users can now hide settled rows from their Sent Invites and Sent Referrals
+lists, so the lists stop growing forever. Soft delete only — the row is kept,
+never destroyed — because an ACCEPTED invite is a live transaction's origin
+record and a Joined referral is proof of a completed referral (and the basis of
+any future reward system).
+
+**What shipped:**
+- A nullable Boolean `hidden` column on both ReferralLink and TransactionInvite
+  (null = not hidden; ddl-auto added both columns automatically on boot — DB-
+  confirmed both exist). The list queries filter with a NULL-safe @Query
+  (hidden IS NULL OR hidden = false) so pre-column rows (NULL) stay visible;
+  the invite query keeps its @EntityGraph so the "registered" badge still loads
+  under open-in-view=false.
+- Only SETTLED rows are hideable: invites ACCEPTED/REJECTED/EXPIRED, referrals
+  Joined/Expired. A live PENDING invite or referral is NOT hideable — its link
+  still works and it could still become a real deal, so hiding it would be a lie.
+- Stale-PENDING seam (the read-time expiry rule's third call site): a PENDING
+  invite already PAST its expiry is flipped to EXPIRED first, then hidden, in one
+  transaction — the same flip the invite landing page does on read. A live
+  pending invite (not yet expired) is still refused with a clear message.
+- Both guards enforced SERVER-SIDE in InviteService.hideReferral / hideSentInvite
+  (ownership: viewer == inviter/sender; state: settled only). Button visibility
+  is UI courtesy only — the disabled/absent button is never the guard. The
+  controllers catch the guard exceptions and surface a flash.
+
+**Refinements added during the build:**
+- A pending invite past its expiry now shows a grey EXPIRED badge instead of
+  amber PENDING on the sent-invites list — explaining why an aged pending invite
+  can be hidden while a live one can't.
+- Both lists show how long a link stays valid: invites "Expires in about N hours"
+  (24h window, via TransactionInvite.getHoursUntilExpiry), referrals "Expires in
+  N days" (30-day window, rounded up, via ReferralLink.getDaysUntilExpiry). Shown
+  only on live/pending rows.
+- The seller's transaction-invite notification was rewritten: multi-line (renders
+  via the notification-detail page's white-space:pre-line), no raw invite link
+  (the seller opens it from their Invitations inbox), amount formatted with the
+  naira sign and thousands separators (whole naira or two decimals, chosen by
+  stripTrailingZeros().scale()), the accept-or-decline deadline shown in WAT
+  (Africa/Lagos, formatted Java-side), and the accurate "this invitation will
+  expire and no transaction will be created" wording (no transaction exists to
+  "cancel" pre-acceptance).
+- The Hide confirm uses the app's shared styled data-confirm modal (the one
+  cancellation and confirm-receipt already use) instead of the plain browser
+  confirm() popup.
+
+**Verified end to end:** hide a settled (ACCEPTED) invite -> styled app modal ->
+row gone, DB hidden=1; aged-pending invites (ids 9, 7) show grey EXPIRED + a Hide
+button; live pending (ids 10, 3) show amber PENDING + "Expires in about N hours"
++ NO Hide button (a fresh invite confirmed the live-pending case has no button); a
+  crafted POST against a live pending invite refused with the message; referrals
+  hide Joined + Expired, Pending shows "Expires in N days" + no button; a fresh
+  invite to charlie shows the new multi-line notification on the detail page. Clean
+  compile, clean boot.
+
+**No manual migration owed** — the two `hidden` columns are nullable, so ddl-auto
+adds them on boot (confirmed: both present in INFORMATION_SCHEMA). Nothing added
+to the deploy runbook.
+
+**Register (deferred, no code change):**
+- Revoke a PENDING invite/referral (invalidate a still-live link) — distinct from
+  hiding a settled row; still not built. A dismissed-then-hidden pending invite
+  has no re-surface channel, which is fine (hiding a live pending is refused
+  outright), but a true "cancel this pending invite" action remains future work.
