@@ -1,5 +1,9 @@
 package com.alarina.controller;
 
+import com.alarina.exception.EntityValidationException;
+import com.alarina.exception.InvalidStateException;
+import com.alarina.exception.EntityValidationException;
+import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.ReferralLink;
 import com.alarina.model.entity.User;
 import com.alarina.security.UserPrincipal;
@@ -75,6 +79,24 @@ public class ReferralController {
         flash.addFlashAttribute("successMessage",
                 "Referral link created. Share it with someone you'd like to invite to "
                         + "Alarina — you'll be notified when they sign up.");
+        return "redirect:/referrals";
+    }
+
+    /**
+     * Hide a settled referral from the list (soft delete). The service enforces
+     * ownership and the settled-state rule; a guard failure surfaces as a flash.
+     */
+    @PostMapping("/{id}/hide")
+    public String hide(@AuthenticationPrincipal UserPrincipal principal,
+                       @org.springframework.web.bind.annotation.PathVariable Long id,
+                       RedirectAttributes flash) {
+        try {
+            inviteService.hideReferral(id, principal.getUser());
+            flash.addFlashAttribute("successMessage", "Referral hidden from your list.");
+        } catch (EntityValidationException | InvalidStateException
+                 | org.springframework.security.access.AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
         return "redirect:/referrals";
     }
 }

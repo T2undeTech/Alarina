@@ -57,6 +57,30 @@
                       class="badge bg-secondary-subtle text-secondary-emphasis">Expired</span>
                 <span th:if="${!r.used and !r.expired}"
                       class="badge bg-warning-subtle text-warning-emphasis">Pending</span>
+                <!-- Hide: settled referrals only (Joined or Expired). Pending is
+                     still active, so no button. Server re-checks ownership + state. -->
+                <form th:if="${r.used or r.expired}"
+                      th:action="@{'/referrals/' + ${r.id} + '/hide'}"
+                      method="post"
+                      data-confirm="This only removes it from your view — the referral link itself isn't deleted."
+                      data-confirm-title="Hide this referral"
+                      data-confirm-label="Hide"
+                      class="ms-2">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                        <i class="bi bi-eye-slash me-1"></i>Hide
+                    </button>
+                </form>
+            </div>
+
+            <!-- Countdown: a pending referral shows how long it stays valid.
+                 Joined/Expired need no countdown (the badge tells the story). -->
+            <div th:if="${!r.used and !r.expired}" class="small text-muted mb-2">
+                <i class="bi bi-clock me-1"></i>
+                <span th:text="${r.daysUntilExpiry == 0}
+                               ? 'Expires today'
+                               : 'Expires in ' + ${r.daysUntilExpiry} + ' day' + (${r.daysUntilExpiry} == 1 ? '' : 's')">
+                    Expires in N days
+                </span>
             </div>
 
             <!-- Shareable link + copy button (same pattern as sent-invites). -->

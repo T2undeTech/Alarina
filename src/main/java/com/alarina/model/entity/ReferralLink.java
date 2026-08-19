@@ -64,6 +64,12 @@ public class ReferralLink {
     @Column(nullable = false)
     private Instant updatedAt;
 
+    /** When true, the inviter has hidden this settled link from their list.
+     *  Nullable: null means never hidden (every pre-column row). Soft delete
+     *  only — the row is retained (it's proof of a completed referral). */
+    @Column
+    private Boolean hidden;
+
     @PrePersist
     protected void onCreate() {
         Instant now = Instant.now();
@@ -105,6 +111,22 @@ public class ReferralLink {
 
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+
+    public Boolean getHidden() { return hidden; }
+    public void setHidden(Boolean hidden) { this.hidden = hidden; }
+
+    /** True only when explicitly hidden — null (never hidden) reads as false. */
+    public boolean isHidden() { return Boolean.TRUE.equals(hidden); }
+
+    /** Whole days until this link expires, rounded UP (a link with 2 hours left
+     *  still reads "1 day"); 0 once past. For the inviter's list — a pending
+     *  referral shows "expires in N days". */
+    public long getDaysUntilExpiry() {
+        if (expiresAt == null) return 0;
+        long mins = java.time.Duration.between(java.time.Instant.now(), expiresAt).toMinutes();
+        if (mins <= 0) return 0;
+        return (long) Math.ceil(mins / (60.0 * 24.0));
+    }
 
     /** True when the link's validity window has passed. */
     public boolean isExpired() {

@@ -310,6 +310,26 @@ public class BuyerController {
         return "buyer/invites-sent";
     }
 
+    /**
+     * Hide a settled sent invite from the list (soft delete). The service
+     * enforces ownership and the settled-state rule (including flipping an
+     * aged pending invite to expired before hiding); a guard failure surfaces
+     * as a flash.
+     */
+    @PostMapping("/invites/{id}/hide")
+    public String hideSentInvite(@AuthenticationPrincipal UserPrincipal principal,
+                                 @PathVariable Long id,
+                                 RedirectAttributes flash) {
+        try {
+            inviteService.hideSentInvite(id, principal.getUser());
+            flash.addFlashAttribute("successMessage", "Invite hidden from your list.");
+        } catch (EntityValidationException | InvalidStateException
+                 | org.springframework.security.access.AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/invites";
+    }
+
     @GetMapping("/transactions/{id}")
     public String transactionDetail(@AuthenticationPrincipal UserPrincipal principal,
                                     @PathVariable Long id,
