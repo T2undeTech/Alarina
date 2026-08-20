@@ -1120,3 +1120,61 @@ to the deploy runbook.
   hiding a settled row; still not built. A dismissed-then-hidden pending invite
   has no re-surface channel, which is fine (hiding a live pending is refused
   outright), but a true "cancel this pending invite" action remains future work.
+
+## Phase 8 — Testing: foundation established
+
+Branch: test/phase8-foundation.
+
+The existing test suite was run as-is (Batch 0 baseline): 21 tests, but 2
+failed and 1 could not start — the suite was partially broken. Priority 1 was
+to fix or honestly delete the broken tests before writing any new ones. All
+fixed; the suite is now 21/21 green (Batch 1).
+
+**What was wrong and what was fixed:**
+- EscrowConstantsTest — two money-limit assertions compared BigDecimals with
+  scale-sensitive assertEquals (5000 vs 5000.00 read as unequal). Switched all
+  FIVE BigDecimal assertions to compareTo (matching the pattern
+  TransactionFeeServiceTest already used), so none can break on scale later.
+- The test profile was never activated. application-test.properties existed
+  (H2 MySQL-mode, create-drop, some dummies) but no test declared
+  @ActiveProfiles("test"), so tests ran against the real application.properties
+  and failed on the missing CLOUDINARY_URL. Added @ActiveProfiles("test") to
+  AlarinaApplicationTests. (Dead-config-activated — same "built but not wired"
+  pattern as the audit log and the referral backend.)
+- CloudinaryConfig read CLOUDINARY_URL via System.getenv, which Spring
+  properties cannot override, so a test dummy could never satisfy it. Converted
+  to @Value("${cloudinary.url:}") — the env var still wins in production via
+  Spring's relaxed binding and precedence; tests supply a dummy. Same fail-fast,
+  same message.
+- application-test.properties had a dead AES line (alarina.aes.secret-key —
+  wrong name; the real AesKeyHolder reads alarina.crypto.keys.<version> and
+  needs base64 of 32 bytes). Removed it; added alarina.crypto.keys.v2 as valid
+  base64-of-32-bytes (test-only).
+- The JWT dummy was plain text with underscores; JwtService base64-decodes the
+  secret, and '_' is not valid base64, so it threw at startup. Replaced with a
+  valid base64-of-64-bytes dummy (HS512-sized, test-only).
+- Completed the missing dummies (cloudinary.url, alarina.admin.password) so the
+  full context loads.
+
+**Test infrastructure now works:** integration tests run against H2 in MySQL-
+compatibility mode via the 'test' profile. LIMITATION (recorded in the thesis):
+H2 is not actually MySQL, so MySQL-specific behaviours (dialect quirks, the
+InnoDB row-size ceiling, enum storage) are verified manually against the real
+database, not in these tests. If faithfulness ever matters more than speed,
+Testcontainers (real MySQL in Docker) is the upgrade — deferred for deadline and
+hardware reasons.
+
+**Production note:** ALARINA_JWT_SECRET is base64-encoded. Rotate with
+`openssl rand -base64 64`. (The test dummy is base64 for the same reason — a
+plain-text secret with non-base64 characters fails JwtService's decode at boot.)
+
+**Thesis:** every test batch is recorded as a dated, plain-language .docx with
+the verbatim run output. Batch 0 (baseline) and Batch 1 (foundation fixed) are
+done. This doubles as the honest fix for the flagged evaluation-integrity
+findings (evaluation figures that previously had no completed evaluation behind
+them).
+
+**Next (priority ladder):** Batch 2 — fee-computation tests (extend
+TransactionFeeServiceTest); then the owed MockMvc advice-proof test (the
+converted GlobalExceptionHandler has no live trigger); then escrow state
+transitions; then authorization/party gates.

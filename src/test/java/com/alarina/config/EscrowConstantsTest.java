@@ -39,7 +39,7 @@ class EscrowConstantsTest {
     @Test
     @DisplayName("Platform fee rate is exactly 2 percent (0.02)")
     void feeRate_shouldBeExactlyTwoPercent() {
-        assertEquals(new BigDecimal("0.02"), EscrowConstants.ESCROW_FEE_RATE,
+        assertEquals(0, new BigDecimal("0.02").compareTo(EscrowConstants.ESCROW_FEE_RATE),
                 "Platform fee rate must be exactly 0.02 (2 percent)");
     }
 
@@ -52,7 +52,7 @@ class EscrowConstantsTest {
         BigDecimal totalFee = agreedAmount
                 .multiply(EscrowConstants.ESCROW_FEE_RATE)
                 .setScale(2, RoundingMode.HALF_UP);
-        assertEquals(new BigDecimal("3700.00"), totalFee,
+        assertEquals(0, new BigDecimal("3700.00").compareTo(totalFee),
                 "2% of NGN 185,000 must equal NGN 3,700.00 exactly");
     }
 
@@ -68,7 +68,7 @@ class EscrowConstantsTest {
                 .multiply(halfFeeRate)
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal buyerTotal = agreedAmount.add(buyerShareOfFee);
-        assertEquals(new BigDecimal("186850.00"), buyerTotal,
+        assertEquals(0, new BigDecimal("186850.00").compareTo(buyerTotal),
                 "Buyer pays item + 1% (half of 2% total fee) = NGN 186,850.00");
     }
 
@@ -77,8 +77,8 @@ class EscrowConstantsTest {
     @Test
     @DisplayName("Minimum transaction amount is NGN 5,000")
     void minimumTransactionAmount_shouldBe5000() {
-        assertEquals(new BigDecimal("5000.00"),
-                EscrowConstants.MIN_TRANSACTION_AMOUNT,
+        assertEquals(0, new BigDecimal("5000.00").compareTo(
+                        EscrowConstants.MIN_TRANSACTION_AMOUNT),
                 "Minimum transaction must be NGN 5,000");
     }
 
@@ -87,8 +87,8 @@ class EscrowConstantsTest {
     @Test
     @DisplayName("Maximum transaction amount is NGN 50,000,000")
     void maximumTransactionAmount_shouldBe50Million() {
-        assertEquals(new BigDecimal("50000000.00"),
-                EscrowConstants.MAX_TRANSACTION_AMOUNT,
+        assertEquals(0, new BigDecimal("50000000.00").compareTo(
+                        EscrowConstants.MAX_TRANSACTION_AMOUNT),
                 "Maximum transaction must be NGN 50,000,000");
     }
 
