@@ -1204,7 +1204,45 @@ file was first created under src/main by mistake — test-scoped MockMvc classes
 aren't visible there — then moved to src/test/java/com/alarina/controller/ with
 the package line corrected to match.)
 
-**Next (priority ladder):** escrow state transitions (the transaction lifecycle
-FSM — that only-valid moves are allowed, invalid ones rejected); then
-authorization/party gates. All on test/phase8-money-and-auth, merging at that
-milestone.
+**Batch 4 — transaction lifecycle state guards, EARLY lifecycle only (DONE).**
+Branch test/phase8-money-and-auth. Added TransactionLifecycleStateTest (12
+tests; suite 33 -> 45, all green). THE FIRST DB-BACKED INTEGRATION TESTS:
+@SpringBootTest + @ActiveProfiles("test") + @Transactional per-test rollback,
+booting the whole app against H2 — proving the test foundation carries
+integration testing, not just pure unit tests (run time ~44s vs ~19s for the
+unit-only runs). A persistUser helper makes KYC-VERIFIED, enabled, un-moderated
+buyer+seller; a persist(status, mode) helper writes a Transaction in an exact
+state (all 10 required fields; escrowFee = 2% HALF_EVEN; deadline = today+7)
+directly via the repository, bypassing createTransaction's validation. Covers
+the guards TransactionService itself owns: accept (INITIATED->ACCEPTED succeeds
+via STANDARD_COURIER; ACCEPTED/PAID throw InvalidStateException; buyer-accept
+throws AccessDeniedException), reject (INITIATED->REJECTED; ACCEPTED throws),
+cancel (INITIATED buyer no-reason succeeds; ACCEPTED+reason succeeds;
+ACCEPTED-no-reason throws EntityValidationException — the reason-required rule;
+PAID throws), consent (LOCAL_DISPATCH INITIATED succeeds; DISPATCHED throws).
+Each assertion matches the real throw type in the method bodies. Notification
+side effects are safe in tests (sendEmailAsync is @Async and swallows
+MailException). Recorded as Batch 4 docx.
+
+**OBSERVATION (register, deferred) — the transaction FSM is enforced inline,
+not through a central guard.** TransactionService checks state with scattered
+`if (status != X) throw new InvalidStateException(...)` in accept/reject/cancel/
+consent, and the remaining transitions live in other services. A central guard
+(e.g. TransactionStatus.canTransitionTo(next), or a small TransactionStateMachine)
+would be one source of truth and cleanly unit-testable — same "shared predicate,
+one source of truth" principle as the rating/moderation eligibility work. NOT
+done: it's a production refactor across multiple methods. Batch 4 (and 4b) are
+the safety net that makes that refactor safe to attempt later. This joins the
+error-rendering-standardization item as a named "correct-but-deferred" design
+improvement.
+
+**Batch 4b (registered, not built) — LATER-lifecycle state guards.** The
+transitions NOT owned by TransactionService: PAID (payment/escrow engine),
+DISPATCHED, DELIVERED, COMPLETED (dispatch/escrow), DISPUTED and REFUNDED
+(dispute/refund services). Each enforced inline in its own service. Testing
+these needs reading those services first and heavier setup (a PAID transaction
+needs a payment + escrow record). Deferred to after the money+auth milestone.
+
+**Next (priority ladder):** Batch 5 — authorization / party gates (that only the
+buyer or seller on a transaction can take each action; non-parties are refused).
+On test/phase8-money-and-auth; merge the branch at this milestone.
