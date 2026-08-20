@@ -1283,3 +1283,39 @@ from 21 (foundation) to 56, all green:
 
 **Next:** merge test/phase8-money-and-auth to main. Then pick up Batch 4b or the
 remaining Phase 8 types on a fresh branch.
+
+## Phase 8 — Definition of Done (full remaining roadmap)
+
+Enumerated so nothing is deferred out of existence. Done so far: foundation
+(21) + Batches 2-5 (money + auth, -> 56 tests), all on main. Remaining, in order:
+
+- [ ] Batch 4b — EscrowEngineService, FULL escrow lifecycle. One batch, one docx.
+  Stage 1: fundEscrow with Mockito-mocked PaystackService (establish the
+  external-dependency mocking pattern) -> PAID + escrow HELD + guards.
+  Stage 2: dispatch / deliver / complete on the proven pattern ->
+  DISPATCHED / DELIVERED / COMPLETED (+ payout queueing). FIRST USE OF MOCKITO.
+- [ ] Batch 4c — DisputeService (dispute resolution outcomes: COMPLETED /
+  REFUNDED / partial, and the dispute state guards).
+- [ ] Batch 4d — ReturnService (the return flows -> REFUNDED / COMPLETED;
+  large service, ~3000 lines — may itself need staging).
+- [ ] Batch 4e — CancellationService + RefundService (post-payment cancellation
+  -> CANCELLED with refund; the refund state machine, Paystack mocked).
+- [ ] Batch 6 — MockMvc controller-to-DB THROUGH the security chain (real HTTP
+  requests with authentication/authorization, not standalone — proves the
+  web + security + service + DB stack together).
+- [ ] Batch 7 — database / rollback behavior (transaction boundaries, that a
+  failed operation rolls back cleanly and leaves no half-written state).
+- [ ] Batch 8 — web-layer security tests (the security config itself: protected
+  routes refuse the unauthenticated, CSRF, headers, cookie flags).
+- [ ] UAT — real user-acceptance testing as a MEASURED activity. Real
+  participants, real recorded results. NEVER fabricated numbers; the flagged
+  evaluation-integrity findings stand until real data exists.
+- [ ] Performance — real measured performance testing. Real timings under real
+  conditions, recorded honestly. NEVER fabricated figures.
+
+Each code batch: read real source first, plan for approval, write against real
+behavior, verify green, record a plain-language docx (technique named), update
+this checklist + commit. Each ticked only when actually done. The two named
+design improvements (central transition guard; error-rendering standardization)
+remain deferred, not part of this checklist. The Testing Approach overview docx
+carries the methodology for all batches.
