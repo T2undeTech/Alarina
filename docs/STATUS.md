@@ -1174,7 +1174,22 @@ done. This doubles as the honest fix for the flagged evaluation-integrity
 findings (evaluation figures that previously had no completed evaluation behind
 them).
 
-**Next (priority ladder):** Batch 2 — fee-computation tests (extend
-TransactionFeeServiceTest); then the owed MockMvc advice-proof test (the
-converted GlobalExceptionHandler has no live trigger); then escrow state
-transitions; then authorization/party gates.
+**Batch 2 — fee computation (DONE).** Branch test/phase8-money-and-auth.
+Extended TransactionFeeServiceTest from 8 to 17 tests (suite 21 -> 30, all
+green). Added: boundary amounts at the exact NGN 5,000 and NGN 50,000,000
+limits (fee split + full breakdown at each); odd-kobo cases proving the
+invariant-preserving split (seller = total - buyer, so buyer+seller is always
+exactly total even when the half doesn't divide into kobo) — NGN 12,500.50 ->
+total 250.01 = buyer 125.00 + seller 125.01, and NGN 5,002.50 -> 100.05 =
+50.02 + 50.03; reconciliation at both extremes (buyer+seller == total, and
+buyer-payment - seller-receipt == total). The real service rounds with
+HALF_EVEN (banker's rounding), scale 2; the 12,500.50 buyer-half is a HALF_EVEN
+tie (125.005 -> 125.00). These tests also pin the production defaults (2% rate,
+5,000/50,000,000 limits): any future change to the rate or the limits will fail
+them deliberately. Recorded as Batch 2 docx (plain language, verbatim output).
+
+**Next (priority ladder):** the owed MockMvc advice-proof test (the converted
+GlobalExceptionHandler EntityValidation->400 / InvalidState->409 -> error/4xx
+has no live trigger; needs a stubbed throwing controller); then escrow state
+transitions; then authorization/party gates. All on test/phase8-money-and-auth,
+merging at that milestone.
