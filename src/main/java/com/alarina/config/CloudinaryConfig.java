@@ -5,24 +5,29 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Cloudinary client, configured EXCLUSIVELY from the CLOUDINARY_URL
- * environment variable (cloudinary://api_key:api_secret@cloud_name).
- * Never placed in application.properties, never committed — same secret
- * discipline as the AES key. Fails fast at boot with a clear message if
- * the variable is missing, rather than failing obscurely at first upload.
+ * Cloudinary client, configured from the cloudinary.url property. In
+ * production this is supplied by the CLOUDINARY_URL environment variable
+ * (Spring's relaxed binding maps CLOUDINARY_URL -> cloudinary.url, and env
+ * vars win at high precedence), so the real secret is never committed —
+ * same discipline as the AES key. Tests supply a dummy via test properties.
+ * Fails fast at boot with a clear message if no value is present, rather
+ * than failing obscurely at first upload.
  */
 @Configuration
 public class CloudinaryConfig {
 
+    @org.springframework.beans.factory.annotation.Value("${cloudinary.url:}")
+    private String cloudinaryUrl;
+
     @Bean
     public Cloudinary cloudinary() {
-        String url = System.getenv("CLOUDINARY_URL");
+        String url = cloudinaryUrl;
         if (url == null || url.isBlank()) {
             throw new IllegalStateException(
-                    "CLOUDINARY_URL environment variable is not set. Evidence upload "
-                            + "requires it (format: cloudinary://api_key:api_secret@cloud_name). "
-                            + "Set it in the run configuration; do not put it in "
-                            + "application.properties.");
+                    "cloudinary.url is not set (supplied in production by the "
+                            + "CLOUDINARY_URL environment variable, format: "
+                            + "cloudinary://api_key:api_secret@cloud_name). Set it in the "
+                            + "run configuration; do not commit a real value.");
         }
         Cloudinary cloudinary = new Cloudinary(url);
         cloudinary.config.secure = true;
