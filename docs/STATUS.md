@@ -1188,8 +1188,23 @@ tie (125.005 -> 125.00). These tests also pin the production defaults (2% rate,
 5,000/50,000,000 limits): any future change to the rate or the limits will fail
 them deliberately. Recorded as Batch 2 docx (plain language, verbatim output).
 
-**Next (priority ladder):** the owed MockMvc advice-proof test (the converted
-GlobalExceptionHandler EntityValidation->400 / InvalidState->409 -> error/4xx
-has no live trigger; needs a stubbed throwing controller); then escrow state
-transitions; then authorization/party gates. All on test/phase8-money-and-auth,
-merging at that milestone.
+**Batch 3 — error-handler safety net (DONE).** Branch test/phase8-money-and-auth.
+Added GlobalExceptionHandlerTest (3 tests; suite 30 -> 33, all green). The
+GlobalExceptionHandler was a control built but never triggered (every controller
+catches these business exceptions locally and re-renders its form, so the advice
+never fired in normal use — the flagged "no live trigger"). Proved it via
+standalone MockMvc (standaloneSetup(stub).setControllerAdvice(new
+GlobalExceptionHandler())) with a test-only throwing stub controller: (1)
+EntityValidationException -> 400 + view error/4xx + errorMessage passthrough;
+(2) InvalidStateException -> 409 + view error/4xx + errorMessage passthrough;
+(3) EntityValidationException.forField("amount", ...) -> still 400 + error/4xx +
+message (the field variant degrades gracefully — the handler reads only
+getMessage(), not the field). Fully test-only, no production change. (Note: the
+file was first created under src/main by mistake — test-scoped MockMvc classes
+aren't visible there — then moved to src/test/java/com/alarina/controller/ with
+the package line corrected to match.)
+
+**Next (priority ladder):** escrow state transitions (the transaction lifecycle
+FSM — that only-valid moves are allowed, invalid ones rejected); then
+authorization/party gates. All on test/phase8-money-and-auth, merging at that
+milestone.
