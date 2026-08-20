@@ -1174,7 +1174,112 @@ done. This doubles as the honest fix for the flagged evaluation-integrity
 findings (evaluation figures that previously had no completed evaluation behind
 them).
 
-**Next (priority ladder):** Batch 2 — fee-computation tests (extend
-TransactionFeeServiceTest); then the owed MockMvc advice-proof test (the
-converted GlobalExceptionHandler has no live trigger); then escrow state
-transitions; then authorization/party gates.
+**Batch 2 — fee computation (DONE).** Branch test/phase8-money-and-auth.
+Extended TransactionFeeServiceTest from 8 to 17 tests (suite 21 -> 30, all
+green). Added: boundary amounts at the exact NGN 5,000 and NGN 50,000,000
+limits (fee split + full breakdown at each); odd-kobo cases proving the
+invariant-preserving split (seller = total - buyer, so buyer+seller is always
+exactly total even when the half doesn't divide into kobo) — NGN 12,500.50 ->
+total 250.01 = buyer 125.00 + seller 125.01, and NGN 5,002.50 -> 100.05 =
+50.02 + 50.03; reconciliation at both extremes (buyer+seller == total, and
+buyer-payment - seller-receipt == total). The real service rounds with
+HALF_EVEN (banker's rounding), scale 2; the 12,500.50 buyer-half is a HALF_EVEN
+tie (125.005 -> 125.00). These tests also pin the production defaults (2% rate,
+5,000/50,000,000 limits): any future change to the rate or the limits will fail
+them deliberately. Recorded as Batch 2 docx (plain language, verbatim output).
+
+**Batch 3 — error-handler safety net (DONE).** Branch test/phase8-money-and-auth.
+Added GlobalExceptionHandlerTest (3 tests; suite 30 -> 33, all green). The
+GlobalExceptionHandler was a control built but never triggered (every controller
+catches these business exceptions locally and re-renders its form, so the advice
+never fired in normal use — the flagged "no live trigger"). Proved it via
+standalone MockMvc (standaloneSetup(stub).setControllerAdvice(new
+GlobalExceptionHandler())) with a test-only throwing stub controller: (1)
+EntityValidationException -> 400 + view error/4xx + errorMessage passthrough;
+(2) InvalidStateException -> 409 + view error/4xx + errorMessage passthrough;
+(3) EntityValidationException.forField("amount", ...) -> still 400 + error/4xx +
+message (the field variant degrades gracefully — the handler reads only
+getMessage(), not the field). Fully test-only, no production change. (Note: the
+file was first created under src/main by mistake — test-scoped MockMvc classes
+aren't visible there — then moved to src/test/java/com/alarina/controller/ with
+the package line corrected to match.)
+
+**Batch 4 — transaction lifecycle state guards, EARLY lifecycle only (DONE).**
+Branch test/phase8-money-and-auth. Added TransactionLifecycleStateTest (12
+tests; suite 33 -> 45, all green). THE FIRST DB-BACKED INTEGRATION TESTS:
+@SpringBootTest + @ActiveProfiles("test") + @Transactional per-test rollback,
+booting the whole app against H2 — proving the test foundation carries
+integration testing, not just pure unit tests (run time ~44s vs ~19s for the
+unit-only runs). A persistUser helper makes KYC-VERIFIED, enabled, un-moderated
+buyer+seller; a persist(status, mode) helper writes a Transaction in an exact
+state (all 10 required fields; escrowFee = 2% HALF_EVEN; deadline = today+7)
+directly via the repository, bypassing createTransaction's validation. Covers
+the guards TransactionService itself owns: accept (INITIATED->ACCEPTED succeeds
+via STANDARD_COURIER; ACCEPTED/PAID throw InvalidStateException; buyer-accept
+throws AccessDeniedException), reject (INITIATED->REJECTED; ACCEPTED throws),
+cancel (INITIATED buyer no-reason succeeds; ACCEPTED+reason succeeds;
+ACCEPTED-no-reason throws EntityValidationException — the reason-required rule;
+PAID throws), consent (LOCAL_DISPATCH INITIATED succeeds; DISPATCHED throws).
+Each assertion matches the real throw type in the method bodies. Notification
+side effects are safe in tests (sendEmailAsync is @Async and swallows
+MailException). Recorded as Batch 4 docx.
+
+**OBSERVATION (register, deferred) — the transaction FSM is enforced inline,
+not through a central guard.** TransactionService checks state with scattered
+`if (status != X) throw new InvalidStateException(...)` in accept/reject/cancel/
+consent, and the remaining transitions live in other services. A central guard
+(e.g. TransactionStatus.canTransitionTo(next), or a small TransactionStateMachine)
+would be one source of truth and cleanly unit-testable — same "shared predicate,
+one source of truth" principle as the rating/moderation eligibility work. NOT
+done: it's a production refactor across multiple methods. Batch 4 (and 4b) are
+the safety net that makes that refactor safe to attempt later. This joins the
+error-rendering-standardization item as a named "correct-but-deferred" design
+improvement.
+
+**Batch 4b (registered, not built) — LATER-lifecycle state guards.** The
+transitions NOT owned by TransactionService: PAID (payment/escrow engine),
+DISPATCHED, DELIVERED, COMPLETED (dispatch/escrow), DISPUTED and REFUNDED
+(dispute/refund services). Each enforced inline in its own service. Testing
+these needs reading those services first and heavier setup (a PAID transaction
+needs a payment + escrow record). Deferred to after the money+auth milestone.
+
+**Batch 5 — authorization / party gates (DONE).** Branch test/phase8-money-and-auth.
+Added TransactionAuthorizationTest (11 tests; suite 45 -> 56, all green). Proves
+the authorization model on TransactionService, three locks: (A) a STRANGER (a
+real user, role BUYER, neither party nor admin) is refused on every action —
+view/accept/reject/cancel/consent all throw AccessDeniedException, because each
+method calls findById(txId, actor) first and its isParticipantOrAdmin gate
+(admin always allowed; else viewer.id == buyer.id or seller.id) refuses
+non-parties before any action logic runs; (B) buyer, seller, and an ADMIN each
+findById successfully (the gate's two allow-paths); (C) an insider is still
+bounded by role — seller-cancel-INITIATED and buyer-reject both throw
+AccessDeniedException (complementing Batch 4's buyer-accept). Plus a list-scoping
+test: findForUser is the one path NOT behind the findById gate (a direct
+findByBuyerOrSeller query), so its safety rests on the query — proven the buyer's
+list contains the tx and a stranger's does not. Assertions on exception TYPE, not
+message. Recorded as Batch 5 docx.
+
+## Phase 8 — MILESTONE: money + auth complete
+
+Branch test/phase8-money-and-auth carried four batches (2-5), taking the suite
+from 21 (foundation) to 56, all green:
+- Batch 2 — fee computation (boundary amounts, odd-kobo, reconciliation): +9
+- Batch 3 — error-handler safety net (the flagged no-live-trigger control): +3
+- Batch 4 — transaction lifecycle state guards, early lifecycle: +12
+- Batch 5 — authorization / party gates: +11
+  The money maths and the who-can-do-what rules are now both under test. This
+  branch merges to main at this point.
+
+**Remaining Phase 8 work (registered):**
+- Batch 4b — later-lifecycle state guards (PAID/DISPATCHED/DELIVERED/COMPLETED/
+  DISPUTED/REFUNDED, in the payment/escrow/dispatch/dispute services). Needs
+  reading those services + heavier setup (a PAID tx needs payment + escrow rows).
+- Other Phase 8 test types from the guide's roadmap not yet covered: broader
+  integration (controller-to-DB via MockMvc with security), database/rollback
+  behaviour, frontend/security specifics, UAT, performance. Scope per the guide's
+  8-type structure, written against real code as always.
+- The central-guard observation (Batch 4) and error-rendering-standardization
+  remain named, deferred design improvements.
+
+**Next:** merge test/phase8-money-and-auth to main. Then pick up Batch 4b or the
+remaining Phase 8 types on a fresh branch.
