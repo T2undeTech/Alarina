@@ -1,0 +1,293 @@
+package com.alarina.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import com.alarina.controller.dto.DispatchRequest;
+import com.alarina.exception.EntityValidationException;
+import com.alarina.exception.InvalidStateException;
+import com.alarina.model.entity.EscrowRecord;
+import com.alarina.model.entity.Payment;
+import com.alarina.model.entity.Transaction;
+import com.alarina.model.entity.User;
+import com.alarina.model.enums.DeliveryMode;
+import com.alarina.model.enums.EscrowStatus;
+import com.alarina.model.enums.KycStatus;
+import com.alarina.model.enums.PaymentPurpose;
+import com.alarina.model.enums.PaymentStatus;
+import com.alarina.model.enums.TransactionStatus;
+import com.alarina.model.enums.UserRole;
+import com.alarina.repository.EscrowRecordRepository;
+import com.alarina.repository.PaymentRepository;
+import com.alarina.repository.PayoutRepository;
+import com.alarina.repository.TransactionRepository;
+import com.alarina.repository.UserRepository;
+import com.alarina.service.paystack.PaystackService;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Database-backed integration tests for the rest of the escrow happy path in
+ * EscrowEngineService: dispatch (PAID -> DISPATCHED), confirm-receipt and
+ * completion (DISPATCHED -> DELIVERED -> COMPLETED), including that completion
+ * releases the escrow and creates a payout row.
+ *
+ * <p>Stage 2 of the escrow-lifecycle batch (stage 1 was funding, in
+ * EscrowFundingTest). These transitions do NOT call Paystack directly —
+ * completion only records a payout row; the real transfer is a separate
+ * scheduled sweep. So no Paystack behaviour is stubbed here; PaystackService is
+ * still replaced with a @MockitoBean only because the escrow engine depends on
+ * it and the test context must supply the bean.
+ *
+ * <p>All tests use STANDARD_COURIER to avoid the Local Dispatch delivery-code
+ * and mutual-consent machinery. Dispatch requires the seller to have paid the
+ * platform fee (a confirmed SELLER_PLATFORM_FEE payment), so the dispatch-success
+ * setup persists one; the completion tests use the legacy path (no platform
+ * fee) and only need a HELD escrow record.
+ *
+ * <p>@SpringBootTest against H2 with @Transactional per-test rollback.
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional
+class EscrowDispatchCompletionTest {
+
+    private static final BigDecimal AGREED = new BigDecimal("20000.00");
+    private static final String TRACKING = "TRACK123";
+
+    @Autowired
+    private EscrowEngineService escrowEngineService;
+
+    @Autowired
+    private TransactionRepository transactionRepository;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
+
+    @Autowired
+    private EscrowRecordRepository escrowRecordRepository;
+
+    @Autowired
+    private PayoutRepository payoutRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @MockitoBean
+    private PaystackService paystackService;
+
+    private User buyer;
+    private User seller;
+
+    @BeforeEach
+    void setUp() {
+        buyer = persistUser("dispatch-buyer@example.com", "Dispatch Buyer", UserRole.BUYER);
+        seller = persistUser("dispatch-seller@example.com", "Dispatch Seller", UserRole.SELLER);
+    }
+
+    private User persistUser(String email, String fullName, UserRole role) {
+        User u = new User();
+        u.setEmail(email);
+        u.setFullName(fullName);
+        u.setPasswordHash("$2a$12$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
+        u.setRole(role);
+        u.setKycStatus(KycStatus.VERIFIED);
+        u.setEnabled(true);
+        u.setPhoneNumber("+234800" + Math.abs(email.hashCode() % 10000000));
+        return userRepository.save(u);
+    }
+
+    /** A transaction (STANDARD_COURIER) in the given state. */
+    private Transaction persistTransaction(TransactionStatus status) {
+        Transaction tx = new Transaction();
+        tx.setBuyer(buyer);
+        tx.setSeller(seller);
+        tx.setItemTitle("Test item");
+        tx.setItemDescription("An item used only for dispatch/completion testing.");
+        tx.setAgreedAmount(AGREED);
+        tx.setEscrowFee(AGREED.multiply(new BigDecimal("0.02")).setScale(2, RoundingMode.HALF_EVEN));
+        tx.setDeliveryMode(DeliveryMode.STANDARD_COURIER);
+        tx.setBuyerDispatchConsented(false);
+        tx.setSellerDispatchConsented(false);
+        tx.setDeliveryDeadline(LocalDate.now().plusDays(7));
+        tx.setStatus(status);
+        return transactionRepository.save(tx);
+    }
+
+    /** A HELD escrow record for the transaction (completeInternal needs it). */
+    private EscrowRecord persistHeldEscrow(Transaction tx) {
+        EscrowRecord e = new EscrowRecord();
+        e.setTransaction(tx);
+        e.setHeldAmount(tx.getAgreedAmount());
+        e.setStatus(EscrowStatus.HELD);
+        return escrowRecordRepository.save(e);
+    }
+
+    /** A SUCCESSFUL SELLER_PLATFORM_FEE payment — satisfies the dispatch fee gate. */
+    private Payment persistConfirmedPlatformFee(Transaction tx) {
+        Payment p = new Payment();
+        p.setTransaction(tx);
+        p.setGatewayReference("ALARINA-FEE-" + tx.getId());
+        p.setAmount(new BigDecimal("200.00"));
+        p.setStatus(PaymentStatus.SUCCESSFUL);
+        p.setPurpose(PaymentPurpose.SELLER_PLATFORM_FEE);
+        return paymentRepository.save(p);
+    }
+
+    private static DispatchRequest emptyDispatchDetails() {
+        return new DispatchRequest(null, null, null, null);
+    }
+
+    // ── Dispatch: PAID -> DISPATCHED ────────────────────────────────────
+
+    @Test
+    @DisplayName("Dispatch from PAID, with the platform fee paid and a tracking number, moves to DISPATCHED")
+    void dispatch_fromPaid_withFeePaid_succeeds() {
+        Transaction tx = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(tx);
+
+        Transaction result = escrowEngineService.confirmDispatch(
+                tx.getId(), seller, emptyDispatchDetails(), TRACKING, "GIG Logistics");
+
+        assertEquals(TransactionStatus.DISPATCHED, result.getStatus(),
+                "a PAID transaction with the fee paid and a tracking number must become DISPATCHED");
+    }
+
+    @Test
+    @DisplayName("Dispatch from a non-PAID state is refused (state guard precedes the fee gate)")
+    void dispatch_fromAccepted_throwsInvalidState() {
+        // No fee setup: the state check runs before the fee gate, so this proves
+        // the state guard on its own.
+        Transaction tx = persistTransaction(TransactionStatus.ACCEPTED);
+        assertThrows(InvalidStateException.class,
+                () -> escrowEngineService.confirmDispatch(
+                        tx.getId(), seller, emptyDispatchDetails(), TRACKING, "GIG"),
+                "a transaction can only be dispatched from PAID");
+    }
+
+    @Test
+    @DisplayName("Dispatch without the platform fee paid is refused")
+    void dispatch_withoutPlatformFee_throwsInvalidState() {
+        Transaction tx = persistTransaction(TransactionStatus.PAID);
+        // No platform-fee payment persisted.
+        assertThrows(InvalidStateException.class,
+                () -> escrowEngineService.confirmDispatch(
+                        tx.getId(), seller, emptyDispatchDetails(), TRACKING, "GIG"),
+                "the seller must have paid the platform fee before dispatching");
+    }
+
+    @Test
+    @DisplayName("Dispatch of a Standard Courier shipment with no tracking number is refused")
+    void dispatch_standardCourier_noTracking_throwsValidation() {
+        Transaction tx = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(tx);
+        assertThrows(EntityValidationException.class,
+                () -> escrowEngineService.confirmDispatch(
+                        tx.getId(), seller, emptyDispatchDetails(), null, "GIG"),
+                "a tracking number is required to dispatch a Standard Courier shipment");
+    }
+
+    @Test
+    @DisplayName("A buyer cannot dispatch (only the seller can)")
+    void dispatch_byBuyer_throwsAccessDenied() {
+        Transaction tx = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(tx);
+        assertThrows(AccessDeniedException.class,
+                () -> escrowEngineService.confirmDispatch(
+                        tx.getId(), buyer, emptyDispatchDetails(), TRACKING, "GIG"),
+                "only the seller may dispatch");
+    }
+
+    // ── Confirm receipt: DISPATCHED -> DELIVERED -> COMPLETED ───────────
+
+    @Test
+    @DisplayName("Buyer confirms receipt of a dispatched item: transaction COMPLETED, escrow RELEASED, payout created")
+    void confirmReceipt_fromDispatched_completes() {
+        Transaction tx = persistTransaction(TransactionStatus.DISPATCHED);
+        persistHeldEscrow(tx);
+
+        Transaction result = escrowEngineService.confirmReceipt(
+                tx.getId(), buyer, null, "127.0.0.1");
+
+        assertEquals(TransactionStatus.COMPLETED, result.getStatus(),
+                "confirming receipt must complete the transaction");
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow();
+        assertEquals(EscrowStatus.RELEASED, escrow.getStatus(),
+                "completing the transaction must release the escrow");
+        assertFalse(payoutRepository.findByTransaction(tx).isEmpty(),
+                "completion must create a payout row for the seller");
+    }
+
+    @Test
+    @DisplayName("Confirming receipt on a non-DISPATCHED transaction is refused")
+    void confirmReceipt_fromPaid_throwsInvalidState() {
+        Transaction tx = persistTransaction(TransactionStatus.PAID);
+        persistHeldEscrow(tx);
+        assertThrows(InvalidStateException.class,
+                () -> escrowEngineService.confirmReceipt(tx.getId(), buyer, null, "127.0.0.1"),
+                "receipt can only be confirmed from DISPATCHED");
+    }
+
+    @Test
+    @DisplayName("A non-buyer cannot confirm receipt")
+    void confirmReceipt_bySeller_throwsAccessDenied() {
+        Transaction tx = persistTransaction(TransactionStatus.DISPATCHED);
+        persistHeldEscrow(tx);
+        assertThrows(AccessDeniedException.class,
+                () -> escrowEngineService.confirmReceipt(tx.getId(), seller, null, "127.0.0.1"),
+                "only the buyer may confirm receipt");
+    }
+
+    // ── Complete + auto-complete: DELIVERED -> COMPLETED ────────────────
+
+    @Test
+    @DisplayName("Completing a DELIVERED transaction moves it to COMPLETED and releases the escrow")
+    void completeTransaction_fromDelivered_completes() {
+        Transaction tx = persistTransaction(TransactionStatus.DELIVERED);
+        persistHeldEscrow(tx);
+
+        Transaction result = escrowEngineService.completeTransaction(tx.getId());
+
+        assertEquals(TransactionStatus.COMPLETED, result.getStatus(),
+                "a DELIVERED transaction must complete");
+        assertEquals(EscrowStatus.RELEASED,
+                escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow().getStatus(),
+                "completing must release the escrow");
+    }
+
+    @Test
+    @DisplayName("Completing a non-DELIVERED transaction is refused")
+    void completeTransaction_fromDispatched_throwsInvalidState() {
+        Transaction tx = persistTransaction(TransactionStatus.DISPATCHED);
+        persistHeldEscrow(tx);
+        assertThrows(InvalidStateException.class,
+                () -> escrowEngineService.completeTransaction(tx.getId()),
+                "a transaction can only be completed from DELIVERED");
+    }
+
+    @Test
+    @DisplayName("Auto-complete releases a dispatched transaction whose buyer never confirmed")
+    void autoCompleteDispatched_fromDispatched_completes() {
+        Transaction tx = persistTransaction(TransactionStatus.DISPATCHED);
+        persistHeldEscrow(tx);
+
+        Transaction result = escrowEngineService.autoCompleteDispatched(tx.getId());
+
+        assertEquals(TransactionStatus.COMPLETED, result.getStatus(),
+                "auto-complete must complete a dispatched transaction past its grace window");
+        assertEquals(EscrowStatus.RELEASED,
+                escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow().getStatus(),
+                "auto-complete must release the escrow");
+    }
+}

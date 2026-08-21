@@ -1289,11 +1289,33 @@ remaining Phase 8 types on a fresh branch.
 Enumerated so nothing is deferred out of existence. Done so far: foundation
 (21) + Batches 2-5 (money + auth, -> 56 tests), all on main. Remaining, in order:
 
-- [ ] Batch 4b — EscrowEngineService, FULL escrow lifecycle. One batch, one docx.
-  Stage 1: fundEscrow with Mockito-mocked PaystackService (establish the
-  external-dependency mocking pattern) -> PAID + escrow HELD + guards.
-  Stage 2: dispatch / deliver / complete on the proven pattern ->
-  DISPATCHED / DELIVERED / COMPLETED (+ payout queueing). FIRST USE OF MOCKITO.
+- [x] Batch 4b — EscrowEngineService, FULL escrow lifecycle (DONE). Branch
+  test/phase8-escrow-lifecycle. Suite 56 -> 72 (16 tests, all green). FIRST USE
+  OF MOCKITO (@MockitoBean PaystackService — the Spring Boot 3.5 override, not
+  the deprecated @MockBean). Two files:
+    - EscrowFundingTest (stage 1, 5 tests): confirmPayment(reference), Paystack
+      verify mocked. Verified success -> tx PAID + EscrowRecord HELD holding
+      agreedAmount + payment SUCCESSFUL; FAILED verify -> payment FAILED, stays
+      ACCEPTED, no escrow; amount mismatch -> stays PENDING, no escrow;
+      already-SUCCESSFUL -> no-op (idempotency); unknown reference ->
+      PermanentPaymentException. Stub: PaystackVerifyResponse("SUCCESSFUL"|
+      "FAILED", ref, amount, Instant.now(), "card"). Buyer total 20,200.00 (agreed
+      20,000 + 1% buyer fee); escrow holds agreed 20,000, not total.
+    - EscrowDispatchCompletionTest (stage 2, 11 tests): confirmDispatch /
+      confirmReceipt / completeTransaction / autoCompleteDispatched (Paystack NOT
+      stubbed — these don't call it; completion only records a Payout row, the
+      transfer is a separate sweep). Dispatch: PAID+fee+tracking -> DISPATCHED;
+      ACCEPTED -> InvalidState (state guard precedes fee gate); PAID no-fee ->
+      InvalidState (the hasConfirmedSellerPlatformFee gate); PAID+fee no-tracking
+      -> EntityValidation; buyer -> AccessDenied. Receipt/complete
+      (STANDARD_COURIER, legacy path, HELD escrow): DISPATCHED+HELD -> COMPLETED +
+      escrow RELEASED + payout row created; PAID -> InvalidState; seller ->
+      AccessDenied; completeTransaction DELIVERED -> COMPLETED, DISPATCHED ->
+      InvalidState; autoCompleteDispatched DISPATCHED -> COMPLETED.
+      Recorded as the Batch 4b docx (both stages). OUT OF SCOPE, deferred to a later
+      stage (recorded, not forgotten): the charged-but-not-fundable auto-refund
+      branch of confirmPayment (a charge landing on a no-longer-ACCEPTED tx), and
+      SELLER_PLATFORM_FEE payment routing/confirmation.
 - [ ] Batch 4c — DisputeService (dispute resolution outcomes: COMPLETED /
   REFUNDED / partial, and the dispute state guards).
 - [ ] Batch 4d — ReturnService (the return flows -> REFUNDED / COMPLETED;
