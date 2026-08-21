@@ -1449,8 +1449,26 @@ Enumerated so nothing is deferred out of existence. Done so far: foundation
   feared 500-on-empty-data for the dashboards did NOT occur (they render on an
   empty DB). Recorded as the Batch 6 docx (defence-in-depth story). This is the
   front-door layer complementing the service-layer guards (the vault).
-- [ ] Batch 7 — database / rollback behavior (transaction boundaries, that a
-  failed operation rolls back cleanly and leaves no half-written state).
+- [x] Batch 7 — database / rollback behavior (DONE). Branch test/phase8-rollback.
+  Suite 122 -> 124 (2 tests, all green — both passed first run; only the
+  non-transactional cleanup needed a fix). File TransactionRollbackTest: proves
+  confirmPayment (escrow funding) is all-or-nothing. Funding writes in order:
+  Payment -> SUCCESSFUL, create EscrowRecord, tx -> PAID. The EscrowRecord's
+  one-per-transaction unique constraint gives a real mid-operation failure: with a
+  pre-existing escrow, the create step throws, the whole @Transactional operation
+  rolls back, and — because the Payment write happened FIRST — that write is
+  undone too. Asserted end-state (not a flush-sequence claim): Payment still
+  PENDING, tx still ACCEPTED, the pre-existing escrow unchanged — no half-written
+  state persists. Positive control: clean funding commits all three writes
+  (Payment SUCCESSFUL + EscrowRecord HELD holding agreed + tx PAID). Recorded as
+  the Batch 7 docx. LESSON (recorded): a rollback test must NOT be @Transactional
+  (a test-owned transaction hides the service's own rollback), so it commits its
+  setup and re-reads — which means it must clean up its child rows by hand in FK
+  order (notifications reference the users, so delete them first via
+  NotificationRepository.findByRecipient before the user deletes). This class
+  re-inserts the SAME emails per test, so incomplete cleanup would break the
+  second test's setup on the unique email constraint — cleanup is mandatory here,
+  not optional.
 - [ ] Batch 8 — web-layer security tests (the security config itself: protected
   routes refuse the unauthenticated, CSRF, headers, cookie flags).
 - [ ] UAT — real user-acceptance testing as a MEASURED activity. Real
