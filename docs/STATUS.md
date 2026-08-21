@@ -1280,6 +1280,21 @@ from 21 (foundation) to 56, all green:
   8-type structure, written against real code as always.
 - The central-guard observation (Batch 4) and error-rendering-standardization
   remain named, deferred design improvements.
+- Voluntary-return refund half-flip (registered — FIX AFTER PHASE 8). When a
+  VOLUNTARY buyer-raised return completes (ReturnService.confirmReceived, the
+  dispute == null branch, ~line 980), only the EscrowRecord flips to REFUNDED —
+  the transaction stays COMPLETED and NO Refund row is created, so no money
+  actually moves back to the buyer even though the escrow record reads REFUNDED
+  (the seller was already paid at forward completion). The code itself admits it:
+  "a known registered inconsistency pending its own fix." Contrast the MANDATED
+  return (dispute != null): tx flips to REFUNDED AND a Refund row is recorded, so
+  the refund engine moves the money. Net effect of the bug: a buyer who does a
+  plain voluntary return, ships the item back, and has the seller confirm receipt
+  gets NO refund — item gone, money stayed with the seller. Batch 4d stage 1
+  asserts this AS-IS (the honest current behaviour, not the desired one). Fix
+  owed: decide the intended voluntary-return semantics — either record a real
+  refund on voluntary-return completion, or redesign/block the voluntary path so
+  it cannot leave this inconsistent state.
 
 **Next:** merge test/phase8-money-and-auth to main. Then pick up Batch 4b or the
 remaining Phase 8 types on a fresh branch.
