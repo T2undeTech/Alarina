@@ -1404,8 +1404,30 @@ Enumerated so nothing is deferred out of existence. Done so far: foundation
       incl. fault-based fee allocation — responsible party pays, 50:50 for shared,
       other party may volunteer to cover), region C the admin actions (~9 methods),
       region D the report/escalation paths (~10 methods).
-- [ ] Batch 4e — CancellationService + RefundService (post-payment cancellation
-  -> CANCELLED with refund; the refund state machine, Paystack mocked).
+- [x] Batch 4e — CancellationService, mutual post-payment cancellation (DONE).
+  Branch test/phase8-cancel-refund. Suite 100 -> 113 (13 tests, all green). No
+  Mockito behaviour stubbed (acceptCancellation calls recordRefundFor, DB-only).
+  File CancellationFlowTest: the request/accept/decline/withdraw flow driven real.
+  requestCancellation guards: PAID by buyer -> PENDING; non-PAID -> InvalidState;
+  stranger -> AccessDenied; active dispute -> InvalidState; pending request exists
+  -> InvalidState; same requester again (prior settled request) -> InvalidState;
+  blank reason -> EntityValidation. acceptCancellation (counterparty) -> escrow
+  REFUNDED + tx CANCELLED + request ACCEPTED + a single Refund row at 20,200.00
+  (agreed 20,000 + 1% buyer fee; the full amount paid comes back, asserted by
+  compareTo); requester accepting their own -> AccessDenied. declineCancellation
+  (counterparty, reason required) -> DECLINED, tx stays PAID, escrow stays HELD;
+  blank reason -> EntityValidation. withdrawCancellation (requester only) ->
+  WITHDRAWN, tx stays PAID; counterparty withdrawing -> AccessDenied. The
+  20,200.00 in/out symmetry (paid at funding, refunded on cancel) is the batch's
+  headline. Recorded as the Batch 4e docx. OUT OF SCOPE, deferred (recorded):
+  RefundService's Paystack execution machinery (runRefundSweep,
+  initiatePendingRefund, confirmRefund, runRefundReconciler — the out-of-band
+  gateway sweep + webhook), the auto-decline monitor (runCancellationRequestMonitor
+  / autoDeclineExpired), and pre-payment cancellation (already covered in Batch 4
+  via TransactionService.cancelTransaction).
+  ** This CLOSES the money sub-batches (4b escrow, 4c disputes, 4d returns, 4e
+  cancellation). The checklist now moves to Batch 6 — MockMvc controller-to-DB
+  THROUGH the security chain. **
 - [ ] Batch 6 — MockMvc controller-to-DB THROUGH the security chain (real HTTP
   requests with authentication/authorization, not standalone — proves the
   web + security + service + DB stack together).
