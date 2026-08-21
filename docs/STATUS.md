@@ -1428,9 +1428,27 @@ Enumerated so nothing is deferred out of existence. Done so far: foundation
   ** This CLOSES the money sub-batches (4b escrow, 4c disputes, 4d returns, 4e
   cancellation). The checklist now moves to Batch 6 — MockMvc controller-to-DB
   THROUGH the security chain. **
-- [ ] Batch 6 — MockMvc controller-to-DB THROUGH the security chain (real HTTP
-  requests with authentication/authorization, not standalone — proves the
-  web + security + service + DB stack together).
+- [x] Batch 6 — MockMvc controller-to-DB THROUGH the security chain (DONE).
+  Branch test/phase8-web-security. Suite 113 -> 122 (9 tests, all green, no
+  alignment round needed). File WebSecurityAccessTest: real HTTP through the full
+  WebSecurityConfig chain via @SpringBootTest + @AutoConfigureMockMvc. NOT
+  @Transactional (the JWT filter re-reads the user from the DB via
+  CustomUserDetailsService, so users must be committed; @AfterEach deletes the
+  three by reference, NOT deleteAll — that would wipe the DataInitializer seed).
+  Authentication done for REAL (Option B): a genuine token minted with
+  jwtService.generateToken(new UserPrincipal(user)) and attached as the
+  alarina_jwt cookie, validated by the live JwtAuthenticationFilter end to end —
+  not a mock principal. The access matrix (from WebSecurityConfig): /admin/**
+  ROLE_ADMIN, /seller/** ROLE_SELLER, /buyer/** ROLE_BUYER, /auth/** public, else
+  authenticated. Verified against real endpoints (/admin/dashboard,
+  /seller/dashboard): not signed in -> 302 redirect to login (x2); garbage
+  alarina_jwt cookie -> silently ignored -> 302 (invalid token doesn't
+  authenticate); admin -> /admin/dashboard 200; seller -> /seller/dashboard 200;
+  seller -> /admin/dashboard 403; buyer -> /seller/dashboard 403; admin ->
+  /seller/dashboard 403 (role gates exclusive); /auth/login 200 public. The
+  feared 500-on-empty-data for the dashboards did NOT occur (they render on an
+  empty DB). Recorded as the Batch 6 docx (defence-in-depth story). This is the
+  front-door layer complementing the service-layer guards (the vault).
 - [ ] Batch 7 — database / rollback behavior (transaction boundaries, that a
   failed operation rolls back cleanly and leaves no half-written state).
 - [ ] Batch 8 — web-layer security tests (the security config itself: protected
