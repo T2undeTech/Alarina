@@ -1280,21 +1280,48 @@ from 21 (foundation) to 56, all green:
   8-type structure, written against real code as always.
 - The central-guard observation (Batch 4) and error-rendering-standardization
   remain named, deferred design improvements.
-- Voluntary-return refund half-flip (registered — FIX AFTER PHASE 8). When a
-  VOLUNTARY buyer-raised return completes (ReturnService.confirmReceived, the
-  dispute == null branch, ~line 980), only the EscrowRecord flips to REFUNDED —
-  the transaction stays COMPLETED and NO Refund row is created, so no money
-  actually moves back to the buyer even though the escrow record reads REFUNDED
-  (the seller was already paid at forward completion). The code itself admits it:
-  "a known registered inconsistency pending its own fix." Contrast the MANDATED
-  return (dispute != null): tx flips to REFUNDED AND a Refund row is recorded, so
-  the refund engine moves the money. Net effect of the bug: a buyer who does a
-  plain voluntary return, ships the item back, and has the seller confirm receipt
-  gets NO refund — item gone, money stayed with the seller. Batch 4d stage 1
-  asserts this AS-IS (the honest current behaviour, not the desired one). Fix
-  owed: decide the intended voluntary-return semantics — either record a real
-  refund on voluntary-return completion, or redesign/block the voluntary path so
-  it cannot leave this inconsistent state.
+- Direct-return refund half-flip (registered — FIX AFTER PHASE 8; connected to
+  the inspection-window gap below). When a DIRECT (no-dispute) buyer-raised return
+  completes (ReturnService.confirmReceived, the dispute == null branch, ~line
+  980), only the EscrowRecord flips to REFUNDED — the transaction stays COMPLETED
+  and NO Refund row is created, so no money actually moves back to the buyer even
+  though the escrow record reads REFUNDED (the seller was already paid at forward
+  completion). The code itself admits it: "a known registered inconsistency
+  pending its own fix." Contrast the MANDATED return (dispute != null, from a
+  FAVOUR_BUYER-with-return dispute resolution): tx flips to REFUNDED AND a Refund
+  row is recorded, so the refund engine moves the money. Net effect of the bug: a
+  buyer who raises a direct return, ships the item back, and has the seller
+  confirm receipt gets NO refund — item gone, money stayed with the seller. Batch
+  4d stage 1 asserts this AS-IS (the honest current behaviour, not the desired
+  one). NOTE: "direct return" here is what raiseReturnRequest creates — it is
+  MEANT to be the buyer's post-delivery inspection-window return (see the next
+  entry), but that window is not wired, so the path is currently reachable on any
+  COMPLETED tx with no time bound. Fix owed: as part of wiring the inspection
+  window properly, record a real refund on direct-return completion (or redesign
+  the path so it cannot leave this inconsistent state).
+- Post-delivery inspection window for returns (INCOMPLETE FEATURE — design +
+  build owed; connected to the half-flip above). Intended lifecycle (product
+  design): buyer confirms receipt -> a 48-hour inspection window opens, with a
+  visible countdown on the buyer's transaction page -> within that window the
+  buyer may raiseReturnRequest if the item is defective/damaged/incorrect/
+  not-as-described -> if no return is raised, the window expires and the
+  transaction completes. Current state — the pieces exist but are not wired for
+  this: (a) the 48-hour constant EXISTS (EscrowConstants.INSPECTION_WINDOW_HOURS,
+  config alarina.escrow.inspection-window-hours:48, validated 1-720); (b) the
+  deliveredAt anchor EXISTS on Transaction; (c) BUT the existing inspection window
+  governs a DIFFERENT stage — runInspectionWindowMonitor auto-completes a
+  DISPATCHED transaction whose buyer never confirms receipt (the "buyer went
+  silent" path), it does NOT open a post-confirmation window for inspecting a
+  received item; (d) raiseReturnRequest is NOT time-bounded — it only checks
+  status == COMPLETED, so a return can be raised on ANY completed transaction
+  indefinitely; (e) today confirmReceipt completes the transaction immediately
+  (DELIVERED -> COMPLETED in one step), so there is no lasting "DELIVERED,
+  inspecting, not yet COMPLETED" state. Build owed: insert a 48-hour DELIVERED
+  hold before COMPLETED (a real lifecycle change, not just a gate); gate
+  raiseReturnRequest to that window (open at deliveredAt, closed at deliveredAt +
+  INSPECTION_WINDOW_HOURS); add the countdown UI on the buyer template; add the
+  expiry -> COMPLETED transition; and fix the half-flip refund (above) as part of
+  wiring this path properly. FIX AFTER PHASE 8.
 
 **Next:** merge test/phase8-money-and-auth to main. Then pick up Batch 4b or the
 remaining Phase 8 types on a fresh branch.
@@ -1354,8 +1381,29 @@ Enumerated so nothing is deferred out of existence. Done so far: foundation
       the PARTIAL_REFUND execution path, the re-judgment/bad-return round, the
       defer/resume/close/nudge admin workflow, and the return-escalation dispute
       entry (createDisputeForEscalatedReturn — 4d's territory).
-- [ ] Batch 4d — ReturnService (the return flows -> REFUNDED / COMPLETED;
-  large service, ~3000 lines — may itself need staging).
+- [x] Batch 4d — ReturnService, CORE return lifecycle (region A) only (DONE).
+  Branch test/phase8-return. Suite 85 -> 100 (15 tests, two stages, all green).
+  No Mockito behaviour stubbed (recordRefundFor is DB-only). Two files:
+    - ReturnFlowTest (stage 1, 13 tests): the DIRECT (no-dispute) return end to end
+        + guards. raiseReturnRequest (buyer-only, COMPLETED-only, no-duplicate) ->
+          acceptReturn (seller, address/phone/STANDARD_COURIER) -> markShipped (buyer,
+          carrier; no fee gate — null fault means sellerOwesReturnFee is false) ->
+          confirmReceived (STANDARD_COURIER, code=null). End-state ASSERTED AS-IS: return
+          COMPLETED, escrow REFUNDED, tx STILL COMPLETED, NO Refund row — the registered
+          direct-return half-flip (see register). This path is MEANT to be the
+          post-delivery inspection-window return, but that window is unwired (see the
+          inspection-window register entry). Guards on all four steps.
+    - ReturnMandatedTest (stage 2, 2 tests): the MANDATED return payoff (money moves).
+      A dispute-linked return (persisted directly: ACCEPTED, SELLER_FAULT,
+      feeConfirmedAt set, on a DISPATCHED tx with HELD escrow) -> markShipped ->
+      confirmReceived -> tx REFUNDED + Refund row (NEEDS_MANUAL sentinel) + escrow
+      REFUNDED. Plus a dispute-mandated return cannot be rejected -> InvalidState.
+      The contrast that exposes the direct-return gap.
+      Recorded as the Batch 4d docx (both stages, corrected framing). OUT OF SCOPE,
+      deferred (recorded): region B the return-shipping fee handshake (~9 methods,
+      incl. fault-based fee allocation — responsible party pays, 50:50 for shared,
+      other party may volunteer to cover), region C the admin actions (~9 methods),
+      region D the report/escalation paths (~10 methods).
 - [ ] Batch 4e — CancellationService + RefundService (post-payment cancellation
   -> CANCELLED with refund; the refund state machine, Paystack mocked).
 - [ ] Batch 6 — MockMvc controller-to-DB THROUGH the security chain (real HTTP
