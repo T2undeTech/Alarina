@@ -1283,3 +1283,61 @@ from 21 (foundation) to 56, all green:
 
 **Next:** merge test/phase8-money-and-auth to main. Then pick up Batch 4b or the
 remaining Phase 8 types on a fresh branch.
+
+## Phase 8 — Definition of Done (full remaining roadmap)
+
+Enumerated so nothing is deferred out of existence. Done so far: foundation
+(21) + Batches 2-5 (money + auth, -> 56 tests), all on main. Remaining, in order:
+
+- [x] Batch 4b — EscrowEngineService, FULL escrow lifecycle (DONE). Branch
+  test/phase8-escrow-lifecycle. Suite 56 -> 72 (16 tests, all green). FIRST USE
+  OF MOCKITO (@MockitoBean PaystackService — the Spring Boot 3.5 override, not
+  the deprecated @MockBean). Two files:
+    - EscrowFundingTest (stage 1, 5 tests): confirmPayment(reference), Paystack
+      verify mocked. Verified success -> tx PAID + EscrowRecord HELD holding
+      agreedAmount + payment SUCCESSFUL; FAILED verify -> payment FAILED, stays
+      ACCEPTED, no escrow; amount mismatch -> stays PENDING, no escrow;
+      already-SUCCESSFUL -> no-op (idempotency); unknown reference ->
+      PermanentPaymentException. Stub: PaystackVerifyResponse("SUCCESSFUL"|
+      "FAILED", ref, amount, Instant.now(), "card"). Buyer total 20,200.00 (agreed
+      20,000 + 1% buyer fee); escrow holds agreed 20,000, not total.
+    - EscrowDispatchCompletionTest (stage 2, 11 tests): confirmDispatch /
+      confirmReceipt / completeTransaction / autoCompleteDispatched (Paystack NOT
+      stubbed — these don't call it; completion only records a Payout row, the
+      transfer is a separate sweep). Dispatch: PAID+fee+tracking -> DISPATCHED;
+      ACCEPTED -> InvalidState (state guard precedes fee gate); PAID no-fee ->
+      InvalidState (the hasConfirmedSellerPlatformFee gate); PAID+fee no-tracking
+      -> EntityValidation; buyer -> AccessDenied. Receipt/complete
+      (STANDARD_COURIER, legacy path, HELD escrow): DISPATCHED+HELD -> COMPLETED +
+      escrow RELEASED + payout row created; PAID -> InvalidState; seller ->
+      AccessDenied; completeTransaction DELIVERED -> COMPLETED, DISPATCHED ->
+      InvalidState; autoCompleteDispatched DISPATCHED -> COMPLETED.
+      Recorded as the Batch 4b docx (both stages). OUT OF SCOPE, deferred to a later
+      stage (recorded, not forgotten): the charged-but-not-fundable auto-refund
+      branch of confirmPayment (a charge landing on a no-longer-ACCEPTED tx), and
+      SELLER_PLATFORM_FEE payment routing/confirmation.
+- [ ] Batch 4c — DisputeService (dispute resolution outcomes: COMPLETED /
+  REFUNDED / partial, and the dispute state guards).
+- [ ] Batch 4d — ReturnService (the return flows -> REFUNDED / COMPLETED;
+  large service, ~3000 lines — may itself need staging).
+- [ ] Batch 4e — CancellationService + RefundService (post-payment cancellation
+  -> CANCELLED with refund; the refund state machine, Paystack mocked).
+- [ ] Batch 6 — MockMvc controller-to-DB THROUGH the security chain (real HTTP
+  requests with authentication/authorization, not standalone — proves the
+  web + security + service + DB stack together).
+- [ ] Batch 7 — database / rollback behavior (transaction boundaries, that a
+  failed operation rolls back cleanly and leaves no half-written state).
+- [ ] Batch 8 — web-layer security tests (the security config itself: protected
+  routes refuse the unauthenticated, CSRF, headers, cookie flags).
+- [ ] UAT — real user-acceptance testing as a MEASURED activity. Real
+  participants, real recorded results. NEVER fabricated numbers; the flagged
+  evaluation-integrity findings stand until real data exists.
+- [ ] Performance — real measured performance testing. Real timings under real
+  conditions, recorded honestly. NEVER fabricated figures.
+
+Each code batch: read real source first, plan for approval, write against real
+behavior, verify green, record a plain-language docx (technique named), update
+this checklist + commit. Each ticked only when actually done. The two named
+design improvements (central transition guard; error-rendering standardization)
+remain deferred, not part of this checklist. The Testing Approach overview docx
+carries the methodology for all batches.
