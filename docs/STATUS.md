@@ -1316,8 +1316,29 @@ Enumerated so nothing is deferred out of existence. Done so far: foundation
       stage (recorded, not forgotten): the charged-but-not-fundable auto-refund
       branch of confirmPayment (a charge landing on a no-longer-ACCEPTED tx), and
       SELLER_PLATFORM_FEE payment routing/confirmation.
-- [ ] Batch 4c — DisputeService (dispute resolution outcomes: COMPLETED /
-  REFUNDED / partial, and the dispute state guards).
+- [x] Batch 4c — DisputeService (DONE). Branch test/phase8-dispute. Suite 72 ->
+  85 (13 tests, two stages, all green). No Mockito needed — recordRefundFor is
+  DB-only (writes a Refund row; the real Paystack refund is a separate sweep), so
+  the outcomes test against H2. Two files:
+    - DisputeCreationTest (stage 1, 5 tests): createDispute. Buyer/seller raise
+      from PAID/DISPATCHED/DELIVERED -> Dispute OPEN, raisedBy recorded, tx status
+      UNCHANGED (createDispute does NOT set DISPUTED — the dispute is a separate
+      entity); COMPLETED -> InvalidState (escrow gone); stranger -> AccessDenied;
+      second active dispute -> InvalidState.
+    - DisputeResolutionTest (stage 2, 8 tests): resolve + two cross-entity raise
+      guards. FAVOUR_SELLER (tx DISPATCHED) -> escrow RELEASED + tx COMPLETED;
+      FAVOUR_BUYER requireReturn=false -> escrow REFUNDED + tx REFUNDED + Refund row
+      (NEEDS_MANUAL, the no-funding-payment sentinel branch); non-admin ->
+      AccessDenied; PENDING outcome -> EntityValidation; PARTIAL_REFUND no-amount ->
+      EntityValidation; dispute OPEN (not UNDER_REVIEW) -> InvalidState. Raise
+      guards: an in-flight mandated return (dispute-linked ReturnRequest REQUESTED)
+      -> InvalidState; a PENDING CancellationRequest -> InvalidState. Disputes
+      persisted directly UNDER_REVIEW with outcome=PENDING + responseDeadline in the
+      past (window-elapsed branch, so resolve isn't gated).
+      Recorded as the Batch 4c docx (both stages). OUT OF SCOPE, deferred (recorded):
+      the PARTIAL_REFUND execution path, the re-judgment/bad-return round, the
+      defer/resume/close/nudge admin workflow, and the return-escalation dispute
+      entry (createDisputeForEscalatedReturn — 4d's territory).
 - [ ] Batch 4d — ReturnService (the return flows -> REFUNDED / COMPLETED;
   large service, ~3000 lines — may itself need staging).
 - [ ] Batch 4e — CancellationService + RefundService (post-payment cancellation
