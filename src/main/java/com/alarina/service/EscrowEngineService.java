@@ -839,8 +839,8 @@ public class EscrowEngineService {
         }
 
         if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER) {
-            dispatchedBody += " Once it arrives, confirm receipt to release the funds. "
-                    + "If you do not confirm within " + EscrowConstants.INSPECTION_WINDOW_HOURS
+            dispatchedBody += " Once it arrives, confirm receipt to start your inspection "
+                    + "window. If you do not confirm within " + EscrowConstants.DELIVERY_GRACE_HOURS
                     + " hours after the delivery deadline, the funds are released to the "
                     + "seller automatically.";
             if (tx.getTrackingNumber() != null) {
@@ -1333,6 +1333,61 @@ public class EscrowEngineService {
     }
 
     /**
+     * The post-confirmation inspection-window monitor. Where
+     * runInspectionWindowMonitor handles the buyer who never confirms (the
+     * DISPATCHED/buyer-silent grace), this handles the buyer who HAS confirmed:
+     * once the buyer confirms receipt the deal sits in DELIVERED (inspecting)
+     * with the escrow still HELD, and this monitor completes it — releasing the
+     * funds — when the inspection window has elapsed with no problem raised.
+     *
+     * <p>Anchored on deliveredAt (when the buyer confirmed) plus
+     * INSPECTION_WINDOW_HOURS (the post-confirmation window). Skips two cases,
+     * reusing the exact exclusions the DISPATCHED monitor uses: a transaction
+     * with an active dispute (an inspection-window return is raised AS a dispute,
+     * so this pauses auto-completion while it is decided), and a transaction with
+     * an in-progress dispute-mandated return (escrow must not release while the
+     * buyer is shipping an item back). Each completion runs in its own
+     * @Transactional boundary via self-injection so one failure doesn't roll back
+     * the others.
+     */
+    @Scheduled(fixedRateString = "#{T(com.alarina.config.EscrowConstants).MONITOR_INTERVAL_MS}",
+            initialDelay = 60000)
+    public void runPostConfirmationInspectionMonitor() {
+        Instant now = Instant.now();
+
+        List<Long> overdueIds = transactionRepository.findByStatus(TransactionStatus.DELIVERED)
+                .stream()
+                // The inspection window runs from when the buyer confirmed receipt.
+                .filter(tx -> tx.getDeliveredAt() != null
+                        && now.isAfter(tx.getDeliveredAt()
+                        .plus(EscrowConstants.INSPECTION_WINDOW_HOURS, ChronoUnit.HOURS)))
+                // Never auto-complete a transaction under dispute — an
+                // inspection-window return is raised AS a dispute, so this pauses
+                // completion until an admin decides it.
+                .filter(tx -> disputeService.activeDisputeForTransaction(tx).isEmpty())
+                // Never auto-complete a transaction with an in-progress
+                // dispute-mandated return — escrow must stay HELD while the buyer
+                // ships the item back (the same exclusion the DISPATCHED monitor uses).
+                .filter(tx -> !returnRequestRepository
+                        .existsByTransactionAndDisputeIsNotNullAndStatusIn(
+                                tx, ReturnService.IN_PROGRESS_RETURN_STATUSES))
+                .map(Transaction::getId)
+                .toList();
+
+        log.info("Inspection-window monitor: {} DELIVERED transaction(s) past the inspection window",
+                overdueIds.size());
+
+        for (Long txId : overdueIds) {
+            try {
+                self.completeTransaction(txId);
+            } catch (Exception e) {
+                log.error("Failed to complete inspection-expired transaction {}: {}",
+                        txId, e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
      * The instant a dispatched transaction becomes eligible for auto-release:
      * the end of the delivery-deadline day (start of the next day) plus the
      * inspection-window grace, evaluated in WAT so the boundary doesn't slip
@@ -1343,7 +1398,7 @@ public class EscrowEngineService {
                 .plusDays(1)
                 .atStartOfDay(WAT)
                 .toInstant()
-                .plus(EscrowConstants.INSPECTION_WINDOW_HOURS, ChronoUnit.HOURS);
+                .plus(EscrowConstants.DELIVERY_GRACE_HOURS, ChronoUnit.HOURS);
     }
 
     // ── Scheduled payout sweep (Phase 7 Stage 2) ────────────────────────
