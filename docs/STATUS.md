@@ -1469,8 +1469,28 @@ Enumerated so nothing is deferred out of existence. Done so far: foundation
   re-inserts the SAME emails per test, so incomplete cleanup would break the
   second test's setup on the unique email constraint — cleanup is mandatory here,
   not optional.
-- [ ] Batch 8 — web-layer security tests (the security config itself: protected
-  routes refuse the unauthenticated, CSRF, headers, cookie flags).
+- [x] Batch 8 — web-layer security details (DONE). Branch
+  test/phase8-security-details. Suite 124 -> 131 (7 tests, all green — no
+  alignment round needed; only the non-transactional cleanup needed the audit_logs
+  child-row delete). File WebSecurityHeadersCsrfTest, @SpringBootTest +
+  @AutoConfigureMockMvc, mostly unauthenticated. Headers (on GET /auth/login):
+  Referrer-Policy = strict-origin-when-cross-origin; Permissions-Policy =
+  camera=(), microphone=(), geolocation=(); Content-Security-Policy-Report-Only
+  present + contains default-src 'self'. CSRF: POST /auth/register no token -> 403;
+  POST /auth/register .with(csrf()) -> not 403 (token passes); POST
+  /webhooks/paystack no token -> not 403 (the /webhooks/** exemption; signature
+  check handles it instead). Cookie + login leg: a REAL login (user with
+  passwordEncoder.encode(pw), POST /auth/login .with(csrf()) + email/password) ->
+  3xx + alarina_jwt cookie issued with isHttpOnly() true, SameSite=Lax, Secure
+  false (test profile inherits cookie-secure=false; true in prod). This login test
+  also covers the one auth leg Batch 6 skipped (formLogin -> success handler ->
+  cookie issuance; Batch 6 minted tokens directly). Cleanup deletes the audit_logs
+  row (findByActor) before the user, FK order — same lesson as Batch 7. Side
+  confirmation: the login writing an audit_logs row confirms item 6.2 (security
+  audit log for logins) is wired and working. Recorded as the Batch 8 docx.
+  ** This COMPLETES Phase 8's AUTOMATED test suite (131 tests). Remaining Phase 8:
+  UAT and performance — real measured activities, real participants/timings, never
+  fabricated. **
 - [ ] UAT — real user-acceptance testing as a MEASURED activity. Real
   participants, real recorded results. NEVER fabricated numbers; the flagged
   evaluation-integrity findings stand until real data exists.
