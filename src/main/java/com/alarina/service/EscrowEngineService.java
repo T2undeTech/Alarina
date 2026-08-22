@@ -934,10 +934,13 @@ public class EscrowEngineService {
     // ── Buyer confirms receipt: DISPATCHED → DELIVERED → COMPLETED ──────
 
     /**
-     * Buyer confirms they received the item. We transition to DELIVERED
-     * and then immediately complete — the buyer's confirmation IS the
-     * inspection result. The scheduled monitor handles the case where
-     * the buyer simply never confirms.
+     * Buyer confirms they received the item. We transition to DELIVERED —
+     * which opens the inspection window — and STOP there. The escrow stays
+     * HELD; the funds are NOT released at confirmation. The deal sits in
+     * DELIVERED (inspecting) until either the buyer requests a return within
+     * the window, or the inspection-window expiry monitor completes it and
+     * releases the funds. (A separate monitor still handles the case where the
+     * buyer never confirms at all — the pre-confirmation grace path.)
      */
     @Transactional(rollbackFor = Exception.class)
     public Transaction confirmReceipt(Long txId, User buyer, String deliveryCode,
@@ -999,16 +1002,21 @@ public class EscrowEngineService {
         Instant now = Instant.now();
         tx.setStatus(TransactionStatus.DELIVERED);
         tx.setDeliveredAt(now);
-        transactionRepository.save(tx);
+        Transaction delivered = transactionRepository.save(tx);
 
-        // Buyer explicitly confirmed — skip the inspection window
-        Transaction completed = completeInternal(tx);
+        // Confirmation opens the inspection window — it does NOT complete the deal
+        // or release funds. The escrow stays HELD; the inspection-window expiry
+        // monitor completes the deal later if the buyer raises no return.
 
-        // A seller-raised or on-hold dispute is resolved by the confirmation itself.
+        // A seller-raised or on-hold dispute is resolved by the confirmation
+        // itself — the seller's grievance was that the buyer wouldn't confirm, and
+        // the buyer has now confirmed. This is independent of the money, which
+        // stays held for inspection. It also clears the one-active-dispute slot so
+        // the buyer can raise an inspection-window return if needed.
         if (disputeToClose != null) {
             disputeService.resolveOnBuyerConfirmation(disputeToClose);
         }
-        return completed;
+        return delivered;
     }
 
     // ── Seller confirms PICKUP collection: DISPATCHED → DELIVERED → COMPLETED ──
