@@ -839,8 +839,8 @@ public class EscrowEngineService {
         }
 
         if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER) {
-            dispatchedBody += " Once it arrives, confirm receipt to release the funds. "
-                    + "If you do not confirm within " + EscrowConstants.INSPECTION_WINDOW_HOURS
+            dispatchedBody += " Once it arrives, confirm receipt to start your inspection "
+                    + "window. If you do not confirm within " + EscrowConstants.DELIVERY_GRACE_HOURS
                     + " hours after the delivery deadline, the funds are released to the "
                     + "seller automatically.";
             if (tx.getTrackingNumber() != null) {
@@ -934,10 +934,13 @@ public class EscrowEngineService {
     // ── Buyer confirms receipt: DISPATCHED → DELIVERED → COMPLETED ──────
 
     /**
-     * Buyer confirms they received the item. We transition to DELIVERED
-     * and then immediately complete — the buyer's confirmation IS the
-     * inspection result. The scheduled monitor handles the case where
-     * the buyer simply never confirms.
+     * Buyer confirms they received the item. We transition to DELIVERED —
+     * which opens the inspection window — and STOP there. The escrow stays
+     * HELD; the funds are NOT released at confirmation. The deal sits in
+     * DELIVERED (inspecting) until either the buyer requests a return within
+     * the window, or the inspection-window expiry monitor completes it and
+     * releases the funds. (A separate monitor still handles the case where the
+     * buyer never confirms at all — the pre-confirmation grace path.)
      */
     @Transactional(rollbackFor = Exception.class)
     public Transaction confirmReceipt(Long txId, User buyer, String deliveryCode,
@@ -999,16 +1002,21 @@ public class EscrowEngineService {
         Instant now = Instant.now();
         tx.setStatus(TransactionStatus.DELIVERED);
         tx.setDeliveredAt(now);
-        transactionRepository.save(tx);
+        Transaction delivered = transactionRepository.save(tx);
 
-        // Buyer explicitly confirmed — skip the inspection window
-        Transaction completed = completeInternal(tx);
+        // Confirmation opens the inspection window — it does NOT complete the deal
+        // or release funds. The escrow stays HELD; the inspection-window expiry
+        // monitor completes the deal later if the buyer raises no return.
 
-        // A seller-raised or on-hold dispute is resolved by the confirmation itself.
+        // A seller-raised or on-hold dispute is resolved by the confirmation
+        // itself — the seller's grievance was that the buyer wouldn't confirm, and
+        // the buyer has now confirmed. This is independent of the money, which
+        // stays held for inspection. It also clears the one-active-dispute slot so
+        // the buyer can raise an inspection-window return if needed.
         if (disputeToClose != null) {
             disputeService.resolveOnBuyerConfirmation(disputeToClose);
         }
-        return completed;
+        return delivered;
     }
 
     // ── Seller confirms PICKUP collection: DISPATCHED → DELIVERED → COMPLETED ──
@@ -1325,6 +1333,61 @@ public class EscrowEngineService {
     }
 
     /**
+     * The post-confirmation inspection-window monitor. Where
+     * runInspectionWindowMonitor handles the buyer who never confirms (the
+     * DISPATCHED/buyer-silent grace), this handles the buyer who HAS confirmed:
+     * once the buyer confirms receipt the deal sits in DELIVERED (inspecting)
+     * with the escrow still HELD, and this monitor completes it — releasing the
+     * funds — when the inspection window has elapsed with no problem raised.
+     *
+     * <p>Anchored on deliveredAt (when the buyer confirmed) plus
+     * INSPECTION_WINDOW_HOURS (the post-confirmation window). Skips two cases,
+     * reusing the exact exclusions the DISPATCHED monitor uses: a transaction
+     * with an active dispute (an inspection-window return is raised AS a dispute,
+     * so this pauses auto-completion while it is decided), and a transaction with
+     * an in-progress dispute-mandated return (escrow must not release while the
+     * buyer is shipping an item back). Each completion runs in its own
+     * @Transactional boundary via self-injection so one failure doesn't roll back
+     * the others.
+     */
+    @Scheduled(fixedRateString = "#{T(com.alarina.config.EscrowConstants).MONITOR_INTERVAL_MS}",
+            initialDelay = 60000)
+    public void runPostConfirmationInspectionMonitor() {
+        Instant now = Instant.now();
+
+        List<Long> overdueIds = transactionRepository.findByStatus(TransactionStatus.DELIVERED)
+                .stream()
+                // The inspection window runs from when the buyer confirmed receipt.
+                .filter(tx -> tx.getDeliveredAt() != null
+                        && now.isAfter(tx.getDeliveredAt()
+                        .plus(EscrowConstants.INSPECTION_WINDOW_HOURS, ChronoUnit.HOURS)))
+                // Never auto-complete a transaction under dispute — an
+                // inspection-window return is raised AS a dispute, so this pauses
+                // completion until an admin decides it.
+                .filter(tx -> disputeService.activeDisputeForTransaction(tx).isEmpty())
+                // Never auto-complete a transaction with an in-progress
+                // dispute-mandated return — escrow must stay HELD while the buyer
+                // ships the item back (the same exclusion the DISPATCHED monitor uses).
+                .filter(tx -> !returnRequestRepository
+                        .existsByTransactionAndDisputeIsNotNullAndStatusIn(
+                                tx, ReturnService.IN_PROGRESS_RETURN_STATUSES))
+                .map(Transaction::getId)
+                .toList();
+
+        log.info("Inspection-window monitor: {} DELIVERED transaction(s) past the inspection window",
+                overdueIds.size());
+
+        for (Long txId : overdueIds) {
+            try {
+                self.completeTransaction(txId);
+            } catch (Exception e) {
+                log.error("Failed to complete inspection-expired transaction {}: {}",
+                        txId, e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
      * The instant a dispatched transaction becomes eligible for auto-release:
      * the end of the delivery-deadline day (start of the next day) plus the
      * inspection-window grace, evaluated in WAT so the boundary doesn't slip
@@ -1335,7 +1398,7 @@ public class EscrowEngineService {
                 .plusDays(1)
                 .atStartOfDay(WAT)
                 .toInstant()
-                .plus(EscrowConstants.INSPECTION_WINDOW_HOURS, ChronoUnit.HOURS);
+                .plus(EscrowConstants.DELIVERY_GRACE_HOURS, ChronoUnit.HOURS);
     }
 
     // ── Scheduled payout sweep (Phase 7 Stage 2) ────────────────────────

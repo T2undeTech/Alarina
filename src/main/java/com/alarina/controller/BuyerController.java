@@ -675,7 +675,9 @@ public class BuyerController {
             escrowEngineService.confirmReceipt(id, buyer, deliveryCode, request.getRemoteAddr());
             flash.addFlashAttribute("successMessage",
                     "Receipt confirmed for Transaction ID: " + id
-                            + ". Funds have been released to the seller and the transaction is complete.");
+                            + ". Your inspection window has now started — you can inspect the item and, "
+                            + "if there is a problem, request a return. The seller's funds stay held "
+                            + "until the inspection window ends.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }

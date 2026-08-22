@@ -34,6 +34,21 @@ class EscrowConstantsTest {
                 "Inspection window must be 48 hours");
     }
 
+    // ── 1b — Delivery grace default ──────────────────────────────────────
+
+    @Test
+    @DisplayName("Delivery grace defaults to 72 hours, distinct from the inspection window")
+    void deliveryGraceDefault_shouldBe72Hours() {
+        // The two windows are separate: the delivery grace (pre-confirmation,
+        // 72h) is when the buyer may confirm or dispute; the inspection window
+        // (post-confirmation, 48h) is when they may request a return. Asserting
+        // both together guards against the two being confused or collapsed.
+        assertEquals(72L, EscrowConstants.DELIVERY_GRACE_HOURS,
+                "Delivery grace must be 72 hours");
+        assertEquals(48L, EscrowConstants.INSPECTION_WINDOW_HOURS,
+                "Inspection window must remain 48 hours (distinct from the delivery grace)");
+    }
+
     // ── 2 — Fee rate is exactly 0.02 ─────────────────────────────────────
 
     @Test

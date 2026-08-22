@@ -1233,8 +1233,8 @@ public class DisputeService {
                 dispute.getId(), tx.getId());
 
         String body = "The dispute on \"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId()
-                + ") was closed because the buyer confirmed receipt. Funds have been "
-                + "released to the seller.";
+                + ") was closed because the buyer confirmed receipt. The transaction is now "
+                + "in its inspection window; the seller's funds stay held until the window ends.";
         notificationService.createInAppAndEmailNotification(tx.getBuyer(),
                 "Dispute Resolved", body);
         notificationService.createInAppAndEmailNotification(tx.getSeller(),

@@ -27,6 +27,9 @@ public class EscrowConstants {
     @Value("${alarina.escrow.inspection-window-hours:48}")
     private long inspectionWindowHoursValue;
 
+    @Value("${alarina.escrow.delivery-grace-hours:72}")
+    private long deliveryGraceHoursValue;
+
     @Value("${alarina.escrow.fee-rate:0.02}")
     private BigDecimal escrowFeeRateValue;
 
@@ -53,8 +56,21 @@ public class EscrowConstants {
 
     // ── PUBLIC STATIC CONSTANTS (referenced throughout the application) ──
 
-    /** Hours the buyer has to confirm receipt or raise a dispute. */
+    /**
+     * Hours the post-confirmation inspection window runs. After the buyer
+     * confirms receipt, the deal sits in DELIVERED (inspecting) for this long;
+     * if no return is raised, the expiry monitor completes it and releases the
+     * funds. Distinct from DELIVERY_GRACE_HOURS, the pre-confirmation window.
+     */
     public static long INSPECTION_WINDOW_HOURS = 48L;
+
+    /**
+     * Hours of the pre-confirmation delivery grace. After the seller dispatches,
+     * the buyer has this long to confirm receipt or raise a dispute; if they do
+     * neither, the seller's report/dispute option opens. Distinct from
+     * INSPECTION_WINDOW_HOURS, the post-confirmation window.
+     */
+    public static long DELIVERY_GRACE_HOURS = 72L;
 
     /** Total platform fee rate (split 50/50 — buyer pays half, seller pays half). */
     public static BigDecimal ESCROW_FEE_RATE = new BigDecimal("0.02");
@@ -138,6 +154,7 @@ public class EscrowConstants {
         validate();
 
         INSPECTION_WINDOW_HOURS = inspectionWindowHoursValue;
+        DELIVERY_GRACE_HOURS    = deliveryGraceHoursValue;
         ESCROW_FEE_RATE         = escrowFeeRateValue;
         SOFT_BLOCK_THRESHOLD    = softBlockThresholdValue;
         MAX_NEGOTIATION_ROUNDS  = maxNegotiationRoundsValue;
@@ -158,6 +175,11 @@ public class EscrowConstants {
             throw new IllegalStateException(
                     "alarina.escrow.inspection-window-hours must be between 1 and 720 (got "
                             + inspectionWindowHoursValue + ")");
+        }
+        if (deliveryGraceHoursValue <= 0 || deliveryGraceHoursValue > 720) {
+            throw new IllegalStateException(
+                    "alarina.escrow.delivery-grace-hours must be between 1 and 720 (got "
+                            + deliveryGraceHoursValue + ")");
         }
         if (escrowFeeRateValue.signum() <= 0 || escrowFeeRateValue.compareTo(MAX_REASONABLE_FEE_RATE) > 0) {
             throw new IllegalStateException(

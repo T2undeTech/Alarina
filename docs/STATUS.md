@@ -1362,10 +1362,40 @@ from 21 (foundation) to 56, all green:
       activate the seller's dispute option after the 3-day grace instead of
       auto-completing. So Stage 4 targets a named, existing method -- not a vague
       "reconcile old behaviour."
-      NEXT STEP: Stage 1 on a fresh branch (e.g. feature/inspection-window-hold) -- the
-      surgical confirmReceipt edit (set DELIVERED + deliveredAt, remove the immediate
-      completeInternal; move the seller/on-hold dispute close to actual completion) +
-      tests (confirm leaves DELIVERED not COMPLETED, escrow HELD, funds not released).
+      BACKBONE (STAGES 1-3) DONE + MERGED -- branch feature/inspection-window-hold,
+      suite 134 -> 140. Stage 1: confirmReceipt opens the window (DELIVERED); no
+      completion/release at confirm; the seller/on-hold dispute still closes at
+      confirm (clears the one-dispute slot for a Stage-5 return); truthful confirm
+      message. Stage 2: DELIVERY_GRACE_HOURS=72 added alongside
+      INSPECTION_WINDOW_HOURS=48 (validated 1-720). Stage 3: new
+      runPostConfirmationInspectionMonitor completes DELIVERED deals past
+      deliveredAt + INSPECTION_WINDOW_HOURS, reusing the two proven exclusions
+      (active dispute via activeDisputeForTransaction; in-flight mandated return via
+      existsByTransactionAndDisputeIsNotNullAndStatusIn); the old
+      runInspectionWindowMonitor swapped INSPECTION_WINDOW_HOURS ->
+      DELIVERY_GRACE_HOURS (grace now 72h, bracketed by tests 5-6); dispatch
+      notification hours/wording corrected. Tests: InspectionWindowHoldTest (2),
+      InspectionWindowMonitorTest (6).
+      DELIVERY-MODE NOTE (do not "fix"): the new monitor has NO delivery-mode filter
+      by design -- every deal it sees was explicitly buyer-confirmed (the confirm IS
+      the proof). PICKUP never reaches DELIVERED-held: confirmPickupCollection still
+      completes immediately, correct because the collection code is handed over only
+      after in-person inspection at handover. Only STANDARD_COURIER + LOCAL_DISPATCH
+      confirms enter the hold.
+      REMAINING (STAGES 4-6, own branches):
+        - Stage 4: reshape the old runInspectionWindowMonitor's DISPATCHED/buyer-silent
+          expiry -- after the 72h grace with no buyer action, activate the seller's
+          report/dispute option (the EXISTING seller-raised dispute, "buyer won't
+          confirm") instead of auto-completing. When done, REVISIT the dispatch
+          notification's "funds are released to the seller automatically" tail (still
+          true until Stage 4 changes the expiry action).
+        - Stage 5: the "Request a Return/Refund" button during inspection (DELIVERED,
+          within window) -> raises a delivered_but_... dispute (relabelled button,
+          reuses the tested dispute chain); the active-dispute exclusion (Stage 3)
+          already pauses the monitor for it.
+        - Stage 6: countdown UI on both buyer + seller templates + lifecycle -- the
+          days-1-3 delivery-grace countdown and the days-4-5 inspection countdown
+          (deliveredAt + INSPECTION_WINDOW_HOURS).
 
 **Next:** merge test/phase8-money-and-auth to main. Then pick up Batch 4b or the
 remaining Phase 8 types on a fresh branch.

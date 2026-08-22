@@ -2,7 +2,9 @@ package com.alarina.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.alarina.controller.dto.DispatchRequest;
 import com.alarina.exception.EntityValidationException;
@@ -212,21 +214,25 @@ class EscrowDispatchCompletionTest {
     // ── Confirm receipt: DISPATCHED -> DELIVERED -> COMPLETED ───────────
 
     @Test
-    @DisplayName("Buyer confirms receipt of a dispatched item: transaction COMPLETED, escrow RELEASED, payout created")
-    void confirmReceipt_fromDispatched_completes() {
+    @DisplayName("Buyer confirms receipt of a dispatched item: transaction DELIVERED (inspecting), escrow still HELD, funds not released")
+    void confirmReceipt_fromDispatched_entersInspectionHold() {
         Transaction tx = persistTransaction(TransactionStatus.DISPATCHED);
         persistHeldEscrow(tx);
-
         Transaction result = escrowEngineService.confirmReceipt(
                 tx.getId(), buyer, null, "127.0.0.1");
-
-        assertEquals(TransactionStatus.COMPLETED, result.getStatus(),
-                "confirming receipt must complete the transaction");
+        // Confirming receipt now opens the inspection window — it does NOT complete
+        // the deal or release funds. The deal sits in DELIVERED (inspecting) until
+        // the inspection-window expiry monitor completes it (or the buyer raises a
+        // return). Money stays held; no payout is created yet.
+        assertEquals(TransactionStatus.DELIVERED, result.getStatus(),
+                "confirming receipt must move the transaction to DELIVERED (inspecting), not COMPLETED");
+        assertNotNull(result.getDeliveredAt(),
+                "confirming receipt must stamp the delivered/inspection-start time");
         EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow();
-        assertEquals(EscrowStatus.RELEASED, escrow.getStatus(),
-                "completing the transaction must release the escrow");
-        assertFalse(payoutRepository.findByTransaction(tx).isEmpty(),
-                "completion must create a payout row for the seller");
+        assertEquals(EscrowStatus.HELD, escrow.getStatus(),
+                "the escrow must stay HELD during the inspection window — funds not released at confirm");
+        assertTrue(payoutRepository.findByTransaction(tx).isEmpty(),
+                "no payout may be created at confirm — the payout comes only when the deal completes");
     }
 
     @Test
