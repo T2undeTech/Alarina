@@ -1389,10 +1389,25 @@ from 21 (foundation) to 56, all green:
           confirm") instead of auto-completing. When done, REVISIT the dispatch
           notification's "funds are released to the seller automatically" tail (still
           true until Stage 4 changes the expiry action).
-        - Stage 5: the "Request a Return/Refund" button during inspection (DELIVERED,
-          within window) -> raises a delivered_but_... dispute (relabelled button,
-          reuses the tested dispute chain); the active-dispute exclusion (Stage 3)
-          already pauses the monitor for it.
+      - Stage 5: DONE + MERGED (PR #71, suite 146). The "Request a Return/Refund"
+        button during inspection (DELIVERED, within window) raises a
+        delivered_but_... dispute via raiseInspectionReturn (buyer-only, DELIVERED,
+        within-window, NOT_DELIVERED refused, delegates to createDispute -- does
+        NOT touch createDispute or DISPUTABLE_STATUSES, DELIVERED was already
+        disputable). The existing raise-dispute card became two state-variants in
+        one card (return wording + /request-return + three delivered-but types in
+        DELIVERED; original dispute wording + /dispute + all four types before
+        confirm -- no duplicate buttons). The confirm-receipt card's stale "funds
+        released / transaction complete" copy was corrected everywhere to the
+        truth (confirm opens the window; funds stay held). Evidence attaches
+        post-creation via the existing /dispute-evidence upload (two-step, no file
+        on the raise form). The active-dispute exclusion (Stage 3) pauses the
+        monitor for it. Tests: InspectionReturnTest (6).
+        FOLLOW-ONS carried to Stage 6: (a) an inspectionWindowOpen flag (controller-
+        supplied) to hide the return form once the window has expired -- until
+        then a late request is server-refused by raiseInspectionReturn's window
+        check; (b) the SELLER template's own money-copy truth audit (parallel to
+        the buyer-template fixes just done).
         - Stage 6: countdown UI on both buyer + seller templates + lifecycle -- the
           days-1-3 delivery-grace countdown and the days-4-5 inspection countdown
           (deliveredAt + INSPECTION_WINDOW_HOURS).
