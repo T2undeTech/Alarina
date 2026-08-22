@@ -210,6 +210,60 @@ public class DisputeService {
         return saved;
     }
 
+    /**
+     * The buyer's inspection-window return request. During the inspection window
+     * (the deal is DELIVERED, within deliveredAt + INSPECTION_WINDOW_HOURS) the
+     * buyer sees a "Request a Return/Refund" button; behind the scenes it raises
+     * a dispute, so it reuses the whole tested dispute -> resolve -> mandated-
+     * return chain. This wrapper adds only the guards createDispute doesn't: it is
+     * buyer-only, the deal must be in the inspection window (DELIVERED and still
+     * within the window), and NOT_DELIVERED is rejected because the buyer has
+     * confirmed receipt (the item was delivered). Everything else — the active-
+     * dispute block, the in-flight mandated-return block, the pending-cancellation
+     * block, and the notifications — is enforced by createDispute, which this
+     * delegates to. Its own @Transactional is the boundary; the internal call to
+     * createDispute joins it.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Dispute raiseInspectionReturn(Long txId, User buyer, String reason,
+                                         DisputeReasonType reasonType) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        // Buyer-only — the inspection return is the buyer's action.
+        if (!tx.getBuyer().getId().equals(buyer.getId())) {
+            throw new AccessDeniedException(
+                    "Only the buyer can request a return during the inspection window");
+        }
+        // Must be in the inspection window: DELIVERED (inspecting) ...
+        if (tx.getStatus() != TransactionStatus.DELIVERED) {
+            throw new InvalidStateException(
+                    "A return can only be requested during the inspection window, "
+                            + "after you confirm receipt of the item.");
+        }
+        // ... and still within it (deliveredAt + the inspection window).
+        if (tx.getDeliveredAt() == null
+                || Instant.now().isAfter(tx.getDeliveredAt()
+                .plus(EscrowConstants.INSPECTION_WINDOW_HOURS, ChronoUnit.HOURS))) {
+            throw new InvalidStateException(
+                    "The inspection window has ended for this transaction, "
+                            + "so a return can no longer be requested.");
+        }
+        // The item WAS delivered (the buyer confirmed receipt), so "not delivered"
+        // is not a valid category here — the form omits it, and the server refuses
+        // it (the form is a convenience, never the guard).
+        if (reasonType == DisputeReasonType.NOT_DELIVERED) {
+            throw new InvalidStateException(
+                    "A return can't be requested as 'not delivered' — you confirmed "
+                            + "receipt of this item. Choose the category that describes the "
+                            + "problem with it.");
+        }
+
+        // Delegate to createDispute for every other guard and the notifications.
+        return createDispute(txId, buyer, reason, reasonType);
+    }
+
     // ── Internal hookup from ReturnService ──────────────────────────────
 
     /**

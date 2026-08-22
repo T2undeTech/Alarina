@@ -404,7 +404,7 @@
     <!-- BUYER CONFIRM RECEIPT — shown only while DISPATCHED and the        -->
     <!-- viewer is the buyer. LOCAL_DISPATCH requires the delivery code     -->
     <!-- the buyer was sent; other modes are a simple confirm. Either way   -->
-    <!-- this releases the escrow and completes the transaction.            -->
+    <!-- this opens the inspection window (funds stay held until it ends).  -->
     <!-- ================================================================ -->
     <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
                  and tx.deliveryMode.name() != 'PICKUP' and !buyerConfirmBlocked
@@ -417,7 +417,7 @@
             <i class="bi bi-info-circle me-1"></i>
             <span th:if="${tx.deliveryMode.name() == 'STANDARD_COURIER'}">
                 If you don't confirm, the funds release to the seller automatically once the
-                inspection window after the delivery deadline passes.
+                delivery grace period after the delivery deadline passes.
             </span>
             <span th:unless="${tx.deliveryMode.name() == 'STANDARD_COURIER'}">
                 Funds are released only when you confirm — never automatically. If you go silent
@@ -431,7 +431,8 @@
         <div th:if="${disputeActive and dispute.status.name() != 'DEFERRED'}" class="alert alert-warning small">
             <i class="bi bi-exclamation-triangle me-1"></i>
             The seller has raised a dispute on this transaction. If you've received the item,
-            confirming receipt will release the funds and close the dispute in their favour.
+            confirming receipt closes the dispute in their favour and starts your inspection
+            window — your funds stay held until the window ends.
         </div>
 
         <!-- LOCAL_DISPATCH: enter the 8-character delivery code -->
@@ -461,10 +462,10 @@
             <div th:unless="${codeLocked}">
                 <p class="text-muted small mb-3">
                     Once you've physically received the item, enter the 8-character delivery code you were
-                    sent at dispatch. Confirming releases the escrow to the seller and completes the transaction.
+                    sent at dispatch. Confirming starts your inspection window — your funds stay held until it ends.
                 </p>
                 <form th:action="@{/buyer/transactions/{id}/confirm-receipt(id=${tx.id})}" method="post" class="mb-0"
-                      data-confirm="Confirm receipt and release the escrow to the seller? This cannot be undone."
+                      data-confirm="Confirm you've received the item? This starts your inspection window; your funds stay held until it ends."
                       data-confirm-title="Confirm receipt" data-confirm-label="Confirm receipt">
                     <div class="input-group" style="max-width: 360px;">
                         <input type="text" name="deliveryCode" class="form-control text-uppercase"
@@ -480,11 +481,11 @@
         <!-- STANDARD_COURIER / PICKUP: no code; simple confirm -->
         <div th:unless="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}">
             <p class="text-muted small mb-3">
-                Once you've received the item, confirm receipt to release the escrow to the seller and
-                complete the transaction.
+                Once you've received the item, confirm receipt to start your inspection window.
+                Your funds stay held until the window ends.
             </p>
             <form th:action="@{/buyer/transactions/{id}/confirm-receipt(id=${tx.id})}" method="post" class="mb-0"
-                  data-confirm="Confirm receipt and release the escrow to the seller? This cannot be undone."
+                  data-confirm="Confirm you've received the item? This starts your inspection window; your funds stay held until it ends."
                   data-confirm-title="Confirm receipt" data-confirm-label="Confirm receipt">
                 <button type="submit" class="btn btn-alarina-primary">
                     <i class="bi bi-check2 me-1"></i>Confirm receipt
@@ -646,43 +647,89 @@
                  and (tx.status.name() == 'PAID' or tx.status.name() == 'DISPATCHED'
                       or tx.status.name() == 'DELIVERED')}"
          class="alarina-card p-4 mb-4">
-        <h5 class="mb-3"><i class="bi bi-flag me-2"></i>Raise a dispute</h5>
-        <p class="text-muted small mb-3">
-            If something's wrong — the item isn't as described, hasn't arrived, or there's another
-            problem — raise a dispute instead of confirming receipt. The seller is notified and an
-            admin will review it. Each transaction can have only one active dispute at a time.
-        </p>
-        <form th:action="@{/buyer/transactions/{id}/dispute(id=${tx.id})}" method="post" class="mb-0"
-              data-confirm="Raise a dispute on this transaction? An admin will review it."
-              data-confirm-title="Raise dispute" data-confirm-label="Raise dispute"
-              data-confirm-variant="danger">
-            <!-- obs 9: structured reason category — the machine-readable signal
-                 (whether the item arrived) that drives Confirm-Receipt visibility.
-                 Required; sits above the free-text detail, which is also required
-                 and carries the specifics the admin adjudicates on. -->
-            <div class="mb-3">
-                <label for="disputeReasonType"
-                       class="form-label small text-uppercase fw-semibold text-muted">What's the problem?</label>
-                <select id="disputeReasonType" name="reasonType" class="form-select" required>
-                    <option value="" selected disabled>Select what went wrong…</option>
-                    <option value="NOT_DELIVERED">The item hasn't arrived</option>
-                    <option value="DELIVERED_DAMAGED">It arrived, but it's damaged</option>
-                    <option value="DELIVERED_NOT_AS_DESCRIBED">It arrived, but it's not what was described</option>
-                    <option value="DELIVERED_INCOMPLETE">It arrived, but it's incomplete / missing parts</option>
-                </select>
-            </div>
-            <div class="mb-3">
-                <label for="disputeReason"
-                       class="form-label small text-uppercase fw-semibold text-muted">Tell us more</label>
-                <textarea id="disputeReason" name="reason" class="form-control" rows="3"
-                          maxlength="2000" required
-                          placeholder="Describe the issue clearly — e.g. screen cracked top-left and the box was crushed, or the listing said 128GB but it's 64GB."></textarea>
-                <div class="form-text">The more specific you are, the faster an admin can decide.</div>
-            </div>
-            <button type="submit" class="btn btn-outline-danger">
-                <i class="bi bi-flag me-1"></i>Raise dispute
-            </button>
-        </form>
+        <!-- DELIVERED (inspecting): the same underlying dispute machinery, shown
+             as a return/refund request. Server-guarded by raiseInspectionReturn
+             (buyer-only, DELIVERED, within the window, NOT_DELIVERED refused).
+             NOTE: within one monitor interval the tx can still be DELIVERED after
+             the window has expired; the server refuses a late request with a clear
+             message. Stage 6 will add a controller-supplied inspectionWindowOpen
+             flag to hide this form once the window has expired — not built yet. -->
+        <th:block th:if="${tx.status.name() == 'DELIVERED'}">
+            <h5 class="mb-3"><i class="bi bi-arrow-return-left me-2"></i>Request a Return/Refund</h5>
+            <p class="text-muted small mb-3">
+                You're in your inspection window. If the item is damaged, not as described, or
+                incomplete, you can request a return/refund. The seller is notified and an admin
+                reviews it — and your funds stay held while it's reviewed. Each transaction can
+                have only one active request at a time.
+            </p>
+            <form th:action="@{/buyer/transactions/{id}/request-return(id=${tx.id})}" method="post" class="mb-0"
+                  data-confirm="Request a return/refund on this transaction? An admin will review it."
+                  data-confirm-title="Request a return/refund" data-confirm-label="Request return/refund"
+                  data-confirm-variant="danger">
+                <div class="mb-3">
+                    <label for="returnReasonType"
+                           class="form-label small text-uppercase fw-semibold text-muted">What's wrong with the item?</label>
+                    <select id="returnReasonType" name="reasonType" class="form-select" required>
+                        <option value="" selected disabled>Select what's wrong…</option>
+                        <option value="DELIVERED_DAMAGED">It's damaged</option>
+                        <option value="DELIVERED_NOT_AS_DESCRIBED">It's not what was described</option>
+                        <option value="DELIVERED_INCOMPLETE">It's incomplete / missing parts</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="returnReason"
+                           class="form-label small text-uppercase fw-semibold text-muted">Tell us more</label>
+                    <textarea id="returnReason" name="reason" class="form-control" rows="3"
+                              maxlength="2000" required
+                              placeholder="Describe the problem clearly — e.g. screen cracked top-left and the box was crushed, or the listing said 128GB but it's 64GB."></textarea>
+                    <div class="form-text">The more specific you are, the faster an admin can decide. You can add photos after you submit.</div>
+                </div>
+                <button type="submit" class="btn btn-outline-danger">
+                    <i class="bi bi-arrow-return-left me-1"></i>Request return/refund
+                </button>
+            </form>
+        </th:block>
+
+        <!-- PAID / DISPATCHED: the original raise-a-dispute form, unchanged. -->
+        <th:block th:unless="${tx.status.name() == 'DELIVERED'}">
+            <h5 class="mb-3"><i class="bi bi-flag me-2"></i>Raise a dispute</h5>
+            <p class="text-muted small mb-3">
+                If something's wrong — the item isn't as described, hasn't arrived, or there's another
+                problem — raise a dispute instead of confirming receipt. The seller is notified and an
+                admin will review it. Each transaction can have only one active dispute at a time.
+            </p>
+            <form th:action="@{/buyer/transactions/{id}/dispute(id=${tx.id})}" method="post" class="mb-0"
+                  data-confirm="Raise a dispute on this transaction? An admin will review it."
+                  data-confirm-title="Raise dispute" data-confirm-label="Raise dispute"
+                  data-confirm-variant="danger">
+                <!-- obs 9: structured reason category — the machine-readable signal
+                     (whether the item arrived) that drives Confirm-Receipt visibility.
+                     Required; sits above the free-text detail, which is also required
+                     and carries the specifics the admin adjudicates on. -->
+                <div class="mb-3">
+                    <label for="disputeReasonType"
+                           class="form-label small text-uppercase fw-semibold text-muted">What's the problem?</label>
+                    <select id="disputeReasonType" name="reasonType" class="form-select" required>
+                        <option value="" selected disabled>Select what went wrong…</option>
+                        <option value="NOT_DELIVERED">The item hasn't arrived</option>
+                        <option value="DELIVERED_DAMAGED">It arrived, but it's damaged</option>
+                        <option value="DELIVERED_NOT_AS_DESCRIBED">It arrived, but it's not what was described</option>
+                        <option value="DELIVERED_INCOMPLETE">It arrived, but it's incomplete / missing parts</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="disputeReason"
+                           class="form-label small text-uppercase fw-semibold text-muted">Tell us more</label>
+                    <textarea id="disputeReason" name="reason" class="form-control" rows="3"
+                              maxlength="2000" required
+                              placeholder="Describe the issue clearly — e.g. screen cracked top-left and the box was crushed, or the listing said 128GB but it's 64GB."></textarea>
+                    <div class="form-text">The more specific you are, the faster an admin can decide.</div>
+                </div>
+                <button type="submit" class="btn btn-outline-danger">
+                    <i class="bi bi-flag me-1"></i>Raise dispute
+                </button>
+            </form>
+        </th:block>
     </div>
 
     <!-- (a2) The "Add a message" form moved into the Dispute card below, beneath

@@ -771,6 +771,52 @@ public class BuyerController {
     }
 
     /**
+     * Buyer requests a return/refund during the inspection window. Same shape as
+     * raiseDispute above — reason + structured category, no file (evidence
+     * attaches afterward via the dispute-evidence endpoint once the request
+     * exists) — but it routes through raiseInspectionReturn, which enforces the
+     * inspection-window guards (buyer-only, DELIVERED and still within the window,
+     * NOT_DELIVERED rejected). The reason type is one of the delivered-but-...
+     * categories; the form omits "not delivered" and the service refuses it.
+     */
+    @PostMapping("/transactions/{id}/request-return")
+    public String requestReturn(@AuthenticationPrincipal UserPrincipal principal,
+                                @PathVariable Long id,
+                                @RequestParam("reason") String reason,
+                                @RequestParam("reasonType") String reasonType,
+                                RedirectAttributes flash) {
+        User buyer = principal.getUser();
+        if (reason == null || reason.isBlank()) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please describe the problem with the item before requesting a return.");
+            return "redirect:/buyer/transactions/" + id;
+        }
+        if (reasonType == null || reasonType.isBlank()) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please choose what's wrong with the item before requesting a return.");
+            return "redirect:/buyer/transactions/" + id;
+        }
+        DisputeReasonType parsedReasonType;
+        try {
+            parsedReasonType = DisputeReasonType.valueOf(reasonType.trim());
+        } catch (IllegalArgumentException e) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please choose a valid problem type.");
+            return "redirect:/buyer/transactions/" + id;
+        }
+        try {
+            disputeService.raiseInspectionReturn(id, buyer, reason.trim(), parsedReasonType);
+            flash.addFlashAttribute("successMessage",
+                    "Your return request has been submitted for Transaction ID: " + id
+                            + ". The seller has been notified and an admin will review it. "
+                            + "Your funds stay held while it's reviewed.");
+        } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
+            flash.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/buyer/transactions/" + id;
+    }
+
+    /**
      * Buyer responds to a dispute the seller raised, giving their side so the
      * admin hears both. Only the non-raising party, only while the dispute is
      * active; not gated by delivery timing. The service enforces the rules.
