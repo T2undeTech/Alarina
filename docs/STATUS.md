@@ -1323,6 +1323,50 @@ from 21 (foundation) to 56, all green:
   expiry -> COMPLETED transition; and fix the half-flip refund (above) as part of
   wiring this path properly. FIX AFTER PHASE 8.
 
+  INSPECTION-WINDOW FEATURE — PLAN APPROVED, DECISIONS LOCKED (build next session):
+  Plan doc: Inspection_Window_Feature_Plan.docx. Built on the complete 131-test
+  baseline. NOTE: this supersedes the "raiseReturnRequest gated to the window"
+  build-owed line above — per the decisions below, the inspection return goes
+  through a DISPUTE (relabelled button), not raiseReturnRequest; the half-flip is
+  therefore NOT part of this feature. Confirmed by reading real code:
+    - DELIVERED already IS the "inspecting" state (enum comment: "goods received;
+      inspection window running"). NO new status. confirmReceipt sets DELIVERED then
+      immediately calls completeInternal (comment: "skip the inspection window") --
+      THE Stage-1 edit spot.
+    - Return-during-inspection = raise a delivered_but_... DISPUTE behind a
+      relabelled "Request a Return/Refund" button (reuses the tested dispute ->
+      resolve -> mandated-return chain). The direct-return half-flip (above) is NOT
+      the mechanism and NOT part of this feature -- stays a separate cleanup.
+    - Evidence upload ALREADY BUILT (Cloudinary). Anchors exist: dispatchedAt (grace),
+      deliveredAt (inspection).
+      LOCKED DECISIONS:
+    1. Seller's report/dispute option after day 3 = the EXISTING seller-raised
+       dispute ("buyer won't confirm"). Stage 4 = mostly the TIMING gate.
+    2. Timing: 72h delivery grace + 48h inspection (add DELIVERY_GRACE_HOURS=72
+       alongside the existing INSPECTION_WINDOW_HOURS=48; configurable).
+    3. Stage order: 1 (stop completing at confirm) -> 2 (two time settings) ->
+       3 (inspection-expiry monitor) -> 4 (grace + seller-report gate) ->
+       5 (relabelled button raises the dispute) -> 6 (countdown UI).
+       SCOPE REFINEMENTS from reading the monitor code (corrects the plan):
+    - Stage 3 is NOT all-new. runInspectionWindowMonitor already auto-completes
+      past-window transactions AND already has the exclusions Stage 3 needs -- it
+      skips ACTIVE disputes (activeDisputeForTransaction(tx).isEmpty()) AND in-flight
+      mandated returns (existsByTransactionAndDisputeIsNotNullAndStatusIn, from the
+      merged fix/auto-release-skips-mandated-returns). BUT it watches the wrong state:
+      it governs DISPATCHED/buyer-silent, NOT post-confirm DELIVERED. Stage 3 =
+      a SIBLING monitor watching DELIVERED-past-inspection, REUSING those two proven
+      exclusion filters (so a dispute raised in inspection, per Stage 5, pauses
+      auto-completion for free).
+    - Stage 4 specifically reshapes the EXISTING runInspectionWindowMonitor: today it
+      auto-completes a DISPATCHED/buyer-silent tx; Stage 4 changes that expiry to
+      activate the seller's dispute option after the 3-day grace instead of
+      auto-completing. So Stage 4 targets a named, existing method -- not a vague
+      "reconcile old behaviour."
+      NEXT STEP: Stage 1 on a fresh branch (e.g. feature/inspection-window-hold) -- the
+      surgical confirmReceipt edit (set DELIVERED + deliveredAt, remove the immediate
+      completeInternal; move the seller/on-hold dispute close to actual completion) +
+      tests (confirm leaves DELIVERED not COMPLETED, escrow HELD, funds not released).
+
 **Next:** merge test/phase8-money-and-auth to main. Then pick up Batch 4b or the
 remaining Phase 8 types on a fresh branch.
 
