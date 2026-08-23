@@ -197,6 +197,14 @@ public class Transaction {
     private Instant paidAt;
     private Instant dispatchedAt;
     private Instant deliveredAt;
+    /**
+     * When the delivery-grace-expiry warning was sent (the monitor's Stage A).
+     * Null until the grace lapses with neither party acting; set once, then it
+     * both anchors the 24-hour auto-completion countdown (STANDARD_COURIER only)
+     * and unlocks the seller's own dispute option (both warned modes). Never set
+     * for PICKUP, which has no delivery grace.
+     */
+    private Instant graceExpiryWarnedAt;
     private Instant completedAt;
 
     /**
@@ -334,6 +342,9 @@ public class Transaction {
 
     public Instant getDeliveredAt() { return deliveredAt; }
     public void setDeliveredAt(Instant deliveredAt) { this.deliveredAt = deliveredAt; }
+
+    public Instant getGraceExpiryWarnedAt() { return graceExpiryWarnedAt; }
+    public void setGraceExpiryWarnedAt(Instant graceExpiryWarnedAt) { this.graceExpiryWarnedAt = graceExpiryWarnedAt; }
 
     public Instant getCompletedAt() { return completedAt; }
     public void setCompletedAt(Instant completedAt) { this.completedAt = completedAt; }

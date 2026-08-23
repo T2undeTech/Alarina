@@ -840,9 +840,10 @@ public class EscrowEngineService {
 
         if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER) {
             dispatchedBody += " Once it arrives, confirm receipt to start your inspection "
-                    + "window. If you do not confirm within " + EscrowConstants.DELIVERY_GRACE_HOURS
-                    + " hours after the delivery deadline, the funds are released to the "
-                    + "seller automatically.";
+                    + "window. If no one acts within " + EscrowConstants.DELIVERY_GRACE_HOURS
+                    + " hours after the delivery deadline, we'll warn both of you, then complete "
+                    + "the transaction automatically " + EscrowConstants.AUTO_COMPLETE_WARNING_HOURS
+                    + " hours later unless you confirm or raise a dispute.";
             if (tx.getTrackingNumber() != null) {
                 dispatchedBody += " Track it with "
                         + (tx.getCourierName() != null ? tx.getCourierName() + ", " : "")
@@ -1295,31 +1296,61 @@ public class EscrowEngineService {
     public void runInspectionWindowMonitor() {
         Instant now = Instant.now();
 
-        List<Long> overdueIds = transactionRepository.findByStatus(TransactionStatus.DISPATCHED)
+        // ── Stage A — warn when the delivery grace has lapsed with no action ──
+        // Applies to BOTH warned modes (STANDARD_COURIER and LOCAL_DISPATCH). It
+        // sends a one-time warning and stamps graceExpiryWarnedAt, which then both
+        // starts the 24-hour auto-completion countdown (courier only, Stage B) and
+        // unlocks the seller's own dispute option. PICKUP is excluded — it has no
+        // delivery grace (it completes at in-person collection). Carries the SAME
+        // exclusions as Stage B: never warn a deal Stage B wouldn't complete.
+        List<Long> toWarnIds = transactionRepository.findByStatus(TransactionStatus.DISPATCHED)
                 .stream()
-                // Auto-release applies only to STANDARD_COURIER — courier tracking
-                // is external proof of delivery. LOCAL_DISPATCH (delivery code) and
-                // PICKUP (no proof at all) are handled by escalation, not here.
-                .filter(tx -> tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER)
+                .filter(tx -> tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER
+                        || tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH)
+                .filter(tx -> tx.getGraceExpiryWarnedAt() == null)
                 .filter(tx -> tx.getDeliveryDeadline() != null
                         && now.isAfter(autoReleaseThreshold(tx)))
-                // Never auto-release a transaction under dispute — those resolve by
-                // buyer confirmation or admin decision.
                 .filter(tx -> disputeService.activeDisputeForTransaction(tx).isEmpty())
-                // Never auto-release a transaction with an in-progress dispute-mandated
-                // return. A FAVOUR_BUYER "refund after return" resolution leaves escrow
-                // HELD and the tx DISPATCHED while the buyer ships the item back; the
-                // dispute is now RESOLVED (so the active-dispute filter above passes it),
-                // but releasing escrow to the seller here would strand the buyer's
-                // mandated refund behind funds already paid out. Skip until the return
-                // completes (confirmReceived does the escrow -> REFUNDED flip).
                 .filter(tx -> !returnRequestRepository
                         .existsByTransactionAndDisputeIsNotNullAndStatusIn(
                                 tx, ReturnService.IN_PROGRESS_RETURN_STATUSES))
                 .map(Transaction::getId)
                 .toList();
 
-        log.info("Auto-release monitor: {} STANDARD_COURIER transaction(s) past the grace window",
+        log.info("Grace-expiry warning: {} transaction(s) past the delivery grace",
+                toWarnIds.size());
+
+        for (Long txId : toWarnIds) {
+            try {
+                self.warnGraceExpiry(txId);
+            } catch (Exception e) {
+                log.error("Failed to send grace-expiry warning for transaction {}: {}",
+                        txId, e.getMessage(), e);
+            }
+        }
+
+        // ── Stage B — auto-complete 24h after the warning (STANDARD_COURIER only) ──
+        // The courier-only filter lives HERE now (relocated from the old single-stage
+        // form): only STANDARD_COURIER auto-completes, because courier tracking is the
+        // external proof of delivery that justifies auto-release. LOCAL_DISPATCH was
+        // warned in Stage A but is NOT auto-completed — it stays held until someone
+        // acts (preserving the "never automatically" promise shown to those buyers).
+        // Same exclusions as Stage A. Anchored on graceExpiryWarnedAt (the actual
+        // warning) + AUTO_COMPLETE_WARNING_HOURS, not a derived deadline.
+        List<Long> overdueIds = transactionRepository.findByStatus(TransactionStatus.DISPATCHED)
+                .stream()
+                .filter(tx -> tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER)
+                .filter(tx -> tx.getGraceExpiryWarnedAt() != null
+                        && now.isAfter(tx.getGraceExpiryWarnedAt()
+                        .plus(EscrowConstants.AUTO_COMPLETE_WARNING_HOURS, ChronoUnit.HOURS)))
+                .filter(tx -> disputeService.activeDisputeForTransaction(tx).isEmpty())
+                .filter(tx -> !returnRequestRepository
+                        .existsByTransactionAndDisputeIsNotNullAndStatusIn(
+                                tx, ReturnService.IN_PROGRESS_RETURN_STATUSES))
+                .map(Transaction::getId)
+                .toList();
+
+        log.info("Auto-release monitor: {} STANDARD_COURIER transaction(s) past the 24h countdown",
                 overdueIds.size());
 
         for (Long txId : overdueIds) {
@@ -1330,6 +1361,52 @@ public class EscrowEngineService {
                         txId, e.getMessage(), e);
             }
         }
+    }
+
+    /**
+     * Stage A of the grace-expiry flow, in its own transactional boundary (via
+     * self-injection) so a failure on one transaction doesn't roll back the
+     * batch. Re-fetches for a managed entity and re-checks the state that made
+     * this transaction eligible — status still DISPATCHED and graceExpiryWarnedAt
+     * still null — because a concurrent buyer confirm could have moved it to
+     * DELIVERED between the monitor's snapshot and this call (the race guard, and
+     * the fires-once guard). Stamps the timestamp and sends the mode-aware warning
+     * to both parties: STANDARD_COURIER is told it auto-completes in 24 hours;
+     * LOCAL_DISPATCH is told the funds stay held until someone acts.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void warnGraceExpiry(Long txId) {
+        Transaction tx = transactionRepository.findById(txId)
+                .orElseThrow(() -> new EntityValidationException(
+                        "Transaction not found: " + txId));
+
+        // Race + fires-once guard: only proceed if still DISPATCHED and not yet warned.
+        if (tx.getStatus() != TransactionStatus.DISPATCHED
+                || tx.getGraceExpiryWarnedAt() != null) {
+            return;
+        }
+
+        tx.setGraceExpiryWarnedAt(Instant.now());
+        transactionRepository.save(tx);
+
+        String itemRef = "\"" + tx.getItemTitle() + "\" (Transaction ID: " + tx.getId() + ")";
+        String body;
+        if (tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER) {
+            body = "The delivery grace period for " + itemRef + " has passed. If no one confirms "
+                    + "receipt or raises a dispute, this transaction will complete automatically in "
+                    + EscrowConstants.AUTO_COMPLETE_WARNING_HOURS + " hours and the funds will be "
+                    + "released to the seller.";
+        } else {
+            body = "The delivery grace period for " + itemRef + " has passed. Please confirm "
+                    + "receipt or raise a dispute — the funds stay held until someone acts.";
+        }
+
+        notificationService.createInAppAndEmailNotification(
+                tx.getBuyer(), "Delivery grace period ended", body);
+        notificationService.createInAppAndEmailNotification(
+                tx.getSeller(), "Delivery grace period ended", body);
+
+        log.info("Grace-expiry warning sent: txId={}, mode={}", txId, tx.getDeliveryMode());
     }
 
     /**

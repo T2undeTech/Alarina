@@ -2,6 +2,7 @@ package com.alarina.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.alarina.model.entity.Dispute;
 import com.alarina.model.entity.EscrowRecord;
@@ -54,12 +55,15 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Tests 1-4 cover the new monitor: it completes an expired inspecting deal,
  * leaves one still inside its window, and is paused by either an active dispute
- * or an in-flight mandated return. Tests 5-6 bracket the OLDER monitor's grace
- * to exactly the 72-hour delivery-grace setting (the constant swap): a dispatched
- * deal past deadline+48h but before deadline+72h is NOT auto-released (test 5),
- * while one past the full deadline+72h IS (test 6). The pair rules out both the
- * old 48-hour value (which would release both) and any longer value (which would
- * release neither).
+ * or an in-flight mandated return. Tests 5-8 cover the OLDER monitor's two-stage
+ * grace-expiry flow: past the delivery grace it WARNS a courier deal rather than
+ * completing it, stamping graceExpiryWarnedAt and leaving it DISPATCHED (test 5,
+ * Stage A); a courier deal warned more than the 24-hour countdown ago is then
+ * auto-completed and released (test 6, Stage B); a LOCAL_DISPATCH deal, even
+ * warned longer ago, is never auto-completed — the courier-only filter lives in
+ * Stage B, so it stays held until someone acts (test 7); and a courier deal
+ * warned less than 24 hours ago is not yet completed (test 8, the countdown
+ * timing).
  *
  * <p>Note on delivery modes: only STANDARD_COURIER and LOCAL_DISPATCH confirms
  * enter the DELIVERED (inspecting) hold. PICKUP never reaches this state —
@@ -69,7 +73,7 @@ import org.springframework.transaction.annotation.Transactional;
  * needs no delivery-mode filter — every deal it sees was explicitly confirmed by
  * the buyer, which is itself the proof of receipt.
  *
- * <p>Note on the day-boundary math (tests 5-6): the threshold is computed in WAT
+ * <p>Note on the day-boundary math (tests 5-8): the threshold is computed in WAT
  * while the fixtures use LocalDate.now() in the machine zone. These coincide on a
  * WAT machine and skew about an hour on a UTC runner — harmless at the ~24-hour
  * margins used here. The offsets are deliberately not tighter than that.
@@ -275,49 +279,101 @@ class InspectionWindowMonitorTest {
                 "the escrow must stay HELD until the mandated return completes");
     }
 
-    // ── 5 — The old monitor's grace now runs on 72 hours (the swap) ────
+    // ── 5 — Stage A: past-grace courier deal is WARNED, not completed ────
 
     @Test
-    @DisplayName("The DISPATCHED monitor now uses the 72-hour grace: a deal past deadline+48h but before deadline+72h is not auto-released")
-    void oldMonitor_within72hGrace_notAutoReleased() {
-        // Threshold = (deadline + 1 day) at 00:00 WAT + grace. With the deadline
-        // 3 days ago, the base is 2 days ago at midnight: +48h landed at TODAY
-        // 00:00 (already passed), +72h lands at TOMORROW 00:00 (not yet). So
-        // under the old 48-hour grace this deal WOULD have been released; under
-        // the 72-hour grace it must be left alone.
-        Transaction tx = persistDispatchedWithDeadlineDaysAgo(3);
-        persistHeldEscrow(tx);
-
-        escrowEngineService.runInspectionWindowMonitor();
-
-        Transaction after = transactionRepository.findById(tx.getId()).orElseThrow();
-        assertEquals(TransactionStatus.DISPATCHED, after.getStatus(),
-                "with the 72-hour grace, a deal past deadline+48h but before deadline+72h must not be auto-released");
-        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow();
-        assertEquals(EscrowStatus.HELD, escrow.getStatus(),
-                "the escrow must stay HELD while still inside the 72-hour grace");
-    }
-
-    // ── 6 — The bracket: past the 72-hour grace, the old monitor releases ──
-
-    @Test
-    @DisplayName("The DISPATCHED monitor still auto-releases once the 72-hour grace has fully passed")
-    void oldMonitor_past72hGrace_autoReleases() {
-        // Deadline 4 days ago: base = 3 days ago at 00:00 WAT; +72h = TODAY
-        // 00:00 (already passed). Together with the previous test this brackets
-        // the boundary: 3 days ago -> held, 4 days ago -> released, which is
-        // exactly a 72-hour grace (48h would release both; anything longer
-        // would release neither).
+    @DisplayName("Stage A: a courier deal past the delivery grace is WARNED, not completed — stamped and left DISPATCHED")
+    void oldMonitor_pastGrace_warnsNotCompletes() {
+        // Under the two-stage flow, passing the 72-hour grace no longer completes
+        // the deal in one run. Stage A stamps graceExpiryWarnedAt and leaves the
+        // deal DISPATCHED with the escrow HELD; completion is Stage B's job, 24h
+        // after the warning (see the next test). Deadline 4 days ago is safely
+        // past the grace threshold (base = 3 days ago 00:00 WAT, +72h = today
+        // 00:00, already passed).
         Transaction tx = persistDispatchedWithDeadlineDaysAgo(4);
         persistHeldEscrow(tx);
 
         escrowEngineService.runInspectionWindowMonitor();
 
         Transaction after = transactionRepository.findById(tx.getId()).orElseThrow();
+        assertEquals(TransactionStatus.DISPATCHED, after.getStatus(),
+                "past the grace, Stage A warns but must not complete the deal");
+        assertNotNull(after.getGraceExpiryWarnedAt(),
+                "Stage A must stamp graceExpiryWarnedAt when it warns");
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow();
+        assertEquals(EscrowStatus.HELD, escrow.getStatus(),
+                "the escrow must stay HELD after the warning — funds release only at Stage B");
+    }
+
+    // ── 6 — Stage B: a courier deal completes 24h after the warning ──
+
+    @Test
+    @DisplayName("Stage B: a courier deal warned more than 24 hours ago is auto-completed and the escrow released")
+    void oldMonitor_courierWarnedOver24hAgo_autoCompletes() {
+        // A courier deal already warned more than AUTO_COMPLETE_WARNING_HOURS ago,
+        // still with no action → Stage B completes it and releases the funds. The
+        // deadline being past the grace matters only for Stage A; here the timer
+        // is graceExpiryWarnedAt + 24h, which we backdate so the countdown has
+        // elapsed.
+        Transaction tx = persistDispatchedWithDeadlineDaysAgo(4);
+        persistHeldEscrow(tx);
+        tx.setGraceExpiryWarnedAt(Instant.now().minus(25, ChronoUnit.HOURS));
+        transactionRepository.save(tx);
+
+        escrowEngineService.runInspectionWindowMonitor();
+
+        Transaction after = transactionRepository.findById(tx.getId()).orElseThrow();
         assertEquals(TransactionStatus.COMPLETED, after.getStatus(),
-                "past the full 72-hour grace, the buyer-silent deal must be auto-released");
+                "past the 24-hour countdown, the buyer-silent courier deal must be auto-completed");
         EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow();
         assertEquals(EscrowStatus.RELEASED, escrow.getStatus(),
-                "auto-release must release the escrow to the seller");
+                "Stage B must release the escrow to the seller");
+    }
+
+    // ── 7 — Stage B holds LOCAL_DISPATCH: warned, but never auto-completed ──
+
+    @Test
+    @DisplayName("Stage B: a LOCAL_DISPATCH deal warned more than 24 hours ago is NOT auto-completed — it stays held")
+    void oldMonitor_localDispatchWarnedOver24hAgo_staysHeld() {
+        // The courier-only filter lives in Stage B: LOCAL_DISPATCH is warned in
+        // Stage A but never auto-completed, preserving the "never automatically"
+        // promise shown to those buyers. Even warned >24h ago, it stays DISPATCHED.
+        Transaction tx = persistDispatchedWithDeadlineDaysAgo(4);
+        tx.setDeliveryMode(DeliveryMode.LOCAL_DISPATCH);
+        transactionRepository.save(tx);
+        persistHeldEscrow(tx);
+        tx.setGraceExpiryWarnedAt(Instant.now().minus(25, ChronoUnit.HOURS));
+        transactionRepository.save(tx);
+
+        escrowEngineService.runInspectionWindowMonitor();
+
+        Transaction after = transactionRepository.findById(tx.getId()).orElseThrow();
+        assertEquals(TransactionStatus.DISPATCHED, after.getStatus(),
+                "LOCAL_DISPATCH must never auto-complete — it stays held until someone acts");
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow();
+        assertEquals(EscrowStatus.HELD, escrow.getStatus(),
+                "the escrow must stay HELD for a warned LOCAL_DISPATCH deal");
+    }
+
+    // ── 8 — Stage B timing: within 24h of the warning, not yet completed ──
+
+    @Test
+    @DisplayName("Stage B: a courier deal warned less than 24 hours ago is not yet auto-completed")
+    void oldMonitor_courierWarnedUnder24hAgo_notYetCompleted() {
+        // The 24-hour countdown runs from the warning. Warned only 1 hour ago →
+        // still inside the countdown → not completed yet.
+        Transaction tx = persistDispatchedWithDeadlineDaysAgo(4);
+        persistHeldEscrow(tx);
+        tx.setGraceExpiryWarnedAt(Instant.now().minus(1, ChronoUnit.HOURS));
+        transactionRepository.save(tx);
+
+        escrowEngineService.runInspectionWindowMonitor();
+
+        Transaction after = transactionRepository.findById(tx.getId()).orElseThrow();
+        assertEquals(TransactionStatus.DISPATCHED, after.getStatus(),
+                "within the 24-hour countdown, the deal must not be auto-completed yet");
+        EscrowRecord escrow = escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow();
+        assertEquals(EscrowStatus.HELD, escrow.getStatus(),
+                "the escrow must stay HELD while the countdown is still running");
     }
 }

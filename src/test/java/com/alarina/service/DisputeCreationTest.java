@@ -1,6 +1,7 @@
 package com.alarina.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.alarina.exception.InvalidStateException;
@@ -17,6 +18,7 @@ import com.alarina.repository.TransactionRepository;
 import com.alarina.repository.UserRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -173,5 +175,62 @@ class DisputeCreationTest {
                 () -> disputeService.createDispute(
                         tx.getId(), seller, "second dispute", null),
                 "a transaction may only have one active dispute at a time");
+    }
+
+    // ── Seller timing gate (Stage 4) ────────────────────────────────────
+
+    @Test
+    @DisplayName("A courier seller cannot raise a dispute before the delivery grace has been warned")
+    void createDispute_courierSeller_beforeWarning_throwsInvalidState() {
+        Transaction tx = persistTransaction(TransactionStatus.DISPATCHED); // courier, warnedAt null
+        assertThrows(InvalidStateException.class,
+                () -> disputeService.createDispute(
+                        tx.getId(), seller, "Buyer will not confirm", null),
+                "a courier seller may not raise a dispute while the delivery grace is still running");
+    }
+
+    @Test
+    @DisplayName("A courier seller can raise a dispute once the delivery grace has been warned")
+    void createDispute_courierSeller_afterWarning_succeeds() {
+        Transaction tx = persistTransaction(TransactionStatus.DISPATCHED);
+        tx.setGraceExpiryWarnedAt(Instant.now()); // the grace has lapsed and been warned
+        transactionRepository.save(tx);
+
+        Dispute d = disputeService.createDispute(
+                tx.getId(), seller, "Buyer will not confirm", null);
+
+        assertNotNull(d.getId(),
+                "once the grace is warned, the seller may raise a dispute");
+        assertEquals(seller.getId(), d.getRaisedBy().getId(),
+                "the dispute must record the seller as the raiser");
+    }
+
+    @Test
+    @DisplayName("A PICKUP seller can raise a dispute even before any warning — PICKUP has no delivery grace")
+    void createDispute_pickupSeller_beforeWarning_succeeds() {
+        Transaction tx = persistTransaction(TransactionStatus.DISPATCHED);
+        tx.setDeliveryMode(DeliveryMode.PICKUP); // no delivery grace
+        transactionRepository.save(tx);
+
+        Dispute d = disputeService.createDispute(
+                tx.getId(), seller, "Buyer will not collect", null);
+
+        assertNotNull(d.getId(),
+                "a PICKUP seller is not gated by the delivery-grace warning");
+        assertEquals(seller.getId(), d.getRaisedBy().getId(),
+                "the dispute must record the seller as the raiser");
+    }
+
+    @Test
+    @DisplayName("The buyer can raise a dispute during the delivery grace — the seller gate never applies to the buyer")
+    void createDispute_buyer_duringGrace_succeeds() {
+        Transaction tx = persistTransaction(TransactionStatus.DISPATCHED); // courier, warnedAt null
+        Dispute d = disputeService.createDispute(
+                tx.getId(), buyer, "It arrived damaged", DisputeReasonType.DELIVERED_DAMAGED);
+
+        assertNotNull(d.getId(),
+                "the buyer may dispute during the grace — the seller gate does not apply to them");
+        assertEquals(buyer.getId(), d.getRaisedBy().getId(),
+                "the dispute must record the buyer as the raiser");
     }
 }

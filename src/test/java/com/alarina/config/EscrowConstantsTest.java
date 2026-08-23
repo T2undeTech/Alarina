@@ -49,6 +49,23 @@ class EscrowConstantsTest {
                 "Inspection window must remain 48 hours (distinct from the delivery grace)");
     }
 
+    // ── 1c — Auto-completion warning window, and all three windows together ─
+
+    @Test
+    @DisplayName("Auto-completion warning defaults to 24 hours; all three windows are distinct (72 / 48 / 24)")
+    void autoCompleteWarningDefault_andAllThreeWindows() {
+        // The three lifecycle windows: the delivery grace (pre-confirmation, 72h),
+        // the inspection window (post-confirmation, 48h), and the auto-completion
+        // countdown that follows the grace-expiry warning (24h). Asserting all
+        // three together guards against any two being confused or collapsed.
+        assertEquals(24L, EscrowConstants.AUTO_COMPLETE_WARNING_HOURS,
+                "Auto-completion warning countdown must be 24 hours");
+        assertEquals(72L, EscrowConstants.DELIVERY_GRACE_HOURS,
+                "Delivery grace must be 72 hours");
+        assertEquals(48L, EscrowConstants.INSPECTION_WINDOW_HOURS,
+                "Inspection window must be 48 hours");
+    }
+
     // ── 2 — Fee rate is exactly 0.02 ─────────────────────────────────────
 
     @Test

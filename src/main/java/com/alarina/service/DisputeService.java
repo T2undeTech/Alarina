@@ -150,6 +150,28 @@ public class DisputeService {
             throw new InvalidStateException(
                     "Cannot dispute a transaction in state: " + tx.getStatus());
         }
+        // A seller may not raise their OWN dispute during the delivery grace. While
+        // the item may still be arriving, the seller's role is to respond to any
+        // buyer dispute, not to counter-raise — the admin needs both sides, and a
+        // seller-raised "buyer won't confirm" dispute only makes sense once the
+        // grace has lapsed. That moment is marked by graceExpiryWarnedAt, which the
+        // monitor stamps when it warns (so this gate opens within one monitor
+        // interval of the grace ending — an accepted lag). Scoped to the warned
+        // modes: PICKUP has no delivery grace (it completes at collection), so a
+        // PICKUP seller is not gated. The buyer is never gated here — they may
+        // dispute a genuine delivery problem during the grace.
+        boolean isSeller = tx.getSeller().getId().equals(raisedBy.getId());
+        boolean warnedMode = tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER
+                || tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH;
+        if (isSeller && warnedMode
+                && tx.getStatus() == TransactionStatus.DISPATCHED
+                && tx.getGraceExpiryWarnedAt() == null) {
+            throw new InvalidStateException(
+                    "You can't raise a dispute yet — the delivery grace period is still "
+                            + "running. If the buyer has raised a dispute you can respond to it; "
+                            + "otherwise your option to raise one opens once the delivery grace "
+                            + "has passed.");
+        }
         // Block if there's already an open or under-review dispute on this tx
         boolean hasActive = disputeRepository.findByTransaction(tx).stream()
                 .anyMatch(d -> ACTIVE_DISPUTE_STATUSES.contains(d.getStatus()));
