@@ -3,6 +3,7 @@ package com.alarina.controller;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.*;
+import com.alarina.model.enums.DeliveryMode;
 import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.ReturnShippingMethod;
 import com.alarina.model.enums.TransactionStatus;
@@ -1224,12 +1225,31 @@ public class SellerController {
     private static boolean sellerMayRaiseDispute(Transaction tx) {
         TransactionStatus s = tx.getStatus();
         if (s == TransactionStatus.PAID) {
-            return true;
+            return true;   // unchanged — the seller may always dispute a funded, pre-dispatch deal
         }
         if (s == TransactionStatus.DISPATCHED) {
+            DeliveryMode mode = tx.getDeliveryMode();
+            // Warned modes (courier + local-dispatch): the seller's option opens exactly
+            // when the grace-expiry warning fires. This mirrors the DisputeService gate
+            // (warned mode + DISPATCHED + graceExpiryWarnedAt != null) so the button and
+            // the service guard cannot drift — a seller never sees a button the service
+            // would refuse.
+            if (mode == DeliveryMode.STANDARD_COURIER || mode == DeliveryMode.LOCAL_DISPATCH) {
+                return tx.getGraceExpiryWarnedAt() != null;
+            }
+            // PICKUP has no grace warning; keep the pre-existing deadline rule.
+            // Documented mismatch (safe direction, intentionally not changed): the
+            // service is more permissive for PICKUP pre-deadline — its Stage-4 gate
+            // never gates PICKUP at all — but the button stays deadline-gated here,
+            // matching long-standing web behaviour. Changing it would flip a Stage 4
+            // test (createDispute_pickupSeller_beforeWarning_succeeds).
             return tx.getDeliveryDeadline() != null
                     && tx.getDeliveryDeadline().isBefore(LocalDate.now(WAT));
         }
+        // DELIVERED and any other state: the seller's raise button stays hidden.
+        // Documented mismatch (safe direction, intentionally not changed): the service
+        // treats DELIVERED as disputable, but on the web the buyer's inspection-return
+        // is the path in that state, so the seller's raise button is not offered.
         return false;
     }
 }
