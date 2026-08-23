@@ -242,6 +242,10 @@ public class SellerController {
                     returnSummary.map(ReturnService.ReturnSummary::request).orElse(null));
             model.addAttribute("returnFromDispute",
                     returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
+
+            // Countdown/banner data (Stage 6) — the SAME shared computation the buyer
+            // detail page uses, so both pages show identical countdowns.
+            model.addAttribute("countdown", escrowEngineService.countdownFor(tx));
             model.addAttribute("returnLogistics",
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             model.addAttribute("returnFeeOwed",

@@ -1409,6 +1409,125 @@ public class EscrowEngineService {
         log.info("Grace-expiry warning sent: txId={}, mode={}", txId, tx.getDeliveryMode());
     }
 
+    // ── Detail-page countdown/banner data (Stage 6) ─────────────────────
+
+    /**
+     * The countdown and banner data for a transaction's detail page. One record
+     * carries everything both the buyer and seller pages need, so the two pages
+     * can never disagree. All fields default to null/false and are filled only
+     * when they apply to the transaction's current state.
+     *
+     * <p>graceCountdown* — the pre-confirmation delivery-grace countdown (warned
+     * modes only, before the warning fires, and not while a dispute is active).
+     * inspectionCountdown* — the post-confirmation inspection-window countdown.
+     * autoCompleteMillis — the 24-hour auto-completion deadline after the warning
+     * (STANDARD_COURIER only, not while disputed). graceWarned — whether the
+     * grace-expiry warning has fired (drives the banner). inspectionWindowOpen —
+     * whether the buyer may still request a return.
+     */
+    public record CountdownInfo(
+            String graceCountdownText,
+            Long graceCountdownMillis,
+            String inspectionCountdownText,
+            Long inspectionCountdownMillis,
+            Long autoCompleteMillis,
+            boolean graceWarned,
+            boolean inspectionWindowOpen
+    ) {}
+
+    /**
+     * Builds the countdown/banner data for a transaction's detail page — one
+     * shared computation both the buyer and seller detail handlers call, so the
+     * two pages can never show different countdowns (the same discipline that
+     * keeps the dispute button and its guard aligned). All the deadline arithmetic
+     * lives here in WAT (reusing autoReleaseThreshold), never re-derived in a
+     * controller or in the browser; the template's JavaScript only ticks the
+     * millis this method emits.
+     *
+     * <p>Two rules this method enforces:
+     * <ul>
+     *   <li>The pre-warning grace countdown is set ONLY for the warned modes
+     *       (STANDARD_COURIER, LOCAL_DISPATCH). A PICKUP deal is DISPATCHED but
+     *       has no grace machinery, so it gets no "grace ends in..." countdown.</li>
+     *   <li>While a dispute is active the grace countdown and the auto-completion
+     *       timer are suppressed (null): the auto-release monitor skips disputed
+     *       deals, so promising an automatic completion then would be false.</li>
+     * </ul>
+     */
+    public CountdownInfo countdownFor(Transaction tx) {
+        Instant now = Instant.now();
+        boolean disputeActive = disputeService.activeDisputeForTransaction(tx).isPresent();
+        boolean warned = tx.getGraceExpiryWarnedAt() != null;
+
+        String graceText = null;
+        Long graceMillis = null;
+        Long autoCompleteMillis = null;
+        String inspectionText = null;
+        Long inspectionMillis = null;
+        boolean inspectionWindowOpen = false;
+
+        if (tx.getStatus() == TransactionStatus.DISPATCHED) {
+            boolean warnedMode = tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER
+                    || tx.getDeliveryMode() == DeliveryMode.LOCAL_DISPATCH;
+
+            // Pre-warning grace countdown: warned modes only, not once warned, and
+            // suppressed while a dispute is active.
+            if (warnedMode && !warned && !disputeActive && tx.getDeliveryDeadline() != null) {
+                Instant graceDeadline = autoReleaseThreshold(tx);
+                if (now.isBefore(graceDeadline)) {
+                    graceMillis = graceDeadline.toEpochMilli();
+                    graceText = humanizeUntil(now, graceDeadline);
+                }
+            }
+
+            // After the warning: the 24-hour auto-completion timer, STANDARD_COURIER
+            // only (local-dispatch never auto-completes), suppressed while disputed.
+            if (warned && !disputeActive
+                    && tx.getDeliveryMode() == DeliveryMode.STANDARD_COURIER) {
+                Instant autoCompleteAt = tx.getGraceExpiryWarnedAt()
+                        .plus(EscrowConstants.AUTO_COMPLETE_WARNING_HOURS, ChronoUnit.HOURS);
+                if (now.isBefore(autoCompleteAt)) {
+                    autoCompleteMillis = autoCompleteAt.toEpochMilli();
+                }
+            }
+        }
+
+        if (tx.getStatus() == TransactionStatus.DELIVERED && tx.getDeliveredAt() != null) {
+            Instant inspectionDeadline = tx.getDeliveredAt()
+                    .plus(EscrowConstants.INSPECTION_WINDOW_HOURS, ChronoUnit.HOURS);
+            inspectionWindowOpen = now.isBefore(inspectionDeadline);
+            if (inspectionWindowOpen) {
+                inspectionMillis = inspectionDeadline.toEpochMilli();
+                inspectionText = humanizeUntil(now, inspectionDeadline);
+            }
+        }
+
+        return new CountdownInfo(graceText, graceMillis, inspectionText, inspectionMillis,
+                autoCompleteMillis, warned, inspectionWindowOpen);
+    }
+
+    /**
+     * A coarse human string for the time from now until the deadline — "2 days",
+     * "18 hours", "45 minutes", "less than a minute". The template's JavaScript
+     * replaces this with a live tick where it runs; this is the no-JavaScript
+     * fallback, so it need not be second-accurate.
+     */
+    private static String humanizeUntil(Instant now, Instant deadline) {
+        long minutes = ChronoUnit.MINUTES.between(now, deadline);
+        if (minutes < 1) {
+            return "less than a minute";
+        }
+        if (minutes < 60) {
+            return minutes + (minutes == 1 ? " minute" : " minutes");
+        }
+        long hours = minutes / 60;
+        if (hours < 24) {
+            return hours + (hours == 1 ? " hour" : " hours");
+        }
+        long days = hours / 24;
+        return days + (days == 1 ? " day" : " days");
+    }
+
     /**
      * The post-confirmation inspection-window monitor. Where
      * runInspectionWindowMonitor handles the buyer who never confirms (the

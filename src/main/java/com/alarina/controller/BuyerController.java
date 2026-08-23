@@ -417,6 +417,10 @@ public class BuyerController {
             model.addAttribute("returnFeeOwed",
                     returnSummary.map(ReturnService.ReturnSummary::feeOwed).orElse(false));
 
+            // Countdown/banner data (Stage 6) — one shared computation used by both
+            // the buyer and seller detail pages, so the countdowns can't diverge.
+            model.addAttribute("countdown", escrowEngineService.countdownFor(tx));
+
             // Proof-upload: evidence on the return (empty list when none). The
             // uploader is join-fetched so the template can name them.
             model.addAttribute("evidenceFiles",
