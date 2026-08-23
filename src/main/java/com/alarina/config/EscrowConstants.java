@@ -30,6 +30,9 @@ public class EscrowConstants {
     @Value("${alarina.escrow.delivery-grace-hours:72}")
     private long deliveryGraceHoursValue;
 
+    @Value("${alarina.escrow.auto-complete-warning-hours:24}")
+    private long autoCompleteWarningHoursValue;
+
     @Value("${alarina.escrow.fee-rate:0.02}")
     private BigDecimal escrowFeeRateValue;
 
@@ -71,6 +74,15 @@ public class EscrowConstants {
      * INSPECTION_WINDOW_HOURS, the post-confirmation window.
      */
     public static long DELIVERY_GRACE_HOURS = 72L;
+
+    /**
+     * Hours of the auto-completion countdown that begins when the delivery grace
+     * lapses with neither party acting. When the grace ends the monitor warns both
+     * parties and, for STANDARD_COURIER only, completes the transaction this many
+     * hours later unless someone confirms or raises a dispute in the meantime.
+     * LOCAL_DISPATCH is warned but never auto-completed; PICKUP has no grace.
+     */
+    public static long AUTO_COMPLETE_WARNING_HOURS = 24L;
 
     /** Total platform fee rate (split 50/50 — buyer pays half, seller pays half). */
     public static BigDecimal ESCROW_FEE_RATE = new BigDecimal("0.02");
@@ -155,6 +167,7 @@ public class EscrowConstants {
 
         INSPECTION_WINDOW_HOURS = inspectionWindowHoursValue;
         DELIVERY_GRACE_HOURS    = deliveryGraceHoursValue;
+        AUTO_COMPLETE_WARNING_HOURS = autoCompleteWarningHoursValue;
         ESCROW_FEE_RATE         = escrowFeeRateValue;
         SOFT_BLOCK_THRESHOLD    = softBlockThresholdValue;
         MAX_NEGOTIATION_ROUNDS  = maxNegotiationRoundsValue;
@@ -180,6 +193,11 @@ public class EscrowConstants {
             throw new IllegalStateException(
                     "alarina.escrow.delivery-grace-hours must be between 1 and 720 (got "
                             + deliveryGraceHoursValue + ")");
+        }
+        if (autoCompleteWarningHoursValue <= 0 || autoCompleteWarningHoursValue > 720) {
+            throw new IllegalStateException(
+                    "alarina.escrow.auto-complete-warning-hours must be between 1 and 720 (got "
+                            + autoCompleteWarningHoursValue + ")");
         }
         if (escrowFeeRateValue.signum() <= 0 || escrowFeeRateValue.compareTo(MAX_REASONABLE_FEE_RATE) > 0) {
             throw new IllegalStateException(

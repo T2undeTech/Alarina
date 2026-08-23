@@ -1383,12 +1383,33 @@ from 21 (foundation) to 56, all green:
       after in-person inspection at handover. Only STANDARD_COURIER + LOCAL_DISPATCH
       confirms enter the hold.
       REMAINING (STAGES 4-6, own branches):
-        - Stage 4: reshape the old runInspectionWindowMonitor's DISPATCHED/buyer-silent
-          expiry -- after the 72h grace with no buyer action, activate the seller's
-          report/dispute option (the EXISTING seller-raised dispute, "buyer won't
-          confirm") instead of auto-completing. When done, REVISIT the dispatch
-          notification's "funds are released to the seller automatically" tail (still
-          true until Stage 4 changes the expiry action).
+        - Stage 4: DONE + MERGED (PR #72, suite 148 -> 157). The old
+          runInspectionWindowMonitor became a TWO-STAGE flow. Stage A: when the
+          delivery grace lapses (past autoReleaseThreshold) with neither party
+          acting, WARN both parties and stamp graceExpiryWarnedAt (fires once) --
+          applies to BOTH warned modes (STANDARD_COURIER + LOCAL_DISPATCH); PICKUP
+          excluded (no grace). Stage B: 24h after the warning (graceExpiryWarnedAt +
+          AUTO_COMPLETE_WARNING_HOURS), auto-complete STANDARD_COURIER ONLY -- the
+          courier-only filter RELOCATED from the top of the old monitor to Stage B;
+          LOCAL_DISPATCH is warned but stays held until someone acts (preserves the
+          "never automatically" promise). Both stages carry the same exclusions
+          (active dispute, in-flight mandated return). Mode-aware warning text:
+          courier hears the 24h auto-complete; local-dispatch hears funds-stay-held.
+          New nullable Transaction.graceExpiryWarnedAt does TRIPLE DUTY: fires-once
+          marker, 24h anchor, AND the seller-dispute unlock. SELLER GATE (new, added
+          to createDispute -- was never enforced before; the line-304 comment
+          referenced a gate that did not exist): a seller may NOT raise their own
+          dispute from DISPATCHED on a warned mode while graceExpiryWarnedAt is null
+          (they may only RESPOND to a buyer's dispute); the gate opens when the
+          warning fires. PICKUP sellers ungated; the buyer is never gated. New
+          constant AUTO_COMPLETE_WARNING_HOURS=24 (four-part pattern + three-window
+          constants-test). Dispatch notification tail rewritten to the warn-then-24h
+          truth. Tests: GraceExpiryWarningTest (4), +4 seller-gate in
+          DisputeCreationTest, +1 constants; the two old-monitor tests in
+          InspectionWindowMonitorTest rewritten for the two-stage flow (now 8 there).
+          DEFERRED TO STAGE 6 (design points 6-7): the on-screen grace-expiry warning
+          BANNER + the visible countdown -- the LOCAL_DISPATCH banner carries NO timer
+          (it never auto-completes); plus the SELLER template money-copy truth audit.
       - Stage 5: DONE + MERGED (PR #71, suite 146). The "Request a Return/Refund"
         button during inspection (DELIVERED, within window) raises a
         delivered_but_... dispute via raiseInspectionReturn (buyer-only, DELIVERED,
