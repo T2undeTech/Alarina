@@ -1429,9 +1429,49 @@ from 21 (foundation) to 56, all green:
         then a late request is server-refused by raiseInspectionReturn's window
         check; (b) the SELLER template's own money-copy truth audit (parallel to
         the buyer-template fixes just done).
-        - Stage 6: countdown UI on both buyer + seller templates + lifecycle -- the
-          days-1-3 delivery-grace countdown and the days-4-5 inspection countdown
-          (deliveredAt + INSPECTION_WINDOW_HOURS).
+          - Stage 6: DONE + MERGED (PR #73, suite 164). The countdown UI, delivered
+            as FIVE items. Item 0: aligned SellerController.sellerMayRaiseDispute with
+            the Stage-4 service gate (was deadline-based, diverged -- the seller saw a
+            working-looking dispute button ~3 days before the service allowed it, every
+            press an error; now graceExpiryWarnedAt-based for the warned modes, PICKUP
+            keeps its deadline rule, DELIVERED hidden -- two documented safe-direction
+            mismatches). Item 1: countdownFor(tx) on EscrowEngineService returning a
+            CountdownInfo record (grace/inspection text+millis, autoCompleteMillis,
+            graceWarned, inspectionWindowOpen) plus a CountdownPhase enum
+            (GRACE/WARNED_COURIER/WARNED_NO_TIMER/INSPECTION/NONE) and a cardLabel --
+            ONE shared computation both detail handlers call, reusing the private
+            autoReleaseThreshold so the WAT math is never re-derived in a controller or
+            the browser. Two catches: PICKUP gets no grace countdown (no grace
+            machinery); an active dispute suppresses the grace countdown AND the
+            auto-complete timer (the monitor skips disputed deals, so a countdown then
+            would be false). 7 CountdownInfoTest tests. Items 2-3: ONE prominent
+            state-aware card placed after the Parties card on BOTH templates, switching
+            on phase(), with buyer + seller wording (the seller's grace message explains
+            the clock counts down to when they may file a dispute), amber styling, an
+            fs-3 fw-bold live timer ticked by a shared data-countdown-deadline script on
+            both templates. Removed the old grace banner + grace line above the confirm
+            card and the duplicate inspection countdown inside the return card; KEPT the
+            inspectionWindowOpen guard on the return block (hides the return form once
+            the window expires -- the follow-on (a) above, now built). Item 4: the seller
+            money-copy audit (follow-on (b)) -- corrected two now-false "the buyer
+            confirms receipt to release the escrow" claims (the STANDARD_COURIER dispatch
+            card and the DEFERRED-dispute banner), left PICKUP untouched (it genuinely
+            releases at in-person collection -- no window) and the return-leg untouched
+            (the seller confirming a returned item does release the buyer's refund).
+            FULLY LIVE-VERIFIED via DB-backdate + restart (monitors are @Scheduled
+            fixedRate + initialDelay 60s, so a restart fires them ~60s after boot): the
+            grace warning fired and notified both parties, a courier deal auto-completed
+            after 24h (COMPLETED / escrow RELEASED / fee rows written), an inspection
+            window completed a deal on its own, and a local-dispatch deal correctly
+            stayed DISPATCHED + HELD past 24h (the never-auto-completes promise). THE
+            INSPECTION-WINDOW FEATURE IS COMPLETE (Stages 1-6, all merged).
+            NEXT STAGE (agreed, Option A): return-evidence-at-filing. Backend already
+            exists -- return-evidence endpoint (BuyerController L1119), listForReturn
+            (L427), evidenceFiles display (buyer template L1129-1141). The gap: the
+            upload control is only surfaced in the fee-contest leg (L1508), NOT on the
+            initial request-return card; and the SELLER's return-response evidence leg
+            needs checking (the seller controller may lack a return-evidence endpoint --
+            verify first). Reuse the dispute-evidence pattern (buyer template L984-1001).
 
 **Next:** merge test/phase8-money-and-auth to main. Then pick up Batch 4b or the
 remaining Phase 8 types on a fresh branch.
