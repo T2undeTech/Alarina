@@ -625,7 +625,8 @@
         <div th:if="${tx.deliveryMode.name() == 'STANDARD_COURIER'}">
             <p class="text-muted small mb-3">
                 Hand the item to the courier, then enter the courier and the tracking number they
-                give you. The buyer confirms receipt to release the escrow.
+                give you. Once the buyer confirms receipt, their inspection window opens; the funds
+                are released to you when that window ends.
             </p>
             <form th:action="@{/seller/transactions/{id}/dispatch(id=${tx.id})}" method="post" class="mb-0"
                   data-confirm="Confirm the buyer's delivery address shown above is correct, then mark this item as dispatched."
@@ -899,8 +900,9 @@
             <i class="bi bi-pause-circle me-1"></i>
             This dispute is on hold until
             <strong th:text="${dispute.deferredUntil != null ? #temporals.format(dispute.deferredUntil, 'd MMM yyyy, HH:mm') : '—'}">date</strong>
-            to let the item arrive. If the buyer confirms receipt in the meantime, it closes in your
-            favour and the funds are released to you.
+            to let the item arrive. If the buyer confirms receipt in the meantime, this dispute closes
+            in your favour and their inspection window opens; the funds are released to you when that
+            window ends.
         </div>
 
         <!-- obs 19: response window (counterparty side). Same gating/semantics as
