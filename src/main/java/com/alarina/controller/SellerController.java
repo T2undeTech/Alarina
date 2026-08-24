@@ -3,6 +3,7 @@ package com.alarina.controller;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.*;
+import com.alarina.model.enums.DeliveryMode;
 import com.alarina.model.enums.DisputeStatus;
 import com.alarina.model.enums.ReturnShippingMethod;
 import com.alarina.model.enums.TransactionStatus;
@@ -241,6 +242,10 @@ public class SellerController {
                     returnSummary.map(ReturnService.ReturnSummary::request).orElse(null));
             model.addAttribute("returnFromDispute",
                     returnSummary.map(ReturnService.ReturnSummary::fromDispute).orElse(false));
+
+            // Countdown/banner data (Stage 6) — the SAME shared computation the buyer
+            // detail page uses, so both pages show identical countdowns.
+            model.addAttribute("countdown", escrowEngineService.countdownFor(tx));
             model.addAttribute("returnLogistics",
                     returnSummary.map(ReturnService.ReturnSummary::logistics).orElse(null));
             model.addAttribute("returnFeeOwed",
@@ -376,8 +381,7 @@ public class SellerController {
         try {
             transactionService.acceptTransaction(id, seller);
             flash.addFlashAttribute("successMessage",
-                    "Transaction ID: " + id + " accepted. The buyer has been notified to fund the "
-                            + "escrow — you'll get a prompt to dispatch once they do.");
+                    "Transaction ID: " + id + " accepted. The buyer has been notified to fund the escrow. Once the escrow is funded, you'll be prompted to dispatch the item.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -532,7 +536,7 @@ public class SellerController {
         try {
             escrowEngineService.confirmDispatch(id, seller, dispatchRequest, trackingNumber, courierName);
             flash.addFlashAttribute("successMessage",
-                    "Item marked as dispatched for Transaction ID: " + id + ".");
+                    "Item marked as dispatched for Transaction ID: " + id + "." + "The buyer has been notified that the item is on its way");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -540,8 +544,8 @@ public class SellerController {
     }
 
     /**
-     * Seller pays their platform platform fee (Phase 7 fee restructure). The
-     * platform-fee analogue of the buyer's fund endpoint: delegates to
+     * Seller pays their platform fee.
+     * The platform-fee analogue of the buyer's fund endpoint: delegates to
      * EscrowEngineService.initiateSellerPlatformFee, which gates (seller, PAID, no
      * confirmed fee already), creates a PENDING SELLER_PLATFORM_FEE Payment, and returns
      * the Paystack hosted-checkout URL. We redirect the seller's browser there;
@@ -1224,12 +1228,31 @@ public class SellerController {
     private static boolean sellerMayRaiseDispute(Transaction tx) {
         TransactionStatus s = tx.getStatus();
         if (s == TransactionStatus.PAID) {
-            return true;
+            return true;   // unchanged — the seller may always dispute a funded, pre-dispatch deal
         }
         if (s == TransactionStatus.DISPATCHED) {
+            DeliveryMode mode = tx.getDeliveryMode();
+            // Warned modes (courier + local-dispatch): the seller's option opens exactly
+            // when the grace-expiry warning fires. This mirrors the DisputeService gate
+            // (warned mode + DISPATCHED + graceExpiryWarnedAt != null) so the button and
+            // the service guard cannot drift — a seller never sees a button the service
+            // would refuse.
+            if (mode == DeliveryMode.STANDARD_COURIER || mode == DeliveryMode.LOCAL_DISPATCH) {
+                return tx.getGraceExpiryWarnedAt() != null;
+            }
+            // PICKUP has no grace warning; keep the pre-existing deadline rule.
+            // Documented mismatch (safe direction, intentionally not changed): the
+            // service is more permissive for PICKUP pre-deadline — its Stage-4 gate
+            // never gates PICKUP at all — but the button stays deadline-gated here,
+            // matching long-standing web behaviour. Changing it would flip a Stage 4
+            // test (createDispute_pickupSeller_beforeWarning_succeeds).
             return tx.getDeliveryDeadline() != null
                     && tx.getDeliveryDeadline().isBefore(LocalDate.now(WAT));
         }
+        // DELIVERED and any other state: the seller's raise button stays hidden.
+        // Documented mismatch (safe direction, intentionally not changed): the service
+        // treats DELIVERED as disputable, but on the web the buyer's inspection-return
+        // is the path in that state, so the seller's raise button is not offered.
         return false;
     }
 }
