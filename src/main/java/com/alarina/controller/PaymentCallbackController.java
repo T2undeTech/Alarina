@@ -174,7 +174,7 @@ public class PaymentCallbackController {
 
         if (status == PaymentStatus.SUCCESSFUL) {
             flash.addFlashAttribute("successMessage",
-                    "Payment received - your escrow is funded.");
+                    "Payment received. Your escrow is now funded. The seller has been notified and can proceed with dispatching the item.");
         } else if (status == PaymentStatus.FAILED || status == PaymentStatus.ABANDONED) {
             flash.addFlashAttribute("errorMessage",
                     "Your payment wasn't completed - no money was taken into escrow. "

@@ -381,8 +381,7 @@ public class SellerController {
         try {
             transactionService.acceptTransaction(id, seller);
             flash.addFlashAttribute("successMessage",
-                    "Transaction ID: " + id + " accepted. The buyer has been notified to fund the "
-                            + "escrow — you'll get a prompt to dispatch once they do.");
+                    "Transaction ID: " + id + " accepted. The buyer has been notified to fund the escrow. Once the escrow is funded, you'll be prompted to dispatch the item.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -537,7 +536,7 @@ public class SellerController {
         try {
             escrowEngineService.confirmDispatch(id, seller, dispatchRequest, trackingNumber, courierName);
             flash.addFlashAttribute("successMessage",
-                    "Item marked as dispatched for Transaction ID: " + id + ".");
+                    "Item marked as dispatched for Transaction ID: " + id + "." + "The buyer has been notified that the item is on its way");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
@@ -545,8 +544,8 @@ public class SellerController {
     }
 
     /**
-     * Seller pays their platform platform fee (Phase 7 fee restructure). The
-     * platform-fee analogue of the buyer's fund endpoint: delegates to
+     * Seller pays their platform fee.
+     * The platform-fee analogue of the buyer's fund endpoint: delegates to
      * EscrowEngineService.initiateSellerPlatformFee, which gates (seller, PAID, no
      * confirmed fee already), creates a PENDING SELLER_PLATFORM_FEE Payment, and returns
      * the Paystack hosted-checkout URL. We redirect the seller's browser there;

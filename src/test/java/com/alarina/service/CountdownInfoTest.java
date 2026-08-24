@@ -1,5 +1,6 @@
 package com.alarina.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -151,6 +152,8 @@ class CountdownInfoTest {
         assertNotNull(c.graceCountdownText(), "the grace countdown must carry a human string");
         assertNull(c.autoCompleteMillis(), "no auto-completion timer before the warning");
         assertFalse(c.graceWarned(), "graceWarned must be false before the warning");
+        assertEquals(EscrowEngineService.CountdownPhase.GRACE, c.phase(),
+                "a courier deal in its grace is in the GRACE phase");
     }
 
     // ── 2 — PICKUP gets no grace countdown (Catch 2) ───────────────────
@@ -166,6 +169,8 @@ class CountdownInfoTest {
                 "PICKUP has no delivery grace, so no grace countdown");
         assertNull(c.graceCountdownText(),
                 "PICKUP must not carry a grace countdown string");
+        assertEquals(EscrowEngineService.CountdownPhase.NONE, c.phase(),
+                "a PICKUP deal has no countdown card (NONE)");
     }
 
     // ── 3 — An active dispute suppresses the grace countdown (Catch 1) ──
@@ -182,6 +187,8 @@ class CountdownInfoTest {
                 "an active dispute must suppress the grace countdown");
         assertNull(c.autoCompleteMillis(),
                 "an active dispute must suppress the auto-completion timer");
+        assertEquals(EscrowEngineService.CountdownPhase.NONE, c.phase(),
+                "a disputed pre-warning deal shows no countdown card (NONE) — the dispute card governs");
     }
 
     // ── 4 — Warned courier deal has the auto-completion timer ──────────
@@ -200,6 +207,8 @@ class CountdownInfoTest {
                 "a warned courier deal must have the auto-completion timer");
         assertNull(c.graceCountdownMillis(),
                 "the pre-warning grace countdown must be gone once warned");
+        assertEquals(EscrowEngineService.CountdownPhase.WARNED_COURIER, c.phase(),
+                "a warned courier deal is in the WARNED_COURIER phase");
     }
 
     // ── 4b — A warned LOCAL_DISPATCH deal has NO auto-completion timer ──
@@ -216,6 +225,8 @@ class CountdownInfoTest {
         assertTrue(c.graceWarned(), "graceWarned must be true (it was warned)");
         assertNull(c.autoCompleteMillis(),
                 "local-dispatch never auto-completes, so no auto-completion timer");
+        assertEquals(EscrowEngineService.CountdownPhase.WARNED_NO_TIMER, c.phase(),
+                "a warned local-dispatch deal is in the WARNED_NO_TIMER phase");
     }
 
     // ── 5 — DELIVERED has the inspection countdown and open flag ───────
@@ -233,6 +244,8 @@ class CountdownInfoTest {
                 "the inspection countdown must carry a human string");
         assertTrue(c.inspectionWindowOpen(),
                 "inspectionWindowOpen must be true inside the window");
+        assertEquals(EscrowEngineService.CountdownPhase.INSPECTION, c.phase(),
+                "a DELIVERED deal in its window is in the INSPECTION phase");
     }
 
     // ── 6 — Past the inspection window: no countdown, open false ───────
@@ -248,5 +261,7 @@ class CountdownInfoTest {
                 "past the window there is no inspection countdown");
         assertFalse(c.inspectionWindowOpen(),
                 "inspectionWindowOpen must be false once the window has passed");
+        assertEquals(EscrowEngineService.CountdownPhase.NONE, c.phase(),
+                "a DELIVERED deal past its window has no countdown card (NONE)");
     }
 }

@@ -74,8 +74,9 @@
             </div>
         </div>
         <p class="text-muted small mt-2 mb-0">
-            The platform fee is 2% of the agreed amount, split evenly — you pay 1% on top at funding,
-            and the seller pays their own 1% separately. Your total is the item price plus your 1% only.
+            The platform fee is 2% of the agreed amount, split equally between the buyer and seller.
+            You pay your 1% share when funding the escrow, while the seller pays their 1% separately.
+            Your total payment is the agreed item price plus your 1% platform fee.
         </p>
 
         <!-- Fee-paid confirmation: shown only once the escrow is funded
@@ -130,8 +131,60 @@
         </div>
     </div>
 
-    <div class="alarina-card p-4 mb-4">
-        <h5 class="mb-3"><i class="bi bi-truck me-2"></i>Delivery</h5>
+<!-- ================================================================ -->
+<!-- DELIVERY COUNTDOWN CARD (Stage 6) — one prominent, state-aware card -->
+<!-- placed high on the page. It switches on countdown.phase(): GRACE     -->
+<!-- (pre-warning grace), WARNED_COURIER (grace lapsed, courier counting   -->
+<!-- down to auto-completion), WARNED_NO_TIMER (grace lapsed, no timer —    -->
+<!-- local-dispatch or a courier whose timer a dispute suppresses),         -->
+<!-- INSPECTION (post-confirmation window), NONE (not shown). The big       -->
+<!-- timer is ticked by the shared countdown script. Buyer and seller see   -->
+<!-- different wording; the seller's grace message explains that the clock   -->
+<!-- gates when they may file a dispute.                                     -->
+<!-- ================================================================ -->
+<div th:if="${countdown.phase().name() != 'NONE'}"
+     class="alarina-card p-4 mb-4" style="background:#fff8ec;">
+    <div class="text-uppercase small fw-semibold text-muted mb-1"
+         th:text="${countdown.cardLabel()}">Delivery Grace</div>
+
+    <!-- The large timer — the three phases that carry a deadline. -->
+    <div th:if="${countdown.phase().name() == 'GRACE'}"
+         class="fs-3 fw-bold"
+         th:data-countdown-deadline="${countdown.graceCountdownMillis()}"
+         th:text="${countdown.graceCountdownText()}">soon</div>
+    <div th:if="${countdown.phase().name() == 'WARNED_COURIER'}"
+         class="fs-3 fw-bold"
+         th:data-countdown-deadline="${countdown.autoCompleteMillis()}">under a day</div>
+    <div th:if="${countdown.phase().name() == 'INSPECTION'}"
+         class="fs-3 fw-bold"
+         th:data-countdown-deadline="${countdown.inspectionCountdownMillis()}"
+         th:text="${countdown.inspectionCountdownText()}">soon</div>
+
+    <!-- Message per phase and per role. -->
+    <div class="small mt-1">
+        <th:block th:if="${countdown.phase().name() == 'GRACE'}">
+            <span th:if="${tx.buyer.id == user.id}">of delivery grace remaining. Confirm receipt once the item arrives, or raise a dispute if there's a problem — the funds stay held until you do.</span>
+            <span th:if="${tx.seller.id == user.id}">left before you can file a dispute if the buyer doesn't confirm receipt.</span>
+        </th:block>
+        <th:block th:if="${countdown.phase().name() == 'WARNED_COURIER'}">
+            <span th:if="${tx.buyer.id == user.id}">left before this transaction completes automatically and the funds release to the seller — unless you confirm receipt or raise a dispute first.</span>
+            <span th:if="${tx.seller.id == user.id}">left before this completes automatically and the funds release to you. The buyer hasn't confirmed — you can also file a dispute now.</span>
+        </th:block>
+        <th:block th:if="${countdown.phase().name() == 'WARNED_NO_TIMER'}">
+            <div>The delivery grace has ended. Please confirm receipt or raise a dispute.</div>
+            <div th:if="${tx.deliveryMode.name() == 'LOCAL_DISPATCH'}" class="text-muted">
+                This transaction never completes automatically — the funds stay held until someone acts.
+            </div>
+        </th:block>
+        <th:block th:if="${countdown.phase().name() == 'INSPECTION'}">
+            <span th:if="${tx.buyer.id == user.id}">left in your inspection window. If there's a problem with the item, click Request a return/refund below before the timer expires. If you take no action before the inspection window ends, we'll assume you're satisfied with your purchase, complete the transaction, and release the funds to the seller.</span>
+            <span th:if="${tx.seller.id == user.id}">left in the buyer's inspection window. If the buyer doesn't request a return before it ends, the funds will be released to you.</span>
+        </th:block>
+    </div>
+</div>
+
+<div class="alarina-card p-4 mb-4">
+    <h5 class="mb-3"><i class="bi bi-truck me-2"></i>Delivery</h5>
 
         <div class="row g-3 mb-3">
             <div class="col-sm-6">
@@ -258,12 +311,13 @@
     <!-- whether the other party was moderated.                             -->
     <!-- ================================================================ -->
     <div th:if="${canReport}" class="alarina-card p-4 mb-4 border-danger border-opacity-25">
-        <h5 class="mb-2"><i class="bi bi-flag me-2 text-danger"></i>Something wrong here?</h5>
+        <h5 class="mb-2"><i class="bi bi-flag me-2 text-danger"></i>Suspect fraud or deception?</h5>
         <p class="text-muted small mb-3">
-            If the other party is deliberately deceiving you — asking you to pay outside
-            Alarina, pretending to be someone else, or taking payment with no intention of
-            sending the item — report it. Your report goes only to our administrators, and
-            they won't be told you reported them.
+            If you believe the other party is deliberately trying to deceive you,
+            for example, asking you to pay outside Alarina, pretending to be someone else,
+            or taking payment without intending to send the item, please report it.
+            Your report will be sent only to our administrators,
+            and the other party will not be notified that you reported them.
         </p>
         <a th:href="@{/fraud/report/{id}(id=${tx.id})}" class="btn btn-sm btn-outline-danger">
             <i class="bi bi-flag me-1"></i>Report fraud
@@ -325,8 +379,10 @@
          class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-credit-card me-2"></i>Fund Escrow</h5>
         <p class="text-muted small mb-3">
-            The seller accepted your request. Fund the escrow to proceed — your payment is held
-            securely and only released to the seller after you confirm receipt. You'll pay
+            The seller accepted your request. Fund the escrow to proceed.
+            Your payment is held securely and will be released to the seller
+            after you confirm receipt and your inspection window expires without a return request.
+            You'll pay
             <span class="fw-semibold"
                   th:text="'NGN ' + ${#numbers.formatDecimal(buyerTotal, 1, 'COMMA', 2, 'POINT')}">NGN 0.00</span>
             (item price plus your 1% fee).
@@ -390,23 +446,27 @@
             <i class="bi bi-person-check me-1"></i>Show this to the dispatch rider
         </div>
         <p class="small text-muted mb-2">
-            When the rider arrives, show them this identity code before they hand over the item.
-            It confirms to the rider that you are the right person to receive it. This is
-            <span class="fw-semibold">not</span> your delivery code — you never give your delivery
-            code to the rider; you enter that yourself below once you've received the item.
+            When the driver/rider arrives, show them this <span class="fw-semibold">identity code</span>
+            before they hand over the item. The rider will use it to confirm that you are the intended recipient.
+            <br>
+            <br>
+            <span class="fw-bold">Important:</span> This is not your delivery code.
+            Your delivery code is in your notification list. Never give your delivery
+            code to the driver/rider. It is used to confirm receipt on the platform, and you
+            should enter it yourself below after you receive the item.
         </p>
         <div class="font-monospace fs-4 fw-bold text-uppercase"
              th:text="${confirmation.identityCode}">K7M2PQR9</div>
     </div>
 </div>
 
-    <!-- ================================================================ -->
-    <!-- BUYER CONFIRM RECEIPT — shown only while DISPATCHED and the        -->
-    <!-- viewer is the buyer. LOCAL_DISPATCH requires the delivery code     -->
-    <!-- the buyer was sent; other modes are a simple confirm. Either way   -->
-    <!-- this opens the inspection window (funds stay held until it ends).  -->
-    <!-- ================================================================ -->
-    <div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
+<!-- ================================================================ -->
+<!-- BUYER CONFIRM RECEIPT — shown only while DISPATCHED and the        -->
+<!-- viewer is the buyer. LOCAL_DISPATCH requires the delivery code     -->
+<!-- the buyer was sent; other modes are a simple confirm. Either way   -->
+<!-- this opens the inspection window (funds stay held until it ends).  -->
+<!-- ================================================================ -->
+<div th:if="${tx.status.name() == 'DISPATCHED' and tx.buyer.id == user.id
                  and tx.deliveryMode.name() != 'PICKUP' and !buyerConfirmBlocked
                  and !confirmReceiptHidden}"
      class="alarina-card p-4 mb-4">
@@ -420,7 +480,7 @@
                 delivery grace period after the delivery deadline passes.
             </span>
             <span th:unless="${tx.deliveryMode.name() == 'STANDARD_COURIER'}">
-                Funds are released only when you confirm — never automatically. If you go silent
+                Funds are released only when you confirm, never automatically. If you go silent
                 past the delivery deadline, the platform holds the transaction for review.
             </span>
         </div>
@@ -430,9 +490,9 @@
              the Dispute card below, so it's excluded here to avoid repetition. -->
         <div th:if="${disputeActive and dispute.status.name() != 'DEFERRED'}" class="alert alert-warning small">
             <i class="bi bi-exclamation-triangle me-1"></i>
-            The seller has raised a dispute on this transaction. If you've received the item,
-            confirming receipt closes the dispute in their favour and starts your inspection
-            window — your funds stay held until the window ends.
+            The seller has raised a dispute on this transaction. If you've received
+            the item, confirm receipt to resolve the dispute and start your inspection
+            window. Your funds will remain held until the inspection window ends.
         </div>
 
         <!-- LOCAL_DISPATCH: enter the 8-character delivery code -->
@@ -535,10 +595,10 @@
     <div th:if="${canRequestCancel}" class="alarina-card p-4 mb-4">
         <h5 class="mb-3"><i class="bi bi-x-octagon me-2"></i>Cancel this transaction</h5>
         <p class="text-muted small mb-3">
-            Changed your mind, or agreed with the seller to call it off? Request a mutual
-            cancellation. If the seller accepts, your escrow is refunded in full and the transaction
-            is cancelled. If they decline, you can raise a dispute for admin review. You get one
-            cancellation request per transaction.
+            Changed your mind or agreed with the seller to cancel the transaction?
+            Request a mutual cancellation. If the seller accepts, your escrow will
+            be refunded in full and the transaction will be cancelled. If the seller declines,
+            you can raise a dispute for an admin to review. You can make one cancellation request per transaction.
         </p>
         <form th:action="@{/buyer/transactions/{id}/cancel-request(id=${tx.id})}" method="post" class="mb-0"
               data-confirm="Request to cancel this transaction? The seller will be asked to accept or decline, and dispatch is paused until they respond."
@@ -652,15 +712,16 @@
              (buyer-only, DELIVERED, within the window, NOT_DELIVERED refused).
              NOTE: within one monitor interval the tx can still be DELIVERED after
              the window has expired; the server refuses a late request with a clear
-             message. Stage 6 will add a controller-supplied inspectionWindowOpen
-             flag to hide this form once the window has expired — not built yet. -->
-        <th:block th:if="${tx.status.name() == 'DELIVERED'}">
+             message. The controller-supplied inspectionWindowOpen flag now hides
+             this form once the window has expired (Stage 6). -->
+        <th:block th:if="${tx.status.name() == 'DELIVERED' and countdown.inspectionWindowOpen()}">
             <h5 class="mb-3"><i class="bi bi-arrow-return-left me-2"></i>Request a Return/Refund</h5>
             <p class="text-muted small mb-3">
-                You're in your inspection window. If the item is damaged, not as described, or
-                incomplete, you can request a return/refund. The seller is notified and an admin
-                reviews it — and your funds stay held while it's reviewed. Each transaction can
-                have only one active request at a time.
+                You're in your inspection window. If the item is damaged,
+                not as described, or incomplete, you can request a return/refund.
+                The seller will be notified and an admin will review it.
+                Your funds remain held during the review.
+                Only one active return/refund request is allowed per transaction.
             </p>
             <form th:action="@{/buyer/transactions/{id}/request-return(id=${tx.id})}" method="post" class="mb-0"
                   data-confirm="Request a return/refund on this transaction? An admin will review it."
@@ -694,9 +755,10 @@
         <th:block th:unless="${tx.status.name() == 'DELIVERED'}">
             <h5 class="mb-3"><i class="bi bi-flag me-2"></i>Raise a dispute</h5>
             <p class="text-muted small mb-3">
-                If something's wrong — the item isn't as described, hasn't arrived, or there's another
-                problem — raise a dispute instead of confirming receipt. The seller is notified and an
-                admin will review it. Each transaction can have only one active dispute at a time.
+                If something's wrong with your order, such as the item not arriving,
+                being damaged, or not matching the description, don't confirm receipt.
+                Raise a dispute instead. The seller will be notified, and an admin will review the issue.
+                Each transaction can have only one active dispute at a time.
             </p>
             <form th:action="@{/buyer/transactions/{id}/dispute(id=${tx.id})}" method="post" class="mb-0"
                   data-confirm="Raise a dispute on this transaction? An admin will review it."
@@ -2193,6 +2255,52 @@
         } else {
             wire();
         }
+    })();
+</script>
+
+<!-- Countdown tick (Stage 6). Reads every element carrying a
+     data-countdown-deadline (epoch millis, computed server-side in WAT) and
+     ticks it down once a second: "2d 3h" / "3h 20m" / "12m" / "less than a
+     minute" / "now". No business logic here — the server decided which
+     countdowns exist and their deadlines; this only displays the remaining
+     time. Elements keep their server-rendered fallback text if this never runs. -->
+<script>
+    (function () {
+        var nodes = document.querySelectorAll('[data-countdown-deadline]');
+        if (!nodes.length) return;
+
+        function render(node, msLeft) {
+            if (msLeft <= 0) {
+                node.textContent = 'now';
+                return;
+            }
+            var totalMinutes = Math.floor(msLeft / 60000);
+            var days = Math.floor(totalMinutes / (60 * 24));
+            var hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+            var minutes = totalMinutes % 60;
+            if (days > 0) {
+                node.textContent = days + 'd ' + hours + 'h';
+            } else if (hours > 0) {
+                node.textContent = hours + 'h ' + minutes + 'm';
+            } else if (minutes > 0) {
+                node.textContent = minutes + 'm';
+            } else {
+                node.textContent = 'less than a minute';
+            }
+        }
+
+        function tick() {
+            var now = Date.now();
+            nodes.forEach(function (node) {
+                var deadline = parseInt(node.getAttribute('data-countdown-deadline'), 10);
+                if (!isNaN(deadline)) {
+                    render(node, deadline - now);
+                }
+            });
+        }
+
+        tick();
+        setInterval(tick, 1000);
     })();
 </script>
 

@@ -1425,6 +1425,18 @@ public class EscrowEngineService {
      * grace-expiry warning has fired (drives the banner). inspectionWindowOpen —
      * whether the buyer may still request a return.
      */
+    /**
+     * The single phase a transaction's countdown card is in, so the template can
+     * switch on one value instead of re-deriving the state from many nulls.
+     * GRACE — the pre-warning delivery-grace countdown. WARNED_COURIER — grace
+     * lapsed, a courier deal counting down to auto-completion. WARNED_NO_TIMER —
+     * grace lapsed but no auto-completion timer (local-dispatch, which never
+     * auto-completes, or a courier whose timer is suppressed by an active
+     * dispute). INSPECTION — the post-confirmation inspection window. NONE — no
+     * card shown.
+     */
+    public enum CountdownPhase { GRACE, WARNED_COURIER, WARNED_NO_TIMER, INSPECTION, NONE }
+
     public record CountdownInfo(
             String graceCountdownText,
             Long graceCountdownMillis,
@@ -1432,7 +1444,9 @@ public class EscrowEngineService {
             Long inspectionCountdownMillis,
             Long autoCompleteMillis,
             boolean graceWarned,
-            boolean inspectionWindowOpen
+            boolean inspectionWindowOpen,
+            CountdownPhase phase,
+            String cardLabel
     ) {}
 
     /**
@@ -1502,8 +1516,34 @@ public class EscrowEngineService {
             }
         }
 
+        // Derive the single card phase + label from the state computed above.
+        // The branch order is safe: graceMillis (pre-warning grace) and
+        // autoCompleteMillis (warned courier) are mutually exclusive by
+        // construction, and each earlier branch's condition excludes the later ones.
+        CountdownPhase phase;
+        String cardLabel;
+        if (graceMillis != null) {
+            phase = CountdownPhase.GRACE;
+            cardLabel = "Delivery Grace";
+        } else if (autoCompleteMillis != null) {
+            phase = CountdownPhase.WARNED_COURIER;
+            cardLabel = "Transaction Auto-complete";
+        } else if (warned && tx.getStatus() == TransactionStatus.DISPATCHED) {
+            // Warned but no auto-completion timer: local-dispatch (never auto-
+            // completes) OR a courier whose timer is suppressed by an active
+            // dispute. Same "grace ended, funds held" message either way.
+            phase = CountdownPhase.WARNED_NO_TIMER;
+            cardLabel = "Action needed";
+        } else if (inspectionMillis != null) {
+            phase = CountdownPhase.INSPECTION;
+            cardLabel = "Inspection";
+        } else {
+            phase = CountdownPhase.NONE;
+            cardLabel = null;
+        }
+
         return new CountdownInfo(graceText, graceMillis, inspectionText, inspectionMillis,
-                autoCompleteMillis, warned, inspectionWindowOpen);
+                autoCompleteMillis, warned, inspectionWindowOpen, phase, cardLabel);
     }
 
     /**

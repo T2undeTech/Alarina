@@ -628,7 +628,7 @@ public class BuyerController {
         try {
             transactionService.recordBuyerDispatchConsent(id, buyer);
             flash.addFlashAttribute("successMessage",
-                    "You have consented to Local Dispatch for Transaction ID: " + id + ".");
+                    "You have consented to Local Dispatch for Transaction ID: " + id + "." + "You can now fund the escrow to proceed with the transaction.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
