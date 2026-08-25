@@ -722,6 +722,10 @@
                 The seller will be notified and an admin will review it.
                 Your funds remain held during the review.
                 Only one active return/refund request is allowed per transaction.
+                <br>
+                <br>
+                After you submit, you'll be able to attach photos or documents as
+                evidence to support your request.
             </p>
             <form th:action="@{/buyer/transactions/{id}/request-return(id=${tx.id})}" method="post" class="mb-0"
                   data-confirm="Request a return/refund on this transaction? An admin will review it."
@@ -1198,10 +1202,10 @@
                     <hr class="my-3">
                     <div class="text-muted small text-uppercase fw-semibold mb-2">Seller hasn't accepted the return?</div>
                     <p class="text-muted small mb-2">
-                        If the seller was due to provide a return address but hasn't — and a reasonable
-                        time has passed — you can report it. The seller is given a window to accept the
-                        return or contest your report; if they do neither, an admin may rule that you
-                        keep the item and are refunded.
+                        The seller is given a chance to accept the return request or respond to your report.
+                        Once they accept the return, they must provide a return address for the shipment.
+                        If they don't provide it within the allowed time, you can report it for admin review.
+                        The admin may decide that you can keep the item and receive your refund.
                     </p>
                     <form th:action="@{/buyer/transactions/{id}/return-report-not-accepted(id=${tx.id})}"
                           method="post" class="mb-0"

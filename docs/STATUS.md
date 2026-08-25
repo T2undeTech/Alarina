@@ -598,7 +598,8 @@ branch's verification.
 
 Deferred / registered (see backlog): PARTIAL_REFUND split settlement; the auto-release
 monitor mandated-return bug; the voluntary-return state-truth gap; refund pending-payout
-funding constraint (Registered-Business-gated); fraud-evidence upload; payout
+funding constraint (Registered-Business-gated); fraud-REPORT evidence upload (distinct
+from return evidence, which is done -- see the inspection-window section); payout
 account-ownership verification.
 
 
@@ -1465,13 +1466,26 @@ from 21 (foundation) to 56, all green:
             window completed a deal on its own, and a local-dispatch deal correctly
             stayed DISPATCHED + HELD past 24h (the never-auto-completes promise). THE
             INSPECTION-WINDOW FEATURE IS COMPLETE (Stages 1-6, all merged).
-            NEXT STAGE (agreed, Option A): return-evidence-at-filing. Backend already
-            exists -- return-evidence endpoint (BuyerController L1119), listForReturn
-            (L427), evidenceFiles display (buyer template L1129-1141). The gap: the
-            upload control is only surfaced in the fee-contest leg (L1508), NOT on the
-            initial request-return card; and the SELLER's return-response evidence leg
-            needs checking (the seller controller may lack a return-evidence endpoint --
-            verify first). Reuse the dispute-evidence pattern (buyer template L984-1001).
+            RETURN-EVIDENCE-AT-FILING: INVESTIGATED, FOUND ALREADY COMPLETE (PR #__).
+            The perceived gap did not exist. A buyer's "Request a Return/Refund" is
+            raised via raiseInspectionReturn, which delegates to createDispute (L286)
+            -- so filing a return CREATES A DISPUTE. The dispute card renders on
+            ${dispute != null} regardless of the dispute's origin (buyer template
+            L801), so filing a return surfaces the SAME dispute card as the ordinary
+            Raise-Dispute button, carrying the dispute-evidence upload for BOTH parties
+            (uploadDisputeEvidence, not the mandated-return return-evidence path --
+            which is guarded to dispute-mandated returns by EvidenceService L86 and is
+            a DIFFERENT, later phase). Both controllers already have both endpoints
+            (buyer + seller return-evidence AND dispute-evidence). LIVE-VERIFIED on
+            tx 122: filed a return through the inspection-window card, the dispute card
+            appeared on BOTH the buyer and seller pages with a working evidence upload,
+            and a real image uploaded to Cloudinary. The ONLY change made: one line of
+            buyer-discoverability copy on the Request-a-Return card ("After you submit,
+            you'll be able to attach photos or documents as evidence...") so the buyer
+            knows the upload comes after filing. No backend, no logic, no new endpoint.
+            NOTE: this is distinct from the fraud-report evidence upload (still
+            launch-blocking, see backlog) -- that is a separate feature on fraud
+            reports, not returns.
 
 **Next:** merge test/phase8-money-and-auth to main. Then pick up Batch 4b or the
 remaining Phase 8 types on a fresh branch.
