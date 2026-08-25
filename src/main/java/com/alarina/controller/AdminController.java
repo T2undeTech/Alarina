@@ -271,6 +271,7 @@ public class AdminController {
                     u.getEmail(),
                     u.getRole().name(),
                     deriveStatus(u),
+                    u.getKycStatus().name(),
                     transactionRepository.countByBuyerOrSeller(u),
                     u.getCreatedAt()));
         }

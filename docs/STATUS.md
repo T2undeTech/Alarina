@@ -15,9 +15,13 @@ codebase; where they disagree with the code, the code wins.
   register below.
 - **Recently merged (this arc):** the inspection-window feature (Stages 1-6,
   PRs through #73); return-evidence confirmed already-complete (PR #74); the
-  sidebar now shows the user's name not their email (PR #75); and a live navbar
-  clock showing day-date-year-time on all three bars (PR #76). Suite 164.
-- **Last completed:** the two-code split - identity code (rider's doorstep
+  sidebar now shows the user's name not their email (PR #75); a live navbar
+  clock showing day-date-year-time on all three bars (PR #76); and a KYC
+  verification-status column on the admin User Management table, colour-coded
+  Verified / Pending / Rejected / Not submitted, distinct from the moderation
+  Status column (PR #78). Suite 164.
+- **Last completed:** the admin verification-status column (PR #78). Older
+  history: the two-code split - identity code (rider's doorstep
   check, shown to both parties, never entered, no lock) added alongside the
   existing delivery/collection code (the receiver's private release key) on the
   forward AND return legs; the return collection code rerouted to go directly
