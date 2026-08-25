@@ -13,6 +13,10 @@ codebase; where they disagree with the code, the code wins.
   delivery-code copy, and routed each code to the party who uses it. Resolves
   the LOCAL_DISPATCH code-recipient finding. See the feature note in the
   register below.
+- **Recently merged (this arc):** the inspection-window feature (Stages 1-6,
+  PRs through #73); return-evidence confirmed already-complete (PR #74); the
+  sidebar now shows the user's name not their email (PR #75); and a live navbar
+  clock showing day-date-year-time on all three bars (PR #76). Suite 164.
 - **Last completed:** the two-code split - identity code (rider's doorstep
   check, shown to both parties, never entered, no lock) added alongside the
   existing delivery/collection code (the receiver's private release key) on the
@@ -20,9 +24,14 @@ codebase; where they disagree with the code, the code wins.
   to the seller (the enterer) instead of relayed via the buyer; and a
   display-scope bug fixed (the forward identity card lingered after a mandated
   return - now retired the moment a return exists).
-- **Next:** T2unde's call - the options on the table are Phase 7 (Paystack),
-  the trust/moderation + admin-dashboard-redesign track, or the 6 UI
-  observations. No default; pick per priority.
+- **Next:** UAT + performance testing with real participants (the agreed next
+  major piece; results must be real and measured, never fabricated - thesis
+  integrity). It is a plan-then-execute task needing T2unde's real-world
+  constraints (how many testers, timeline, thesis rubric) before the plan is
+  designed. Phase 7 is done, trust/moderation is done, the inspection-window
+  feature is done - those old options are no longer pending. Other tracked
+  items (admin-dashboard redesign, remaining UI observations, the backlog)
+  remain on the register below.
 
 ## Phase checklist
 
