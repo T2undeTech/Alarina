@@ -13,6 +13,7 @@ public record UserManagementView(
         String email,
         String role,
         String status,
+        String kycStatus,
         long transactionCount,
         Instant joinedAt
 ) {}

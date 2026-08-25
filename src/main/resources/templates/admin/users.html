@@ -28,6 +28,7 @@
                     <th scope="col">User</th>
                     <th scope="col">Role</th>
                     <th scope="col">Status</th>
+                    <th scope="col">Verification</th>
                     <th scope="col">Transactions</th>
                     <th scope="col">Joined</th>
                     <th scope="col" class="text-end">Action</th>
@@ -49,6 +50,17 @@
                                             : (r.status == 'Suspended' ? 'bg-warning text-dark'
                                             : 'bg-dark')))}"
                               th:text="${r.status}">Status</span>
+                    </td>
+                    <td>
+                        <span class="badge"
+                              th:classappend="${r.kycStatus == 'VERIFIED' ? 'bg-success'
+                                            : (r.kycStatus == 'PENDING' ? 'bg-warning text-dark'
+                                            : (r.kycStatus == 'REJECTED' ? 'bg-danger'
+                                            : 'bg-secondary'))}"
+                              th:text="${r.kycStatus == 'VERIFIED' ? 'Verified'
+                                      : (r.kycStatus == 'PENDING' ? 'Pending'
+                                      : (r.kycStatus == 'REJECTED' ? 'Rejected'
+                                      : 'Not submitted'))}">Verification</span>
                     </td>
                     <td th:text="${r.transactionCount}">0</td>
                     <td class="small text-muted" th:text="${fmt.format(r.joinedAt)}">date</td>
