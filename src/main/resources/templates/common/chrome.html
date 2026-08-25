@@ -53,6 +53,15 @@
     </a>
 </th:block>
 
+<!-- Live navbar clock. Renders a placeholder that the shared clock script
+     (in layout :: scripts) replaces immediately, so the time is always live
+     and correct from the first tick - never a frozen server timestamp. Shown
+     on desktop; hidden on narrow screens where the navbar has no room. The
+     cssClass lets each shell colour it for its bar. -->
+<th:block th:fragment="clock(cssClass)">
+    <span th:class="${cssClass}" data-navbar-clock>&nbsp;</span>
+</th:block>
+
 <!-- Transaction search box. The chrome is shared; where it posts is not, so
      the caller passes an already-resolved URL. GET, so results are shareable
      and the back button behaves. -->

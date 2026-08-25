@@ -46,6 +46,7 @@
         <!-- Right: mail/notifications icon. Logout now lives in the sidebar-
              bottom profile dropdown, not here. -->
         <div class="d-flex align-items-center gap-3 app-topbar-actions">
+            <th:block th:replace="~{common/chrome :: clock('text-white-50 small d-none d-md-inline')}"></th:block>
             <th:block th:replace="~{common/chrome :: notification-bell('bi-envelope', 'text-decoration-none text-white')}"></th:block>
         </div>
     </header>

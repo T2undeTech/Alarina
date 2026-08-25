@@ -34,6 +34,7 @@
         <div class="flex-grow-1"></div>
 
         <div class="d-flex align-items-center gap-3 app-topbar-actions">
+            <th:block th:replace="~{common/chrome :: clock('text-white-50 small d-none d-md-inline')}"></th:block>
             <th:block th:replace="~{common/chrome :: notification-bell('bi-bell', 'text-decoration-none text-white')}"></th:block>
         </div>
     </header>

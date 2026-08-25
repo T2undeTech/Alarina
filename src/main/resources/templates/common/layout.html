@@ -161,7 +161,38 @@
             });
         })();
     </script>
-</div>
 
+    <!-- Live navbar clock. Fills the [data-navbar-clock] placeholder (from the
+         chrome clock fragment) and updates every second, so the navbar shows a
+         live day-date-time that stays current while the page is open. Uses the
+         browser's local time. One page renders one shell, so one clock. -->
+    <script>
+        (function () {
+            var clockElement = document.querySelector('[data-navbar-clock]');
+            if (!clockElement) return;
+            var dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+            var monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
+                'July', 'August', 'September', 'October', 'November', 'December'];
+            function updateClock() {
+                var currentTime = new Date();
+                var dayName = dayNames[currentTime.getDay()];
+                var dayOfMonth = currentTime.getDate();
+                var monthName = monthNames[currentTime.getMonth()];
+                var fullYear = currentTime.getFullYear();
+                var hour24 = currentTime.getHours();
+                var minute = currentTime.getMinutes();
+                var amOrPm = hour24 >= 12 ? 'PM' : 'AM';
+                var hour12 = hour24 % 12;
+                if (hour12 === 0) hour12 = 12;
+                var paddedMinute = minute < 10 ? '0' + minute : minute;
+                clockElement.textContent = dayName + ', ' + dayOfMonth + ' '
+                    + monthName + ' ' + fullYear
+                    + '  ' + hour12 + ':' + paddedMinute + ' ' + amOrPm;
+            }
+            updateClock();
+            setInterval(updateClock, 1000);
+        })();
+    </script>
+</div>
 </body>
 </html>
