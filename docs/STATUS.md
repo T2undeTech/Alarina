@@ -21,10 +21,17 @@ codebase; where they disagree with the code, the code wins.
   Verified / Pending / Rejected / Not submitted, distinct from the moderation
   Status column (PR #78). Then phone numbers made unique like email addresses,
   with graceful duplicate rejection at signup and profile-edit
-  (`fix/unique-phone-number`). Suite 167.
-- **Last completed:** phone-number uniqueness (`fix/unique-phone-number`) — a
-  phone number now identifies exactly one account (DB constraint `uk_users_phone`
-    + graceful duplicate messages at both write sites), suite 167. Older
+  (`fix/unique-phone-number`). Then the erasure tombstone's phone placeholder
+  made unique per user (`fix/erasure-unique-placeholder`) — closing a collision
+  that the phone-uniqueness constraint had armed. Suite 168.
+- **Last completed:** erasure tombstone placeholder made unique
+  (`fix/erasure-unique-placeholder`) — the right-to-erasure path wrote a fixed
+  constant phone (`+0000000000000`) for every erased user, which collided under
+  the new `uk_users_phone` on the second erasure; the placeholder is now derived
+  from the user id (`+0000000000003`-style), suite 168. Just before it,
+  phone-number uniqueness (`fix/unique-phone-number`) — a phone number now
+  identifies exactly one account (DB constraint `uk_users_phone` + graceful
+  duplicate messages at both write sites). Older
   history: the two-code split - identity code (rider's doorstep
   check, shown to both parties, never entered, no lock) added alongside the
   existing delivery/collection code (the receiver's private release key) on the
@@ -552,6 +559,41 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Erasure placeholder made unique per user — COMPLETE + MERGED
+
+Branch `fix/erasure-unique-placeholder`. A bug INTRODUCED by PR #79
+(`fix/unique-phone-number`) and closed here. Making `phone_number` unique
+(`uk_users_phone`) armed a previously-latent collision in the right-to-erasure
+path: `UserPrivacyService.eraseUserData` anonymised every erased user's phone to
+the SAME fixed constant `+0000000000000`. With one erased account that was fine;
+the SECOND erasure ever performed would write a duplicate constant and throw
+`DataIntegrityViolation` mid-erasure — a partial-scrub failure in a data-
+protection path, the worst place for one.
+
+**Fix:** the placeholder is now derived from the user id -
+`String.format("+%013d", user.getId())` -> `+0000000000003`-style. It starts
+`+0` (an impossible real country code, so it can never collide with a genuine
+E.164 number), is unique per user, is fixed 14 chars, and cannot overflow the
+20-char column (`%013d` on a Long maxes at 19 digits). This mirrors how the
+email tombstone two lines up already embeds the id (`erased-<id>@alarina.local`).
+
+**Test:** new `UserPrivacyServiceTest` erases TWO users and asserts both succeed
+with distinct placeholders and both disabled. It calls `entityManager.flush()`
+inside each erasure assertion - without the flush, the UPDATEs stay in the
+persistence context under `@Transactional` rollback, never reach H2, and the
+constraint is never checked (the test would pass even with the bug present). The
+firing case was verified by reverting the fix to the constant and watching the
+test go red with a `uk_users_phone` violation on the second row.
+
+**Dev data migration (not deploy-blocking - a single legacy row):** the one
+pre-existing tombstone (user 3) still held the old constant. Migrated in dev:
+`UPDATE users SET phone_number = '+0000000000003', enabled = 0 WHERE id = 3;`
+(before: `+0000000000000`, enabled=1 - itself legacy data written outside the
+current method, which correctly sets enabled=false). The row now matches what the
+fixed code produces and remains excluded from phone normalisation by its
+`erased-%` email. In production, any erased rows still holding `+0000000000000`
+should be migrated the same way (one UPDATE per row, id-derived value).
 
 ## Phone numbers made unique, like email addresses — COMPLETE + MERGED
 
