@@ -53,8 +53,14 @@ public class User {
     @Column(nullable = false, length = 150)
     private String fullName;
 
-    /** Nigerian phone number, e.g. +2348012345678. */
-    @Column(nullable = false, length = 20)
+    /**
+     * Nigerian phone number, e.g. +2348012345678. Unique across all users,
+     * the same as email — a phone number identifies exactly one account.
+     * The invite flow already resolves recipients by phone (InviteService
+     * findByPhoneNumber); this constraint turns that one-user resolution
+     * from a data-dependent assumption into a database guarantee.
+     */
+    @Column(nullable = false, unique = true, length = 20)
     private String phoneNumber;
 
     /** The user's single role. Stored as a string, not an ordinal. */

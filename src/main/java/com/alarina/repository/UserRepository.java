@@ -42,6 +42,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
      */
     boolean existsByEmail(String email);
 
+    boolean existsByPhoneNumber(String phoneNumber);
+
     /**
      * Retrieves a list of users filtered by their KYC status.
      *
