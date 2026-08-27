@@ -19,8 +19,12 @@ codebase; where they disagree with the code, the code wins.
   clock showing day-date-year-time on all three bars (PR #76); and a KYC
   verification-status column on the admin User Management table, colour-coded
   Verified / Pending / Rejected / Not submitted, distinct from the moderation
-  Status column (PR #78). Suite 164.
-- **Last completed:** the admin verification-status column (PR #78). Older
+  Status column (PR #78). Then phone numbers made unique like email addresses,
+  with graceful duplicate rejection at signup and profile-edit
+  (`fix/unique-phone-number`). Suite 167.
+- **Last completed:** phone-number uniqueness (`fix/unique-phone-number`) — a
+  phone number now identifies exactly one account (DB constraint `uk_users_phone`
+    + graceful duplicate messages at both write sites), suite 167. Older
   history: the two-code split - identity code (rider's doorstep
   check, shown to both parties, never entered, no lock) added alongside the
   existing delivery/collection code (the receiver's private release key) on the
@@ -28,14 +32,20 @@ codebase; where they disagree with the code, the code wins.
   to the seller (the enterer) instead of relayed via the buyer; and a
   display-scope bug fixed (the forward identity card lingered after a mandated
   return - now retired the moment a return exists).
-- **Next:** UAT + performance testing with real participants (the agreed next
-  major piece; results must be real and measured, never fabricated - thesis
-  integrity). It is a plan-then-execute task needing T2unde's real-world
-  constraints (how many testers, timeline, thesis rubric) before the plan is
-  designed. Phase 7 is done, trust/moderation is done, the inspection-window
-  feature is done - those old options are no longer pending. Other tracked
-  items (admin-dashboard redesign, remaining UI observations, the backlog)
-  remain on the register below.
+- **Next:** `fix/phone-number-normalisation` — canonicalise phone numbers to
+  E.164 (`+234...`) at every write and lookup site, so one real number has one
+  stored form. This jumped ahead of UAT because it is a PREREQUISITE for the
+  planned seller-by-identifier feature (a buyer finding a seller by phone): the
+  gap was empirically confirmed during `fix/unique-phone-number` testing —
+  `08011112222` and `+2348011112222` are the same number but coexist today, and
+  0-first is how most users type. Step one is a read-only collision audit before
+  any migration. AFTER that: the seller-by-identifier feature (replace the
+  seller dropdown, which also leaks the seller directory, with an email-or-phone
+  lookup + confirm step). THEN UAT + performance testing with real participants
+  (the agreed major piece; results must be real and measured, never fabricated -
+  thesis integrity; needs T2unde's real-world constraints - testers, timeline,
+  rubric - before the plan is designed). Other tracked items (admin-dashboard
+  redesign, remaining UI observations, the backlog) remain on the register below.
 
 ## Phase checklist
 
@@ -542,6 +552,59 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Phone numbers made unique, like email addresses — COMPLETE + MERGED
+
+Branch `fix/unique-phone-number`. A phone number now identifies exactly one
+account. Before this, `email` was unique but `phone_number` had no constraint at
+all (verified: `SHOW INDEX` showed the email unique key and NOTHING on phone), so
+two users could hold the same number. This mattered because the invite resolver
+(`InviteService.findByPhoneNumber`) — and the upcoming seller-by-identifier
+feature — look a user up BY phone, which is only safe if a phone belongs to one
+person. The invite feature was already standing on that assumption; this makes it
+a database guarantee.
+
+**What changed (code):** `User.phoneNumber` gained `unique = true`;
+`UserRepository` gained `existsByPhoneNumber`; `UserService.register` and
+`UserService.updateOwnProfile` now check for a duplicate phone and throw a
+friendly `EntityValidationException` ("An account with phone number ... already
+exists.") BEFORE the DB constraint would fire. The profile-edit guard excludes
+the caller's OWN current number, so an ordinary save with an unchanged phone is
+not wrongly rejected. First direct tests for both methods added in
+`UserServiceTest` (3 tests: duplicate-phone signup rejected; unchanged-phone
+profile save allowed; change-to-another's-phone rejected). Suite 164 -> 167.
+
+**Verified (live):** signing up a fresh email with an already-registered number
+(exact stored string) shows the on-page banner "An account with phone number ...
+already exists." — not a 500. (One false alarm during testing was a leading
+whitespace in the typed value tripping the `@Pattern` format validator before the
+guard; with a clean value the friendly message rendered correctly.)
+
+**!! DEPLOY-BLOCKING — manual DB migration (no Flyway/Liquibase; ddl-auto=update
+does NOT reliably add a UNIQUE constraint to an existing populated column):**
+before the new code boots in production, run this against the production DB
+(the local prod-analogue was verified — see below):
+
+    ALTER TABLE users ADD CONSTRAINT uk_users_phone UNIQUE (phone_number);
+
+This succeeds only if no two existing rows already hold the same phone string; a
+pre-check (`SELECT phone_number, COUNT(*) c FROM users GROUP BY phone_number
+HAVING c > 1;`) must return empty first. On the dev DB this migration was applied
+and verified: the pre-check returned empty, the ALTER reported 0 duplicates, and
+`SHOW INDEX FROM users WHERE Column_name = 'phone_number'` then showed
+`uk_users_phone` with `Non_unique = 0` (mirroring email's auto-generated unique
+key). This is manual prod migration #4.
+
+**Known-gap follow-up — now the immediate next branch, `fix/phone-number-
+normalisation`:** uniqueness here is EXACT-STRING only. `08011112222` and
+`+2348011112222` are the same real number but different strings, so the constraint
+allows both — empirically confirmed during this branch's live testing. Phone
+lookup (invite resolver, and the upcoming seller-by-identifier feature) therefore
+matches the exact stored format only. Normalising to a canonical E.164 form at
+every write and lookup site is the fix, and it is a PREREQUISITE for the
+seller-by-identifier feature to work (0-first is how most users type). That branch
+starts with a read-only collision audit (does any organic row collide once
+canonicalised?) before any data migration.
 
 ## Auto-release monitor mandated-return fix — COMPLETE + MERGED
 

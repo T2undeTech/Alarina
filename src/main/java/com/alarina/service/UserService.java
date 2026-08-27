@@ -38,7 +38,15 @@ public class UserService {
                     "An account with email " + email + " already exists.");
         }
 
-        // Guard 2: admin role cannot be self-registered (must be seeded or admin-created)
+        // Guard 2: phone number must be unique (same rule as email — a phone
+        // number identifies exactly one account, enforced by uk_users_phone).
+        String phone = request.phoneNumber().trim();
+        if (userRepository.existsByPhoneNumber(phone)) {
+            throw new EntityValidationException(
+                    "An account with phone number " + phone + " already exists.");
+        }
+
+        // Guard 3: admin role cannot be self-registered (must be seeded or admin-created)
         if (request.role() == UserRole.ADMIN) {
             throw new EntityValidationException(
                     "Admin accounts cannot be created through the registration endpoint.");
@@ -100,8 +108,19 @@ public class UserService {
             throw new EntityValidationException("Please enter your phone number.");
         }
 
+        // Phone must stay unique on edit — but exclude the caller's own current
+        // number, or an ordinary save with an unchanged phone would be wrongly
+        // rejected as a duplicate of the caller's own row. Only a CHANGE to a
+        // number already held by another account is blocked.
+        String trimmedPhone = phoneNumber.trim();
+        if (!trimmedPhone.equals(user.getPhoneNumber())
+                && userRepository.existsByPhoneNumber(trimmedPhone)) {
+            throw new EntityValidationException(
+                    "An account with phone number " + trimmedPhone + " already exists.");
+        }
+
         user.setFullName(fullName.trim());
-        user.setPhoneNumber(phoneNumber.trim());
+        user.setPhoneNumber(trimmedPhone);
         return userRepository.save(user);
     }
 
