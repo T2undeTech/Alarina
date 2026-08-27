@@ -6,6 +6,7 @@ import com.alarina.model.entity.User;
 import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.UserRole;
 import com.alarina.repository.UserRepository;
+import com.alarina.util.PhoneNumberCanonicalizer;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,7 +41,11 @@ public class UserService {
 
         // Guard 2: phone number must be unique (same rule as email — a phone
         // number identifies exactly one account, enforced by uk_users_phone).
-        String phone = request.phoneNumber().trim();
+        // Canonicalise to E.164 first, so the uniqueness check compares real
+        // numbers, not typed formats: 08012345678 and +2348012345678 are one
+        // number. canonicalizeOrThrow rejects anything that isn't a valid
+        // Nigerian phone (field "phoneNumber", rendered under the input).
+        String phone = PhoneNumberCanonicalizer.canonicalizeOrThrow(request.phoneNumber());
         if (userRepository.existsByPhoneNumber(phone)) {
             throw new EntityValidationException(
                     "An account with phone number " + phone + " already exists.");
@@ -56,7 +61,7 @@ public class UserService {
         user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setFullName(request.fullName().trim());
-        user.setPhoneNumber(request.phoneNumber().trim());
+        user.setPhoneNumber(phone);
         user.setRole(request.role());
         user.setKycStatus(KycStatus.NOT_SUBMITTED);
         user.setEnabled(true);
@@ -111,16 +116,18 @@ public class UserService {
         // Phone must stay unique on edit — but exclude the caller's own current
         // number, or an ordinary save with an unchanged phone would be wrongly
         // rejected as a duplicate of the caller's own row. Only a CHANGE to a
-        // number already held by another account is blocked.
-        String trimmedPhone = phoneNumber.trim();
-        if (!trimmedPhone.equals(user.getPhoneNumber())
-                && userRepository.existsByPhoneNumber(trimmedPhone)) {
+        // number already held by another account is blocked. Canonicalise to
+        // E.164 first, so both the self-exclusion check and the stored value are
+        // the real number, not a typed format — the caller's stored number is
+        // already canonical, so an unchanged number compares equal and passes.
+        String canonicalPhone = PhoneNumberCanonicalizer.canonicalizeOrThrow(phoneNumber);
+        if (!canonicalPhone.equals(user.getPhoneNumber())
+                && userRepository.existsByPhoneNumber(canonicalPhone)) {
             throw new EntityValidationException(
-                    "An account with phone number " + trimmedPhone + " already exists.");
+                    "An account with phone number " + canonicalPhone + " already exists.");
         }
-
         user.setFullName(fullName.trim());
-        user.setPhoneNumber(trimmedPhone);
+        user.setPhoneNumber(canonicalPhone);
         return userRepository.save(user);
     }
 

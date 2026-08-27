@@ -12,6 +12,7 @@ import com.alarina.model.enums.UserRole;
 import com.alarina.model.enums.*;
 import com.alarina.repository.ReferralLinkRepository;
 import com.alarina.repository.UserRepository;
+import com.alarina.util.PhoneNumberCanonicalizer;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.security.SecureRandom;
@@ -664,8 +665,9 @@ public class InviteService {
     /**
      * Shared, normalised match between an invite's recipientIdentifier (an email
      * or phone) and a user. Both sides trimmed; email compared case-insensitively,
-     * phone compared as trimmed text. Used by both the signup bind and the landing
-     * late-bind so the rule can't drift between the two.
+     * phone compared by canonical E.164 form (formats match across 0... / +234...
+     * spellings). Used by both the signup bind and the landing late-bind so the
+     * rule can't drift between the two.
      */
     private boolean identifierMatchesUser(String recipientIdentifier, User user) {
         if (recipientIdentifier == null) {
@@ -676,8 +678,18 @@ public class InviteService {
             return false;
         }
         String email = user.getEmail() == null ? "" : user.getEmail().trim();
-        String phone = user.getPhoneNumber() == null ? "" : user.getPhoneNumber().trim();
-        return id.equalsIgnoreCase(email) || id.equals(phone);
+        if (id.equalsIgnoreCase(email)) {
+            return true;
+        }
+        // Phone match by canonical form, so a stored identifier and the user's
+        // phone match even if one was written 08012345678 and the other
+        // +2348012345678. If the identifier isn't a phone (tryCanonicalize null),
+        // there's no phone match. The user's phone is already canonical in
+        // storage, but canonicalise it too so the comparison is symmetric and
+        // robust to any legacy value.
+        String idPhone = PhoneNumberCanonicalizer.tryCanonicalize(id);
+        String userPhone = PhoneNumberCanonicalizer.tryCanonicalize(user.getPhoneNumber());
+        return idPhone != null && idPhone.equals(userPhone);
     }
 
     /**
@@ -693,8 +705,16 @@ public class InviteService {
         String trimmed = identifier.trim();
         Optional<User> byEmail = userRepository.findByEmail(trimmed);
         if (byEmail.isPresent()) return byEmail.get();
-        Optional<User> byPhone = userRepository.findByPhoneNumber(trimmed);
-        if (byPhone.isPresent()) return byPhone.get();
+        // Phone lookup uses the canonical E.164 form, so a seller stored as
+        // +2348012345678 is found whether the buyer typed that, 08012345678, or
+        // with spaces. tryCanonicalize returns null when the identifier isn't a
+        // phone at all (e.g. an email that didn't match above) — then there's no
+        // phone match to make, and we fall through.
+        String canonicalPhone = PhoneNumberCanonicalizer.tryCanonicalize(trimmed);
+        if (canonicalPhone != null) {
+            Optional<User> byPhone = userRepository.findByPhoneNumber(canonicalPhone);
+            if (byPhone.isPresent()) return byPhone.get();
+        }
         // No registered user with this identifier — return null, not a throw:
         // the invite still stands and travels by token until they sign up.
         return null;

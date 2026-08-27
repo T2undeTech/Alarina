@@ -1,0 +1,134 @@
+package com.alarina.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import com.alarina.controller.dto.SendInviteRequest;
+import com.alarina.model.entity.TransactionInvite;
+import com.alarina.model.entity.User;
+import com.alarina.model.enums.DeliveryMode;
+import com.alarina.model.enums.KycStatus;
+import com.alarina.model.enums.UserRole;
+import com.alarina.repository.TransactionInviteRepository;
+import com.alarina.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Database-backed integration tests for the phone-canonicalisation wiring in the
+ * invite paths — that a user is resolved and matched by phone across formats.
+ *
+ * <p>Both tests turn on the same fact: a seller whose phone is stored canonical
+ * (+234...) is reached when the OTHER party supplies the SAME number in LOCAL
+ * form (0...). This is what makes the invite feature (and the upcoming
+ * seller-by-identifier feature) work regardless of how the number is typed.
+ *
+ * <p>Phones are explicit and canonical in storage (matching post-migration
+ * reality); the identifiers supplied to the service are deliberately LOCAL form,
+ * so a revert of the canonicalisation would fail to resolve/match and the test
+ * would go red.
+ *
+ * <p>@Transactional rolls each test back.
+ */
+@SpringBootTest
+@ActiveProfiles("test")
+@Transactional
+class InviteServiceTest {
+
+    @Autowired
+    private InviteService inviteService;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private TransactionInviteRepository transactionInviteRepository;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    private User persistUser(String email, String phone, UserRole role) {
+        User u = new User();
+        u.setEmail(email);
+        u.setFullName("Test User");
+        u.setPasswordHash("$2a$12$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
+        u.setRole(role);
+        u.setKycStatus(KycStatus.VERIFIED);
+        u.setEnabled(true);
+        u.setPhoneNumber(phone);
+        return userRepository.save(u);
+    }
+
+    private SendInviteRequest courierInviteTo(String recipientIdentifier) {
+        return new SendInviteRequest(
+                recipientIdentifier,
+                "Item title",
+                "An item used only for invite canonicalisation testing.",
+                new BigDecimal("50000.00"),
+                DeliveryMode.STANDARD_COURIER,
+                LocalDate.now().plusDays(3),
+                "12 Test Street, Lagos",   // required for non-PICKUP
+                null,                       // pickupType
+                null,                       // pickupLocation
+                null);                      // message
+    }
+
+    // ── EDIT 7: findUserByIdentifierOrNull resolves a +234 user from 0-form ──
+
+    @Test
+    @DisplayName("sendInPlatformInvite: a local-format (0...) identifier resolves a seller stored canonical (+234...)")
+    void sendInvite_localIdentifier_resolvesCanonicalSeller() {
+        User buyer = persistUser("invite-buyer@example.com", "+2348010000001", UserRole.BUYER);
+        User seller = persistUser("invite-seller@example.com", "+2348022222222", UserRole.SELLER);
+
+        // Address the seller by the LOCAL spelling of their canonical number.
+        // EDIT 7 canonicalises before findByPhoneNumber, so the recipient
+        // resolves; reverted, the raw "0..." misses the "+234..." row and the
+        // recipient would be null.
+        TransactionInvite invite = inviteService.sendInPlatformInvite(
+                buyer, courierInviteTo("08022222222"));
+
+        assertNotNull(invite.getRecipient(),
+                "The 0-format identifier should resolve the canonical-stored seller");
+        assertEquals(seller.getId(), invite.getRecipient().getId(),
+                "The resolved recipient must be the seller stored as +234...");
+    }
+
+    // ── EDIT 8: identifierMatchesUser binds across formats (late-bind) ───────
+
+    @Test
+    @DisplayName("bindInviteToViewerIfMatch: an invite addressed to a 0-format identifier binds a viewer whose phone is stored +234")
+    void lateBind_localIdentifier_matchesCanonicalViewer() {
+        User buyer = persistUser("latebind-buyer@example.com", "+2348010000002", UserRole.BUYER);
+
+        // Send addressed to a phone identifier that resolves to NOBODY yet (no
+        // account has this number at send time), so the invite is created UNBOUND
+        // and the late-bind path is what must match later.
+        TransactionInvite invite = inviteService.sendInPlatformInvite(
+                buyer, courierInviteTo("08033333333"));
+        entityManager.flush();
+        assertNull(invite.getRecipient(),
+                "Precondition: no account has this number at send time, so the invite is unbound");
+
+        // A viewer now exists with the SAME number stored CANONICAL.
+        User viewer = persistUser("latebind-viewer@example.com", "+2348033333333", UserRole.SELLER);
+
+        inviteService.bindInviteToViewerIfMatch(invite, viewer);
+        entityManager.flush();
+
+        TransactionInvite reloaded = transactionInviteRepository.findById(invite.getId()).orElseThrow();
+        assertNotNull(reloaded.getRecipient(),
+                "The invite should bind to the viewer whose canonical phone matches the 0-format identifier");
+        assertEquals(viewer.getId(), reloaded.getRecipient().getId(),
+                "Late-bind must match across formats (0... identifier vs +234... stored phone)");
+    }
+}
