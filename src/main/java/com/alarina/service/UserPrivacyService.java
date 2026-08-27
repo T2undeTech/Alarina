@@ -167,7 +167,12 @@ public class UserPrivacyService {
 
         user.setEmail("erased-" + user.getId() + "@alarina.local");
         user.setFullName("Erased User");
-        user.setPhoneNumber("+0000000000000");
+        // Per-user-unique placeholder (mirrors the id-based email tombstone above).
+        // Starts "+0" - an impossible real country code - so it can never collide
+        // with a genuine E.164 number, and the id keeps it unique across erasures
+        // now that phone_number is unique (uk_users_phone). Fixed 14 chars; %013d
+        // on a Long maxes at 19 digits (+ + 19 = 20), within the column's length.
+        user.setPhoneNumber(String.format("+%013d", user.getId()));
         user.setBvn(null);
         user.setNin(null);
         user.setKycStatus(KycStatus.NOT_SUBMITTED);
