@@ -23,12 +23,21 @@ codebase; where they disagree with the code, the code wins.
   with graceful duplicate rejection at signup and profile-edit
   (`fix/unique-phone-number`). Then the erasure tombstone's phone placeholder
   made unique per user (`fix/erasure-unique-placeholder`) — closing a collision
-  that the phone-uniqueness constraint had armed. Suite 168.
-- **Last completed:** erasure tombstone placeholder made unique
-  (`fix/erasure-unique-placeholder`) — the right-to-erasure path wrote a fixed
-  constant phone (`+0000000000000`) for every erased user, which collided under
-  the new `uk_users_phone` on the second erasure; the placeholder is now derived
-  from the user id (`+0000000000003`-style), suite 168. Just before it,
+  that the phone-uniqueness constraint had armed. Then phone numbers normalised
+  to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
+  and +2348012345678 are treated as the one number they are, at every write and
+  lookup site. Suite 185.
+- **Last completed:** phone numbers normalised to E.164
+  (`fix/phone-number-normalisation`) — a single canonicaliser converts every
+  phone to one +234 form at all write and lookup sites, so the same real number
+  is one value however it is typed; closes the 0-vs-+234 gap that made uniqueness
+  and phone-lookup format-dependent. Suite 185, incl. manual prod migration #5
+  (back-fill of existing local-format rows). Just before it, erasure tombstone
+  placeholder made unique (`fix/erasure-unique-placeholder`) — the
+  right-to-erasure path wrote a fixed constant phone (`+0000000000000`) for every
+  erased user, which collided under the new `uk_users_phone` on the second
+  erasure; the placeholder is now derived from the user id
+  (`+0000000000003`-style). Just before it,
   phone-number uniqueness (`fix/unique-phone-number`) — a phone number now
   identifies exactly one account (DB constraint `uk_users_phone` + graceful
   duplicate messages at both write sites). Older
@@ -39,20 +48,20 @@ codebase; where they disagree with the code, the code wins.
   to the seller (the enterer) instead of relayed via the buyer; and a
   display-scope bug fixed (the forward identity card lingered after a mandated
   return - now retired the moment a return exists).
-- **Next:** `fix/phone-number-normalisation` — canonicalise phone numbers to
-  E.164 (`+234...`) at every write and lookup site, so one real number has one
-  stored form. This jumped ahead of UAT because it is a PREREQUISITE for the
-  planned seller-by-identifier feature (a buyer finding a seller by phone): the
-  gap was empirically confirmed during `fix/unique-phone-number` testing —
-  `08011112222` and `+2348011112222` are the same number but coexist today, and
-  0-first is how most users type. Step one is a read-only collision audit before
-  any migration. AFTER that: the seller-by-identifier feature (replace the
-  seller dropdown, which also leaks the seller directory, with an email-or-phone
-  lookup + confirm step). THEN UAT + performance testing with real participants
-  (the agreed major piece; results must be real and measured, never fabricated -
-  thesis integrity; needs T2unde's real-world constraints - testers, timeline,
-  rubric - before the plan is designed). Other tracked items (admin-dashboard
-  redesign, remaining UI observations, the backlog) remain on the register below.
+- **Next:** the seller-by-identifier feature — replace the New Transaction
+  seller dropdown (which also leaks the whole verified-seller directory, names
+  and emails, to every buyer) with an email-OR-phone identifier field plus a
+  confirm step ("transacting with X, rated Y — correct?"), built as a two-step
+  server-side page flow (no probe endpoint). Its three prerequisites are now
+  DONE: phone is unique (`fix/unique-phone-number`), the erasure tombstone no
+  longer collides (`fix/erasure-unique-placeholder`), and phone is canonical so
+  a buyer finding a seller by phone works across 0-vs-+234 spellings
+  (`fix/phone-number-normalisation`). THEN UAT + performance testing with real
+  participants (the agreed major piece; results must be real and measured, never
+  fabricated - thesis integrity; needs T2unde's real-world constraints - testers,
+  timeline, rubric - before the plan is designed). Other tracked items
+  (admin-dashboard redesign, remaining UI observations, the backlog) remain on
+  the register below.
 
 ## Phase checklist
 
@@ -559,6 +568,76 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Phone numbers normalised to E.164 — COMPLETE + MERGED
+
+Branch `fix/phone-number-normalisation`. One real phone number can be typed many
+ways — `08012345678`, `+2348012345678`, `2348012345678`, with spaces or dashes —
+and before this each spelling was a different stored string. So `uk_users_phone`
+treated `08011112222` and `+2348011112222` as two different numbers (the same
+person could register both), and phone lookup only matched the exact stored
+format. This was empirically confirmed on the previous branch: signing up
+`08011112222` succeeded despite `+2348011112222` already existing. Normalisation
+is the fix, and it was a PREREQUISITE for the seller-by-identifier feature (a
+buyer finding a seller by phone) to work at all, since 0-first is how most people
+type.
+
+**The one authoritative gate:** a new `PhoneNumberCanonicalizer` (util, pure, no
+Spring) converts any input to canonical E.164 (`+234` + exactly 10 digits) or
+rejects it. It strips whitespace and separators (dashes, parens) first, then
+maps the three accepted prefixes (`0...`, `234...`, `+234...`) to `+234...`, and
+validates the result is exactly `+234` + 10 ASCII digits (a tight rule — bare
+10-digit, foreign, wrong-length, and Unicode-digit inputs are all rejected). Two
+entry points from one implementation: `canonicalizeOrThrow` (write sites — throws
+`EntityValidationException.forField("phoneNumber", ...)` so the message renders
+under the input) and `tryCanonicalize` (mixed email-or-phone lookup sites —
+returns null for a non-phone, never throws).
+
+**Five call sites wired:** three write sites store canonical —
+`UserService.register`, `UserService.updateOwnProfile` (so uniqueness is now
+SEMANTIC: a local submission is caught against a canonical row, and the
+self-exclusion compares canonical-to-canonical), and the admin seeder
+(`DataInitializer` — a misconfigured `alarina.admin.phone` now fails boot loudly
+rather than seeding a malformed row). Two lookup sites canonicalise at comparison
+time — `InviteService.findUserByIdentifierOrNull` (a buyer typing `0...` resolves
+a seller stored `+234...`) and `InviteService.identifierMatchesUser` (late-bind
+matches across formats, both sides canonicalised). Because matching canonicalises
+at comparison time, stored invite `recipient_identifier` values need NO migration.
+
+**Tombstone exemption:** the erasure path (`UserPrivacyService.eraseUserData`)
+never calls the canonicaliser — its `+0...` placeholder is invalid-by-design and
+must not be normalised. Structural (the code simply doesn't call it), and it
+would fail validation anyway (`+0` has no accepted prefix).
+
+**Tests (suite 168 -> 185, all revert-proven):** 15 `PhoneNumberCanonicalizer`
+unit tests (every accepted format, every rejection incl. Unicode digits, both
+throw-path assertions); the 3 `UserServiceTest` tests reseeded canonical +
+submitting local (cross-format signup duplicate rejected; unchanged-phone save
+allowed; change-to-another's rejected); 2 new `InviteServiceTest` tests
+(cross-format lookup resolves; cross-format late-bind matches). Five edits are
+protected by firing tests — verified by reverting the write-site canonicalisation
+and watching `UserServiceTest` go red (duplicate slipped through), then restoring
+to green.
+
+**!! DEPLOY-BLOCKING — manual DB migration (no Flyway/Liquibase; the code now
+assumes every stored phone is canonical, but existing rows were typed in mixed
+formats):** before the new code boots in production, back-fill the existing
+local-format rows to E.164. Convert only non-tombstone rows currently in `0...`
+form (already-`+234...` rows and `erased-%` tombstones are excluded):
+
+    UPDATE users
+    SET phone_number = CONCAT('+234', SUBSTRING(REPLACE(REPLACE(REPLACE(phone_number,' ',''),'\t',''),'\n',''), 2))
+    WHERE email NOT LIKE 'erased-%'
+      AND REPLACE(REPLACE(REPLACE(phone_number,' ',''),'\t',''),'\n','') LIKE '0%';
+
+This is safe only if no two rows collide once canonicalised; a read-only audit
+(canonicalise in a SELECT, GROUP BY the canonical form, HAVING COUNT > 1) must
+return empty first, and a validity audit (flag anything not matching
+`^[+]234[0-9]{10}$`) must also return empty. On the dev DB both audits returned
+empty, the UPDATE changed 14 rows, and the after-check confirmed 0 rows still
+local-format and 0 non-tombstone rows non-canonical. This is manual prod
+migration #5. (Invite `recipient_identifier` values are deliberately NOT
+migrated — comparison-time canonicalisation handles format differences live.)
 
 ## Erasure placeholder made unique per user — COMPLETE + MERGED
 

@@ -35,6 +35,12 @@ import org.springframework.transaction.annotation.Transactional;
  * numbers being deliberately the same or deliberately different — that intent
  * must be readable and must not depend on hash distribution.
  *
+ * <p>Seeded phones are CANONICAL (+234...), matching post-migration reality
+ * where no stored row is local-format. The values SUBMITTED to register /
+ * updateOwnProfile are deliberately LOCAL (0...) spellings, so each test
+ * exercises the canonicaliser — a local submission must resolve to the
+ * canonical stored row (uniqueness) and be stored canonical.
+ *
  * <p>@Transactional rolls each test back.
  */
 @SpringBootTest
@@ -68,10 +74,10 @@ class UserServiceTest {
     // ── 1. Duplicate phone at registration is rejected with a friendly message ──
 
     @Test
-    @DisplayName("register: a second account with an already-registered phone is rejected with a friendly message, not a DB error")
+    @DisplayName("register: a second account with the same phone in a DIFFERENT format (local 0... vs stored +234...) is still rejected — canonicalised before the uniqueness check")
     void register_withDuplicatePhone_isRejectedWithFriendlyMessage() {
         // An existing account already holds this phone number.
-        persistUser("existing-seller@example.com", "08011112222", UserRole.SELLER);
+        persistUser("existing-seller@example.com", "+2348011112222", UserRole.SELLER);
         long countBefore = userRepository.count();
 
         // A new registration reuses the SAME phone with a DIFFERENT email.
@@ -104,15 +110,15 @@ class UserServiceTest {
     @Test
     @DisplayName("updateOwnProfile: saving with the caller's own unchanged phone succeeds — not rejected as a duplicate of their own row")
     void updateOwnProfile_withUnchangedPhone_succeeds() {
-        User user = persistUser("owner@example.com", "08033334444", UserRole.SELLER);
+        User user = persistUser("owner@example.com", "+2348033334444", UserRole.SELLER);
 
         // Save the profile with the SAME phone the user already has (name changed).
         User saved = userService.updateOwnProfile(user.getId(), "Updated Name", "08033334444");
 
         assertEquals("Updated Name", saved.getFullName(),
                 "The name change should be saved");
-        assertEquals("08033334444", saved.getPhoneNumber(),
-                "The unchanged phone should remain, with no duplicate-of-self rejection");
+        assertEquals("+2348033334444", saved.getPhoneNumber(),
+                "The phone should be stored canonical, with no duplicate-of-self rejection");
     }
 
     // ── 3. Profile change TO another account's phone is rejected (guard fires) ──
@@ -121,8 +127,8 @@ class UserServiceTest {
     @DisplayName("updateOwnProfile: changing to a phone already held by another account is rejected, and the caller's stored phone is left unchanged")
     void updateOwnProfile_changingToAnothersPhone_isRejected() {
         // Two distinct accounts with two distinct phones.
-        persistUser("other-owner@example.com", "08055556666", UserRole.SELLER);
-        User caller = persistUser("caller@example.com", "08077778888", UserRole.BUYER);
+        persistUser("other-owner@example.com", "+2348055556666", UserRole.SELLER);
+        User caller = persistUser("caller@example.com", "+2348077778888", UserRole.BUYER);
 
         // The caller tries to change their phone to the OTHER account's number.
         EntityValidationException ex = assertThrows(
@@ -137,7 +143,7 @@ class UserServiceTest {
         // The caller's stored phone must be untouched — the rejected change
         // must not have partially applied.
         User reloaded = userRepository.findById(caller.getId()).orElseThrow();
-        assertEquals("08077778888", reloaded.getPhoneNumber(),
+        assertEquals("+2348077778888", reloaded.getPhoneNumber(),
                 "The caller's original phone must remain after a rejected change");
     }
 }

@@ -5,6 +5,7 @@ import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.UserRole;
 import com.alarina.repository.UserRepository;
 import com.alarina.service.AuditService;
+import com.alarina.util.PhoneNumberCanonicalizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -82,7 +83,7 @@ public class DataInitializer implements CommandLineRunner {
         admin.setEmail(email);
         admin.setPasswordHash(passwordEncoder.encode(adminPassword));
         admin.setFullName(adminFullName);
-        admin.setPhoneNumber(adminPhone);
+        admin.setPhoneNumber(PhoneNumberCanonicalizer.canonicalizeOrThrow(adminPhone));
         admin.setRole(UserRole.ADMIN);
         admin.setKycStatus(KycStatus.VERIFIED);
         admin.setEnabled(true);
