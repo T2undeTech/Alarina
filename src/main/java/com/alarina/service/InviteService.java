@@ -65,6 +65,7 @@ public class InviteService {
     private final UserRepository userRepository;
     private final NotificationService notificationService;
     private final TransactionService transactionService;
+    private final UserIdentifierResolver userIdentifierResolver;
 
     /** Browser-facing base URL (ngrok in dev, real domain in prod) — used to
      *  build shareable invite links, the same mechanism the payment callbacks use. */
@@ -75,12 +76,14 @@ public class InviteService {
                          TransactionInviteRepository transactionInviteRepository,
                          UserRepository userRepository,
                          NotificationService notificationService,
-                         TransactionService transactionService) {
+                         TransactionService transactionService,
+                         UserIdentifierResolver userIdentifierResolver) {
         this.referralLinkRepository = referralLinkRepository;
         this.transactionInviteRepository = transactionInviteRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
         this.transactionService = transactionService;
+        this.userIdentifierResolver = userIdentifierResolver;
     }
 
     // ── External invite link generation ────────────────────────────────
@@ -450,9 +453,12 @@ public class InviteService {
         // Build the create request from the invite's stored deal. The invite's
         // proposedAmount becomes the transaction's agreedAmount here — "proposed"
         // while the invite was open, "agreed" now that the recipient has accepted
-        // and the deal is real. sellerId is the accepter (they become the seller).
+        // and the deal is real. The accepter IS the seller — we hold their User
+        // directly, so there's no identifier to resolve; sellerIdentifier is
+        // left null, and the core createTransaction overload (which takes the
+        // seller as an argument) never reads that field on this path.
         CreateTransactionRequest createRequest = new CreateTransactionRequest(
-                accepter.getId(),
+                null,
                 invite.getItemTitle(),
                 invite.getItemDescription(),
                 invite.getProposedAmount(),
@@ -462,9 +468,11 @@ public class InviteService {
                 invite.getPickupType(),
                 invite.getPickupLocation());
 
-        // Create the real transaction through the normal path: buyer = the
-        // invite's sender, seller = the accepter. Lands in INITIATED.
-        Transaction tx = transactionService.createTransaction(invite.getSender(), createRequest);
+        // Create the real transaction through the CORE overload: buyer = the
+        // invite's sender, seller = the accepter (passed directly, no identifier
+        // round-trip). Lands in INITIATED.
+        Transaction tx = transactionService.createTransaction(
+                invite.getSender(), accepter, createRequest);
 
         // Local Dispatch: acceptTransaction refuses unless the seller has
         // consented. The accepter agreed to the whole deal (delivery mode
@@ -699,25 +707,15 @@ public class InviteService {
      * identifier itself is blank (that's a malformed request, not a missing user).
      */
     private User findUserByIdentifierOrNull(String identifier) {
+        // Blank is a malformed invite request, not a missing user — this method
+        // keeps its own throw here (its contract), then delegates the actual
+        // lookup to the shared resolver so the email-then-canonical-phone logic
+        // lives in exactly one place (UserIdentifierResolver), shared with the
+        // seller-by-identifier flow. resolveOrNull returns null on no match.
         if (identifier == null || identifier.isBlank()) {
             throw new EntityValidationException("Recipient identifier is required");
         }
-        String trimmed = identifier.trim();
-        Optional<User> byEmail = userRepository.findByEmail(trimmed);
-        if (byEmail.isPresent()) return byEmail.get();
-        // Phone lookup uses the canonical E.164 form, so a seller stored as
-        // +2348012345678 is found whether the buyer typed that, 08012345678, or
-        // with spaces. tryCanonicalize returns null when the identifier isn't a
-        // phone at all (e.g. an email that didn't match above) — then there's no
-        // phone match to make, and we fall through.
-        String canonicalPhone = PhoneNumberCanonicalizer.tryCanonicalize(trimmed);
-        if (canonicalPhone != null) {
-            Optional<User> byPhone = userRepository.findByPhoneNumber(canonicalPhone);
-            if (byPhone.isPresent()) return byPhone.get();
-        }
-        // No registered user with this identifier — return null, not a throw:
-        // the invite still stands and travels by token until they sign up.
-        return null;
+        return userIdentifierResolver.resolveOrNull(identifier);
     }
 
     private String blankToNull(String s) {

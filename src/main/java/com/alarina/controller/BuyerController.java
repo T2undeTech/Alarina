@@ -1,6 +1,8 @@
 package com.alarina.controller;
 
 import com.alarina.controller.dto.CreateTransactionRequest;
+import com.alarina.controller.dto.SellerSearchRequest;
+import com.alarina.controller.dto.SellerSearchResponse;
 import com.alarina.controller.dto.SendInviteRequest;
 import com.alarina.exception.EntityValidationException;
 import com.alarina.exception.InvalidStateException;
@@ -19,6 +21,10 @@ import com.alarina.service.InviteService;
 import com.alarina.service.ReturnService;
 import com.alarina.service.TransactionFeeService;
 import com.alarina.service.TransactionService;
+import com.alarina.service.SellerSearchLimitService;
+import com.alarina.service.UserIdentifierResolver;
+import com.alarina.security.BucketProvider;
+import com.alarina.util.PhoneNumberCanonicalizer;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
@@ -28,13 +34,15 @@ import java.util.Optional;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -66,6 +74,9 @@ public class BuyerController {
     private final com.alarina.service.RatingService ratingService;
     private final com.alarina.service.FraudReportService fraudReportService;
     private final InviteService inviteService;
+    private final SellerSearchLimitService sellerSearchLimitService;
+    private final BucketProvider bucketProvider;
+    private final UserIdentifierResolver userIdentifierResolver;
 
     public BuyerController(TransactionService transactionService,
                            UserRepository userRepository,
@@ -80,7 +91,10 @@ public class BuyerController {
                            com.alarina.service.FraudReportService fraudReportService,
                            com.alarina.repository.DeliveryConfirmationRepository deliveryConfirmationRepository,
                            com.alarina.service.NotificationService notificationService,
-                           InviteService inviteService) {
+                           InviteService inviteService,
+                           SellerSearchLimitService sellerSearchLimitService,
+                           BucketProvider bucketProvider,
+                           UserIdentifierResolver userIdentifierResolver) {
         this.transactionService = transactionService;
         this.userRepository = userRepository;
         this.feeService = feeService;
@@ -95,6 +109,96 @@ public class BuyerController {
         this.deliveryConfirmationRepository = deliveryConfirmationRepository;
         this.notificationService = notificationService;
         this.inviteService = inviteService;
+        this.sellerSearchLimitService = sellerSearchLimitService;
+        this.bucketProvider = bucketProvider;
+        this.userIdentifierResolver = userIdentifierResolver;
+    }
+
+    /**
+     * Seller-by-identifier search (the app's one JSON endpoint). A verified buyer
+     * types a seller's exact email or phone; on an eligible match this returns the
+     * seller's name and rating for the confirm modal. Exact-match only — never a
+     * partial/enumerable list — and rate-limited two ways: a 10/hour ceiling and a
+     * 10-wrong-attempt -> 24h lockout. Always HTTP 200; the response status field
+     * carries the outcome (found / not_found / invalid / rate_limited / blocked),
+     * so the browser has exactly one response shape to handle. (The class is
+     * already @PreAuthorize hasRole('BUYER'); no method-level gate is needed.)
+     *
+     * <p>Check order is deliberate: (1) if the buyer is inside the 24h block,
+     * return blocked WITHOUT consuming a ceiling token or resolving; (2) take a
+     * ceiling token, return rate_limited if exhausted; (3) validate shape here
+     * (not @Valid, which would 400 and break the single-shape contract) — blank,
+     * oversize, or not-an-email-or-phone is a typo: invalid, no strike, no lookup;
+     * (4) resolve — a hit records success and returns name+rating, a well-formed
+     * miss records a wrong attempt and maps its outcome.
+     */
+    @PostMapping("/transactions/seller-search")
+    @ResponseBody
+    public SellerSearchResponse sellerSearch(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestBody SellerSearchRequest request) {
+
+        User buyer = principal.getUser();
+        if (buyer.getKycStatus() != KycStatus.VERIFIED) {
+            return SellerSearchResponse.blocked(
+                    "Complete KYC verification before searching for a seller.");
+        }
+
+        // (1) 24h wrong-attempt lockout — before anything else, so a blocked
+        // buyer neither burns a ceiling token nor triggers a lookup.
+        if (sellerSearchLimitService.isBlocked(buyer)) {
+            return SellerSearchResponse.blocked(sellerSearchBlockedMessage());
+        }
+
+        // (2) 10/hour ceiling.
+        if (!bucketProvider.resolveSellerSearchBucket(buyer.getId()).tryConsume(1)) {
+            return SellerSearchResponse.rateLimited();
+        }
+
+        // (3) Shape gate (explicit, not @Valid — keeps the always-200 contract).
+        // Blank, oversize, or not-an-email-or-phone is a typo: no strike, no
+        // lookup. Null-safe against a JSON body with a missing/null identifier.
+        String raw = request == null ? null : request.identifier();
+        String identifier = raw == null ? "" : raw.trim();
+        if (identifier.isEmpty() || identifier.length() > 100
+                || !looksLikeEmailOrPhone(identifier)) {
+            return SellerSearchResponse.invalid();
+        }
+
+        // (4) Resolve to an eligible seller (same predicate create enforces).
+        User seller = userIdentifierResolver.resolveVerifiedSellerOrNull(identifier);
+        if (seller != null) {
+            sellerSearchLimitService.recordSuccess(buyer);
+            return SellerSearchResponse.found(
+                    seller.getFullName(), ratingService.averageFor(seller.getId()));
+        }
+
+        // Well-formed but no eligible seller — a wrong attempt.
+        SellerSearchLimitService.Outcome outcome =
+                sellerSearchLimitService.recordWrongAttempt(buyer);
+        return switch (outcome) {
+            case BLOCKED -> SellerSearchResponse.blocked(sellerSearchBlockedMessage());
+            case WARNING -> SellerSearchResponse.notFound(
+                    "No seller found with that email or phone. One search attempt left before "
+                            + "a 24-hour pause — double-check the exact details, or send a "
+                            + "transaction invite instead.");
+            case COUNTED -> SellerSearchResponse.notFound(null);
+        };
+    }
+
+    /** True if the identifier is a plausible email or Nigerian phone shape. */
+    private boolean looksLikeEmailOrPhone(String identifier) {
+        if (identifier.contains("@")) {
+            return identifier.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+        }
+        return PhoneNumberCanonicalizer.tryCanonicalize(identifier) != null;
+    }
+
+    /** The buyer-facing 24h-block message. */
+    private String sellerSearchBlockedMessage() {
+        return "Too many searches didn't match a seller, so seller search is paused for "
+                + "24 hours for security. Double-check the exact email or phone your seller "
+                + "registered with, or send them a transaction invite instead.";
     }
 
     /** Bare /buyer → canonical dashboard URL. */
@@ -153,7 +257,6 @@ public class BuyerController {
 
         model.addAttribute("user", buyer);
         model.addAttribute("request", emptyRequest());
-        model.addAttribute("sellers", verifiedSellers());
         return "buyer/transaction-new";
     }
 
@@ -175,7 +278,6 @@ public class BuyerController {
 
         if (bindingResult.hasErrors()) {
             model.addAttribute("user", buyer);
-            model.addAttribute("sellers", verifiedSellers());
             return "buyer/transaction-new";
         }
 
@@ -187,7 +289,6 @@ public class BuyerController {
             return "redirect:/buyer/dashboard";
         } catch (EntityValidationException e) {
             model.addAttribute("user", buyer);
-            model.addAttribute("sellers", verifiedSellers());
             if (e.getField() != null) {
                 // The service named the field this rule concerns, so the message
                 // is shown under that input rather than as a page-level banner.
@@ -199,7 +300,6 @@ public class BuyerController {
             return "buyer/transaction-new";
         } catch (InvalidStateException e) {
             model.addAttribute("user", buyer);
-            model.addAttribute("sellers", verifiedSellers());
             model.addAttribute("errorMessage", e.getMessage());
             return "buyer/transaction-new";
         }
@@ -1183,10 +1283,6 @@ public class BuyerController {
 
 
     // ── Helpers ──────────────────────────────────────────────────────────
-
-    private List<User> verifiedSellers() {
-        return userRepository.findByRoleAndKycStatus(UserRole.SELLER, KycStatus.VERIFIED);
-    }
 
     private static CreateTransactionRequest emptyRequest() {
         return new CreateTransactionRequest(null, "", "", null, null, null, "", null, "");

@@ -67,14 +67,4 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * their own email address.
      */
     boolean existsByRole(UserRole role);
-
-
-    /**
-     * Find every user with a given role whose KYC is in a given state.
-     * Used by the buyer transaction form to populate the seller dropdown
-     * with only sellers eligible to participate (UserRole.SELLER paired
-     * with KycStatus.VERIFIED), and reusable by any future feature that
-     * needs the same role-plus-KYC narrowing.
-     */
-    List<User> findByRoleAndKycStatus(UserRole role, KycStatus kycStatus);
 }

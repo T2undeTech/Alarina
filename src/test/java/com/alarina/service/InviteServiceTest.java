@@ -10,6 +10,9 @@ import com.alarina.model.entity.User;
 import com.alarina.model.enums.DeliveryMode;
 import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.UserRole;
+import com.alarina.model.entity.Transaction;
+import com.alarina.model.enums.TransactionStatus;
+import com.alarina.repository.TransactionRepository;
 import com.alarina.repository.TransactionInviteRepository;
 import com.alarina.repository.UserRepository;
 import jakarta.persistence.EntityManager;
@@ -52,6 +55,9 @@ class InviteServiceTest {
 
     @Autowired
     private TransactionInviteRepository transactionInviteRepository;
+
+    @Autowired
+    private TransactionRepository transactionRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -130,5 +136,36 @@ class InviteServiceTest {
                 "The invite should bind to the viewer whose canonical phone matches the 0-format identifier");
         assertEquals(viewer.getId(), reloaded.getRecipient().getId(),
                 "Late-bind must match across formats (0... identifier vs +234... stored phone)");
+    }
+
+    // ── acceptInvite materialises the transaction (core-overload proof) ──────
+
+    @Test
+    @DisplayName("acceptInvite: accepting a bound invite creates an ACCEPTED transaction with buyer=sender, seller=accepter")
+    void acceptInvite_materialisesTransaction() {
+        User buyer  = persistUser("accept-buyer@example.com",  "+2348010000010", UserRole.BUYER);
+        User seller = persistUser("accept-seller@example.com", "+2348044444444", UserRole.SELLER);
+
+        // Send addressed to the seller's email → the invite binds them as recipient.
+        TransactionInvite invite = inviteService.sendInPlatformInvite(
+                buyer, courierInviteTo("accept-seller@example.com"));
+        entityManager.flush();
+        assertNotNull(invite.getRecipient(), "Precondition: invite bound to the seller");
+        assertEquals(seller.getId(), invite.getRecipient().getId());
+
+        // Accept as the seller. STANDARD_COURIER, so the Local-Dispatch consent
+        // branch is skipped; the consent flag is passed but unused on this path.
+        Transaction returned = inviteService.acceptInvite(invite.getToken(), seller, true);
+        entityManager.flush();
+
+        // Assert on the RELOADED transaction, not the returned reference: the
+        // accept step (INITIATED -> ACCEPTED) runs via a separate service call on
+        // tx.getId() after createTransaction returned, so the persisted row is the
+        // source of truth for the final status.
+        Transaction tx = transactionRepository.findById(returned.getId()).orElseThrow();
+        assertEquals(buyer.getId(),  tx.getBuyer().getId(),  "buyer = invite sender");
+        assertEquals(seller.getId(), tx.getSeller().getId(), "seller = accepter");
+        assertEquals(TransactionStatus.ACCEPTED, tx.getStatus(),
+                "acceptInvite runs INITIATED -> ACCEPTED via acceptTransaction");
     }
 }

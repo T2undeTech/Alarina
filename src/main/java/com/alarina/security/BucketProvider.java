@@ -33,10 +33,20 @@ public class BucketProvider {
     private final int apiRequestsPerMinute;
     private final int authPerIpPerMinute;
     private final int authPerAccountPerMinute;
+    private final int sellerSearchPerHour;
 
     private final Cache<String, Bucket> buckets = Caffeine.newBuilder()
             .maximumSize(100_000)
             .expireAfterAccess(Duration.ofMinutes(15))
+            .build();
+
+    // Seller-search ceiling lives in its OWN cache: a per-HOUR limit needs an
+    // eviction longer than the shared 15-minute one, or an idle-15-min buyer's
+    // ceiling would reset early. 65 minutes means an active prober never evicts,
+    // while idle eviction lands just after the hourly refill would have.
+    private final Cache<String, Bucket> sellerSearchBuckets = Caffeine.newBuilder()
+            .maximumSize(100_000)
+            .expireAfterAccess(Duration.ofMinutes(65))
             .build();
 
     public BucketProvider(
@@ -45,10 +55,13 @@ public class BucketProvider {
             @Value("${alarina.security.auth-rate-limit-per-ip-per-minute:15}")
             int authPerIpPerMinute,
             @Value("${alarina.security.auth-rate-limit-per-account-per-minute:5}")
-            int authPerAccountPerMinute) {
+            int authPerAccountPerMinute,
+            @Value("${alarina.security.seller-search-per-hour:10}")
+            int sellerSearchPerHour) {
         this.apiRequestsPerMinute = apiRequestsPerMinute;
         this.authPerIpPerMinute = authPerIpPerMinute;
         this.authPerAccountPerMinute = authPerAccountPerMinute;
+        this.sellerSearchPerHour = sellerSearchPerHour;
     }
 
     /** API flood bucket for this client IP. */
@@ -76,8 +89,30 @@ public class BucketProvider {
         return Bucket.builder().addLimit(limit).build();
     }
 
+    /**
+     * Seller-search ceiling bucket for this buyer — 10 tokens per HOUR (the
+     * total-search cap, one half of the two-part limit; the other half is the
+     * DB-backed 24h wrong-attempt lockout). Keyed per authenticated buyer, in
+     * the dedicated 65-minute cache. Uses an hourly refill directly — NOT the
+     * per-minute newBucket helper.
+     */
+    public Bucket resolveSellerSearchBucket(Long userId) {
+        return sellerSearchBuckets.get("sellersearch:" + userId,
+                k -> {
+                    Bandwidth limit = Bandwidth.classic(
+                            sellerSearchPerHour,
+                            Refill.intervally(sellerSearchPerHour, Duration.ofHours(1)));
+                    return Bucket.builder().addLimit(limit).build();
+                });
+    }
+
     /** Test/admin helper - clears all buckets. */
     public void clearAll() {
         buckets.invalidateAll();
+    }
+
+    /** Test helper - clears only the seller-search buckets (own cache). */
+    public void clearSellerSearchBuckets() {
+        sellerSearchBuckets.invalidateAll();
     }
 }

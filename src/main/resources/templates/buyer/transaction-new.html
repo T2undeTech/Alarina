@@ -23,26 +23,51 @@
               method="post"
               novalidate>
 
-            <!-- ── Seller ───────────────────────────────────────────── -->
+            <!-- ── Seller (search by email or phone) ─────────────────── -->
             <div class="mb-4">
-                <label for="sellerId" class="form-label fw-bold">Seller</label>
-                <select id="sellerId"
-                        th:field="*{sellerId}"
-                        class="form-select"
-                        th:classappend="${#fields.hasErrors('sellerId')} ? 'is-invalid' : ''"
-                        required>
-                    <option value="">-- Choose a verified seller --</option>
-                    <option th:each="s : ${sellers}"
-                            th:value="${s.id}"
-                            th:text="${s.fullName + ' (' + s.email + ')'}">
-                        Seller Name (email)
-                    </option>
-                </select>
-                <div class="invalid-feedback"
-                     th:if="${#fields.hasErrors('sellerId')}"
-                     th:errors="*{sellerId}">Seller error</div>
-                <div class="form-text text-muted">
-                    Only sellers who have completed KYC verification are eligible.
+                <label for="sellerSearchInput" class="form-label fw-bold">Seller</label>
+
+                <!-- Hidden fields carry the confirmed seller. sellerIdentifier is
+                     a bound DTO field (survives a validation re-render and is what
+                     the server re-resolves + validates). sellerDisplayName holds
+                     the name for the live session's confirmed-state UI. -->
+                <input type="hidden" id="sellerIdentifier" th:field="*{sellerIdentifier}"/>
+                <input type="hidden" id="sellerDisplayName" name="sellerDisplayName"/>
+
+                <!-- Search row: shown until a seller is confirmed. -->
+                <div id="sellerSearchRow">
+                    <div class="input-group">
+                        <input type="text" id="sellerSearchInput" class="form-control"
+                               autocomplete="off"
+                               placeholder="Enter the seller's email or phone number"/>
+                        <button type="button" id="sellerFindBtn" class="btn btn-alarina-primary">
+                            <i class="bi bi-search me-1"></i>Find seller
+                        </button>
+                    </div>
+                    <!-- Server-side field error for the seller (e.g. "Please choose
+                         a seller" if none confirmed, or an unavailable seller on
+                         re-resolve) renders here, same mechanism as every field. -->
+                    <div class="invalid-feedback d-block"
+                         th:if="${#fields.hasErrors('sellerIdentifier')}"
+                         th:errors="*{sellerIdentifier}">Seller error</div>
+                    <div id="sellerSearchMsg" class="form-text"></div>
+                    <div class="form-text text-muted">
+                        Enter the exact email or phone the seller registered with. Only
+                        KYC-verified sellers can be selected.
+                    </div>
+                </div>
+
+                <!-- Confirmed row: shown once a seller is locked in. -->
+                <div id="sellerConfirmedRow" class="d-none">
+                    <div class="d-flex align-items-center justify-content-between border rounded p-2">
+                        <span>
+                            <i class="bi bi-check-circle-fill text-success me-2"></i>
+                            <strong>Selected seller:</strong>
+                            <span id="sellerConfirmedName">—</span>
+                        </span>
+                        <button type="button" id="sellerChangeBtn"
+                                class="btn btn-sm btn-outline-secondary">Change</button>
+                    </div>
                 </div>
             </div>
 
@@ -71,7 +96,7 @@
                           th:classappend="${#fields.hasErrors('itemDescription')} ? 'is-invalid' : ''"
                           rows="4"
                           maxlength="2000"
-                          placeholder="Describe the item — model, condition, accessories, anything that defines the deal."
+                          placeholder="Describe the item, model, condition, accessories, and other important details."
                           required></textarea>
                 <div class="invalid-feedback"
                      th:if="${#fields.hasErrors('itemDescription')}"
@@ -102,12 +127,12 @@
                 <div class="form-text mt-2">
                     <span class="text-muted">Your platform fee (1%):</span>
                     <strong id="feePreview">NGN 0.00</strong>
-                    <span class="text-muted ms-2">— estimated, charged to you at funding time</span>
+                    <span class="text-muted ms-2">estimated, charged to you at funding time</span>
                 </div>
                 <div class="form-text">
                     <span class="text-muted">
-                        The platform fee is 2% of the agreed amount, split evenly — you pay 1%
-                        on top at funding, the seller pays 1% from their payout.
+                        The platform fee is 2% of the agreed amount, split evenly between you and the seller.
+                        You pay your 1% share on top when funding the escrow, while the seller pays their 1% separately at dispatch.
                     </span>
                 </div>
             </div>
@@ -286,9 +311,12 @@
                 <a th:href="@{/buyer/dashboard}" class="btn btn-outline-secondary">
                     <i class="bi bi-x-lg me-1"></i>Cancel
                 </a>
-                <button type="button" id="reviewOpenBtn" class="btn btn-alarina-primary">
-                    <i class="bi bi-send me-1"></i>Send to Seller
-                </button>
+                <span id="reviewOpenWrap" class="d-inline-block" data-bs-toggle="tooltip"
+                      title="Select and confirm a seller to enable this button.">
+                    <button type="button" id="reviewOpenBtn" class="btn btn-alarina-primary" disabled>
+                        <i class="bi bi-send me-1"></i>Send to Seller
+                    </button>
+                </span>
             </div>
 
         </form>
@@ -323,6 +351,32 @@
                     </button>
                     <button type="button" class="btn btn-alarina-primary" id="reviewConfirmBtn">
                         <i class="bi bi-send me-1"></i>Confirm &amp; send
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Seller-confirm modal: shown after a search finds an eligible seller, so
+         the buyer confirms WHO they're transacting with before it's locked in. -->
+    <div class="modal fade" id="sellerConfirmModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-person-check me-2"></i>Confirm seller</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2">You're about to start a transaction with:</p>
+                    <p class="mb-1"><strong id="scmName">—</strong></p>
+                    <p class="text-muted small mb-0">Rating: <span id="scmRating">—</span></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+                        <i class="bi bi-x-lg me-1"></i>Cancel
+                    </button>
+                    <button type="button" class="btn btn-alarina-primary" id="sellerConfirmBtn">
+                        <i class="bi bi-check-lg me-1"></i>Confirm
                     </button>
                 </div>
             </div>
@@ -415,7 +469,7 @@
         const openBtn    = document.getElementById('reviewOpenBtn');
         const reviewEl   = document.getElementById('reviewModal');
         const confirmBtn = document.getElementById('reviewConfirmBtn');
-        const sellerSel  = document.getElementById('sellerId');
+        const sellerNameEl = document.getElementById('sellerConfirmedName');
         const titleInput = document.getElementById('itemTitle');
         if (createForm && openBtn && reviewEl && confirmBtn && window.bootstrap) {
             const reviewModal = new bootstrap.Modal(reviewEl);
@@ -431,7 +485,7 @@
                 // the single source of validation truth: submit, and any problems
                 // come back attached to the field they belong to.
                 const mode = (document.querySelector('input[name="deliveryMode"]:checked') || {}).value;
-                setText('rvSeller', sellerSel.selectedIndex >= 0 ? sellerSel.options[sellerSel.selectedIndex].text : '—');
+                setText('rvSeller', (sellerNameEl && sellerNameEl.textContent.trim()) || '—');
                 setText('rvItem', titleInput.value || '—');
                 const amt = parseFloat(amountInput.value);
                 setText('rvAmount', isNaN(amt) ? '—'
@@ -455,6 +509,123 @@
                     createForm.submit();
                 }
             });
+
+            // ── Seller search + confirm + button guard ──────────────────
+            const idField      = document.getElementById('sellerIdentifier');
+            const nameField    = document.getElementById('sellerDisplayName');
+            const searchInput  = document.getElementById('sellerSearchInput');
+            const findBtn      = document.getElementById('sellerFindBtn');
+            const searchRow    = document.getElementById('sellerSearchRow');
+            const confirmedRow = document.getElementById('sellerConfirmedRow');
+            const changeBtn    = document.getElementById('sellerChangeBtn');
+            const searchMsg    = document.getElementById('sellerSearchMsg');
+            const scmEl        = document.getElementById('sellerConfirmModal');
+            const scmName      = document.getElementById('scmName');
+            const scmRating    = document.getElementById('scmRating');
+            const scmConfirm   = document.getElementById('sellerConfirmBtn');
+            const scModal      = scmEl && window.bootstrap ? new bootstrap.Modal(scmEl) : null;
+
+            // Tooltip on the disabled "Send to Seller" button (via its wrapper —
+            // disabled buttons don't fire hover events, so the tooltip lives on
+            // the enclosing span). Shown while disabled; removed once enabled.
+            const openWrap = document.getElementById('reviewOpenWrap');
+            let openTip = (openWrap && window.bootstrap)
+                ? new bootstrap.Tooltip(openWrap) : null;
+
+            // Read the JS-readable XSRF-TOKEN cookie for the POST header.
+            const xsrf = () => {
+                const m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+                return m ? decodeURIComponent(m[1]) : '';
+            };
+            let pending = null; // {identifier, name} awaiting confirm
+
+            const showConfirmed = (name) => {
+                if (sellerNameEl) sellerNameEl.textContent = name;
+                if (searchRow) searchRow.classList.add('d-none');
+                if (confirmedRow) confirmedRow.classList.remove('d-none');
+                openBtn.disabled = false;               // unlock "Send to Seller"
+                if (openTip) { openTip.dispose(); openTip = null; }  // no longer needed
+            };
+            const showSearch = () => {
+                if (idField) idField.value = '';
+                if (nameField) nameField.value = '';
+                if (confirmedRow) confirmedRow.classList.add('d-none');
+                if (searchRow) searchRow.classList.remove('d-none');
+                openBtn.disabled = true;                // re-lock until confirmed
+                if (!openTip && openWrap && window.bootstrap) {      // restore it
+                    openTip = new bootstrap.Tooltip(openWrap);
+                }
+            };
+
+            // Rebuild confirmed state after a server validation re-render. Only
+            // sellerIdentifier survives (it's a bound DTO field); the display name
+            // may not, so fall back to showing the identifier itself.
+            if (idField && idField.value) {
+                showConfirmed(nameField && nameField.value ? nameField.value : idField.value);
+            }
+
+            const runSearch = () => {
+                const identifier = (searchInput.value || '').trim();
+                searchMsg.textContent = '';
+                searchMsg.className = 'form-text';
+                if (!identifier) { return; }
+                findBtn.disabled = true;
+                fetch('/buyer/transactions/seller-search', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrf() },
+                    body: JSON.stringify({ identifier: identifier })
+                })
+                    .then(r => r.json())
+                    .then(data => {
+                        switch (data.status) {
+                            case 'found':
+                                pending = { identifier: identifier, name: data.fullName };
+                                if (scmName) scmName.textContent = data.fullName;
+                                if (scmRating) scmRating.textContent =
+                                    (data.rating != null) ? (data.rating.toFixed(1) + ' ★') : 'No ratings yet';
+                                if (scModal) scModal.show();
+                                break;
+                            case 'not_found':
+                                searchMsg.className = 'form-text text-danger';
+                                searchMsg.textContent = data.warning
+                                    || 'No seller found with that email or phone.';
+                                break;
+                            case 'invalid':
+                                searchMsg.className = 'form-text text-danger';
+                                searchMsg.textContent = data.message
+                                    || 'Enter a valid email address or phone number.';
+                                break;
+                            case 'rate_limited':
+                            case 'blocked':
+                                searchMsg.className = 'form-text text-danger';
+                                searchMsg.textContent = data.message || 'Search is unavailable right now.';
+                                break;
+                            default:
+                                searchMsg.className = 'form-text text-danger';
+                                searchMsg.textContent = 'Something went wrong. Please try again.';
+                        }
+                    })
+                    .catch(() => {
+                        searchMsg.className = 'form-text text-danger';
+                        searchMsg.textContent = 'Could not reach the server. Please try again.';
+                    })
+                    .finally(() => { findBtn.disabled = false; });
+            };
+
+            if (findBtn) findBtn.addEventListener('click', runSearch);
+            if (searchInput) searchInput.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') { e.preventDefault(); runSearch(); }
+            });
+            if (scmConfirm) scmConfirm.addEventListener('click', function() {
+                if (pending) {
+                    if (idField) idField.value = pending.identifier;   // as-typed casing
+                    if (nameField) nameField.value = pending.name;
+                    showConfirmed(pending.name);
+                    pending = null;
+                }
+                if (scModal) scModal.hide();
+            });
+            if (changeBtn) changeBtn.addEventListener('click', showSearch);
         }
     })();
 </script>

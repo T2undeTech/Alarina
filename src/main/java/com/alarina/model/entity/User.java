@@ -134,6 +134,30 @@ public class User {
     @Column
     private Integer tokenVersion;
 
+    // ── SELLER-SEARCH ABUSE GUARD (wrong-attempt lockout) ─────────────────
+
+    /**
+     * Seller-search abuse counter: how many well-formed identifier searches in
+     * the current window resolved to no eligible seller. Malformed input does
+     * not count. A successful find resets it to 0. At 10 it trips a 24h block
+     * (see sellerSearchBlockedUntil) and resets. Nullable: rows predating this
+     * column read as null, which the limiter treats as 0 (same null-means-zero
+     * convention as tokenVersion).
+     */
+    @Column(name = "seller_search_wrong_count")
+    private Integer sellerSearchWrongCount;
+
+    /**
+     * When the current seller-search block lifts, or null if not blocked. Set to
+     * now+24h when the wrong-count hits 10; while this is in the future the buyer
+     * cannot run a seller search (other actions, including sending an invite, are
+     * unaffected). Currently-blocked is derived from this vs now — a passed
+     * deadline no longer blocks — exactly like the moderation timestamps.
+     * Nullable for ddl-auto=update.
+     */
+    @Column(name = "seller_search_blocked_until")
+    private Instant sellerSearchBlockedUntil;
+
     // ── PAYOUT (seller bank account → Paystack transfer recipient) ────────
 
     /**
@@ -262,6 +286,12 @@ public class User {
 
     public Integer getTokenVersion() { return tokenVersion; }
     public void setTokenVersion(Integer tokenVersion) { this.tokenVersion = tokenVersion; }
+
+    public Integer getSellerSearchWrongCount() { return sellerSearchWrongCount; }
+    public void setSellerSearchWrongCount(Integer sellerSearchWrongCount) { this.sellerSearchWrongCount = sellerSearchWrongCount; }
+
+    public Instant getSellerSearchBlockedUntil() { return sellerSearchBlockedUntil; }
+    public void setSellerSearchBlockedUntil(Instant sellerSearchBlockedUntil) { this.sellerSearchBlockedUntil = sellerSearchBlockedUntil; }
 
     public String getBankAccountNumber() { return bankAccountNumber; }
     public void setBankAccountNumber(String bankAccountNumber) { this.bankAccountNumber = bankAccountNumber; }
