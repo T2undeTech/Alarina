@@ -47,6 +47,7 @@ public class TransactionService {
     private final NotificationService notificationService;
     private final FeeAgreementService feeAgreementService;
     private final ModerationService moderationService;
+    private final UserIdentifierResolver userIdentifierResolver;
 
     /** Cancellation-abuse rule thresholds (rolling 24-hour window). */
     private static final long CANCEL_WARN_THRESHOLD = 5;
@@ -58,38 +59,67 @@ public class TransactionService {
                               TransactionValidationService validationService,
                               NotificationService notificationService,
                               FeeAgreementService feeAgreementService,
-                              ModerationService moderationService) {
+                              ModerationService moderationService,
+                              UserIdentifierResolver userIdentifierResolver) {
         this.transactionRepository = transactionRepository;
         this.userRepository = userRepository;
         this.validationService = validationService;
         this.notificationService = notificationService;
         this.feeAgreementService = feeAgreementService;
         this.moderationService = moderationService;
+        this.userIdentifierResolver = userIdentifierResolver;
     }
 
     /**
-     * Create a new transaction in INITIATED state. The buyer parameter
-     * comes from the authenticated principal; the seller is loaded from
-     * the request's sellerId. All preconditions (amount range, KYC, no
-     * self-trade) are checked before the row is written. The escrow fee
-     * (2% of agreed amount) is computed once at creation and persisted
-     * with the transaction so the buyer's obligation at funding time is
-     * fixed regardless of any future fee-rate policy change.
-     *
-     * <p>For LOCAL_DISPATCH transactions, the transaction is created with
-     * both consent flags false; the Mutual Consent Requirement must be
-     * satisfied through the consent flow (built in a follow-up task)
-     * before fundEscrow will permit payment per thesis §3.10.1.
+     * Buyer-facing create: the seller is identified by the email or phone the
+     * buyer searched for (request.sellerIdentifier), not a seller account id —
+     * the buyer never sees the seller directory. Resolves that identifier to a
+     * verified, eligible seller HERE — the authoritative re-resolve — so a
+     * tampered hidden field on the form can never bind a non-seller: whatever
+     * the client sent, the server re-checks it against the same eligibility the
+     * search used. On no match the error is attached to the identifier field.
+     * Then delegates to the core overload below, which both entry points share.
      */
     @Transactional(rollbackFor = Exception.class)
     public Transaction createTransaction(User buyer, CreateTransactionRequest request) {
+        User seller = userIdentifierResolver.resolveVerifiedSellerOrNull(request.sellerIdentifier());
+        if (seller == null) {
+            throw EntityValidationException.forField("sellerIdentifier",
+                    "That seller could not be found, or is not available for a new "
+                            + "transaction. Check the exact email or phone number.");
+        }
+        return createTransaction(buyer, seller, request);
+    }
+
+    /**
+     * Core create: creates a new transaction in INITIATED state between two
+     * already-resolved parties. Used by the buyer flow (via the identifier
+     * wrapper above) and by invite acceptance (which already holds the accepter
+     * as the seller, so it needs no identifier round-trip). Both parties are
+     * re-loaded as managed entities here, so every caller gets the same
+     * guarantee regardless of what it passes; the request's sellerIdentifier is
+     * NOT read on this path — the seller is the argument.
+     *
+     * <p>All preconditions (amount range, KYC, no self-trade, neither party
+     * blocked) are checked before the row is written. The escrow fee (2% of
+     * agreed amount) is computed once at creation and persisted with the
+     * transaction so the buyer's obligation at funding time is fixed regardless
+     * of any future fee-rate policy change.
+     *
+     * <p>For LOCAL_DISPATCH transactions, the transaction is created with both
+     * consent flags false; the Mutual Consent Requirement must be satisfied
+     * through the consent flow (built in a follow-up task) before fundEscrow
+     * will permit payment per thesis §3.10.1.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Transaction createTransaction(User buyer, User sellerParam, CreateTransactionRequest request) {
         User managedBuyer = userRepository.findById(buyer.getId())
                 .orElseThrow(() -> new EntityValidationException(
                         "Buyer not found: " + buyer.getId()));
 
-        User seller = userRepository.findById(request.sellerId())
+        User seller = userRepository.findById(sellerParam.getId())
                 .orElseThrow(() -> new EntityValidationException(
-                        "Seller not found: " + request.sellerId()));
+                        "Seller not found: " + sellerParam.getId()));
 
         validationService.validateAll(managedBuyer, seller, request.agreedAmount());
 

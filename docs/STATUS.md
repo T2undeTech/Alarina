@@ -27,7 +27,20 @@ codebase; where they disagree with the code, the code wins.
   to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
   and +2348012345678 are treated as the one number they are, at every write and
   lookup site. Suite 185.
-- **Last completed:** phone numbers normalised to E.164
+- **Last completed:** seller selection replaced with a private search
+  (`feature/seller-by-identifier`) — the New Transaction page no longer shows a
+  dropdown of every verified seller (which leaked the whole seller directory,
+  names and emails, to any buyer). A buyer now types the exact email or phone of
+  a seller they already know; only that one seller is returned, in a confirm
+  pop-up showing their name and rating — never a browsable list. Guarded two
+  ways: at most 10 searches an hour, and 10 wrong attempts triggers a 24-hour
+  pause (warning on the 9th). One shared four-gate rule (SELLER, KYC-verified,
+  enabled, not blocked) backs both the search and the final create step, so the
+  search can never show a seller the create step would reject, and a tampered
+  hidden field cannot bind a non-seller. Built as a JSON search endpoint (the
+  app's first), not the originally-planned two-step page flow. Suite 202, incl.
+  manual prod migration #6 (two new nullable columns for the wrong-attempt
+  lockout). Just before it, phone numbers normalised to E.164
   (`fix/phone-number-normalisation`) — a single canonicaliser converts every
   phone to one +234 form at all write and lookup sites, so the same real number
   is one value however it is typed; closes the 0-vs-+234 gap that made uniqueness
@@ -48,20 +61,14 @@ codebase; where they disagree with the code, the code wins.
   to the seller (the enterer) instead of relayed via the buyer; and a
   display-scope bug fixed (the forward identity card lingered after a mandated
   return - now retired the moment a return exists).
-- **Next:** the seller-by-identifier feature — replace the New Transaction
-  seller dropdown (which also leaks the whole verified-seller directory, names
-  and emails, to every buyer) with an email-OR-phone identifier field plus a
-  confirm step ("transacting with X, rated Y — correct?"), built as a two-step
-  server-side page flow (no probe endpoint). Its three prerequisites are now
-  DONE: phone is unique (`fix/unique-phone-number`), the erasure tombstone no
-  longer collides (`fix/erasure-unique-placeholder`), and phone is canonical so
-  a buyer finding a seller by phone works across 0-vs-+234 spellings
-  (`fix/phone-number-normalisation`). THEN UAT + performance testing with real
-  participants (the agreed major piece; results must be real and measured, never
-  fabricated - thesis integrity; needs T2unde's real-world constraints - testers,
-  timeline, rubric - before the plan is designed). Other tracked items
-  (admin-dashboard redesign, remaining UI observations, the backlog) remain on
-  the register below.
+- **Next:** unique tracking numbers (`fix/unique-tracking-number`) — a Standard
+  Courier tracking number can currently be entered on more than one transaction;
+  make it unique so a seller who reuses one gets told it is already linked to
+  another transaction. THEN UAT + performance testing with real participants
+  (the agreed major piece; results must be real and measured, never fabricated -
+  thesis integrity; needs T2unde's real-world constraints - testers, timeline,
+  rubric - before the plan is designed). Other tracked items (admin-dashboard
+  redesign, remaining UI observations, the backlog) remain on the register below.
 
 ## Phase checklist
 
@@ -568,6 +575,87 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Seller-by-identifier — COMPLETE + MERGED
+
+**What & why.** The New Transaction page used to show a dropdown listing every
+verified seller — their names and emails — to any buyer. That exposed the whole
+seller directory. It is replaced with a search: the buyer types the exact email
+or phone of a seller they already know, and only that one seller comes back, in
+a confirm pop-up showing the seller's name and rating. There is no browsable
+list to harvest.
+
+**The flow.** Buyer types an identifier → clicks Find seller → if an eligible
+seller matches, a confirm modal shows their name and rating → Confirm locks the
+seller in and enables the (until-then disabled) "Send to Seller" button → the
+buyer fills the rest of the form and sends. The search box shows exactly what
+the buyer types; emails are lowercased only behind the scenes for the lookup.
+
+**Built as a JSON search endpoint (not the originally-planned two-step page
+flow).** The original plan noted a two-step server-side flow with no probe
+endpoint; during the build we chose instead a single locked-down JSON endpoint
+(the app's first `@ResponseBody`), because it gives the smoother type → confirm
+→ lock-in experience while still being exact-match-only and rate-limited. The
+directory-probe risk the two-step flow was avoiding is instead handled by the
+two-part rate limit below.
+
+**One shared eligibility rule (the core invariant).** All lookups go through
+`UserIdentifierResolver.resolveVerifiedSellerOrNull`, which enforces four gates:
+the user must be a SELLER, KYC-VERIFIED, enabled, and not blocked (the last
+derived from the real moderation fields, via `currentlyBlockedReason`). The
+final create step re-resolves the identifier through this same rule, so a
+tampered hidden field cannot bind a non-seller, and the search can never show a
+seller the create step would reject. Email matching is case-insensitive
+(lowercased inside the resolver's lookup only), matching how registration stores
+emails — confirmed against real data (no mixed-case rows existed, so no data
+migration was needed for casing).
+
+**Two-part rate limit.** (1) A ceiling of 10 searches per hour per buyer
+(Bucket4j, in its own 65-minute cache so it never resets early). (2) A
+wrong-attempt lockout: 10 wrong searches trigger a 24-hour pause, with a warning
+on the 9th (DB-backed, on the user row). Malformed input (a typo that is neither
+a valid email nor phone shape) is not counted as a wrong attempt. Check order is
+deliberate: a blocked buyer is refused before a ceiling token is spent.
+
+**The endpoint.** `POST /buyer/transactions/seller-search` — the app's first
+JSON endpoint. It always returns HTTP 200 with a status field (found /
+not_found / invalid / rate_limited / blocked), so the browser has one response
+shape to handle. CSRF is carried by the existing XSRF-TOKEN cookie echoed in an
+X-XSRF-TOKEN header.
+
+**!! DEPLOY-BLOCKING — manual DB migration #6 (run on the live server):**
+
+    ALTER TABLE users ADD COLUMN seller_search_wrong_count INT NULL;
+    ALTER TABLE users ADD COLUMN seller_search_blocked_until DATETIME(6) NULL;
+
+Both columns are nullable (required, since ddl-auto=update runs on a live
+dataset). Dev and H2 created them automatically; production needs this manual
+step. Verify after running:
+
+    SHOW COLUMNS FROM users LIKE 'seller_search_%';
+
+(expect two rows: seller_search_wrong_count, seller_search_blocked_until).
+
+**Removed.** The old `verifiedSellers()` helper and its repository method
+`findByRoleAndKycStatus` — both dead once the dropdown was gone. The repo method
+checked only two gates (role + KYC) while the real bar is four, and its comment
+invited reuse, so it was a latent footgun; removed rather than left.
+
+**Tests (suite 190 → 202, +12).** A new `UserIdentifierResolverTest` (8) proves
+each of the four gates rejects independently and that eligible sellers resolve
+by email, by cross-format phone, and by mixed-case email (the last two are
+genuine firing tests — reverting phone canonicalisation or email-lowercasing
+reds them). A new `TransactionServiceTest` (3) proves the create wrapper binds a
+valid cross-format identifier and rejects a non-seller or unknown identifier
+with a `sellerIdentifier` field error. One added `InviteServiceTest` case proves
+accepting an invite still materialises a correct ACCEPTED transaction through
+the split create method.
+
+**Residual on record.** The endpoint's check-order (a blocked buyer spends no
+ceiling token) has only the manual browser walkthrough as proof — no automated
+test, since this codebase has no controller tests and one was not introduced for
+this. The risky half of that logic (the wrong-attempt counting) is fully
+covered by `SellerSearchLimitServiceTest`.
 
 ## Phone numbers normalised to E.164 — COMPLETE + MERGED
 

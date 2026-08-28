@@ -13,6 +13,13 @@ import java.time.LocalDate;
  * service-layer guards in TransactionValidationService re-check the
  * domain-level rules (amount range, KYC state, etc.).
  *
+ * <p>The seller is identified by the email or phone the buyer searched for
+ * (sellerIdentifier), not a seller account id — the buyer never sees the
+ * seller directory. TransactionService resolves it to a verified, eligible
+ * seller at create time (the authoritative re-resolve). On the invite-accept
+ * path the seller is already known, so that path uses the core createTransaction
+ * overload and leaves this field null.
+ *
  * <p>The deliveryDeadline field is new in S3.0 (thesis §3.10.1). The
  * original rule required tomorrow-or-later; it is relaxed to
  * @FutureOrPresent so a buyer can choose same-day delivery (today or
@@ -20,8 +27,9 @@ import java.time.LocalDate;
  */
 public record CreateTransactionRequest(
 
-        @NotNull(message = "Please choose a seller")
-        Long sellerId,
+        @NotBlank(message = "Please choose a seller")
+        @Size(max = 100, message = "Seller identifier must be at most 100 characters")
+        String sellerIdentifier,
 
         @NotBlank(message = "Please enter an item title")
         @Size(max = 200, message = "Title must be at most 200 characters")
