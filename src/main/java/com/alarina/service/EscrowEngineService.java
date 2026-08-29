@@ -792,7 +792,28 @@ public class EscrowEngineService {
                 throw new EntityValidationException(
                         "A tracking number is required to dispatch a Standard Courier shipment.");
             }
-            tx.setTrackingNumber(trackingNumber.trim());
+            // Normalise once: trim, then uppercase. Uppercasing means the app
+            // check and MySQL's case-insensitive default collation apply the
+            // same rule, so "ab12..." and "AB12..." are the one number at both
+            // the application and the unique-constraint layers.
+            String normalisedTracking = trackingNumber.trim().toUpperCase(java.util.Locale.ROOT);
+
+            // Format gate: 10-20 letters/digits (real courier numbers, e.g. UPS
+            // "1Z..." or DHL, are alphanumeric). Blocks junk before it is stored.
+            if (!normalisedTracking.matches("^[A-Z0-9]{10,20}$")) {
+                throw new EntityValidationException(
+                        "A tracking number must be 10 to 20 letters or numbers.");
+            }
+
+            // Uniqueness: no OTHER transaction may already carry this number.
+            // Excludes this transaction so re-confirming its own dispatch is fine.
+            if (transactionRepository.existsByTrackingNumberAndIdNot(
+                    normalisedTracking, tx.getId())) {
+                throw new EntityValidationException(
+                        "This tracking number is already linked to another transaction.");
+            }
+
+            tx.setTrackingNumber(normalisedTracking);
             if (courierName != null && !courierName.isBlank()) {
                 tx.setCourierName(courierName.trim());
             }

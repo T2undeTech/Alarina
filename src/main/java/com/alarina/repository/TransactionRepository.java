@@ -26,6 +26,15 @@ import java.util.Optional;
 @Repository
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
 
+    /**
+     * True if some OTHER transaction (a different id) already carries this exact
+     * tracking number. Used to keep courier tracking numbers unique across
+     * transactions: a seller cannot reuse a number already linked to another
+     * deal. The id-exclusion means re-confirming dispatch on the SAME
+     * transaction with its own number does not count as a clash.
+     */
+    boolean existsByTrackingNumberAndIdNot(String trackingNumber, Long id);
+
     /** All transactions where the given user is the buyer. */
     List<Transaction> findByBuyer(User buyer);
 

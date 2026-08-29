@@ -66,7 +66,7 @@ import org.springframework.transaction.annotation.Transactional;
 class EscrowDispatchCompletionTest {
 
     private static final BigDecimal AGREED = new BigDecimal("20000.00");
-    private static final String TRACKING = "TRACK123";
+    private static final String TRACKING = "TRACK1234567";
 
     @Autowired
     private EscrowEngineService escrowEngineService;
@@ -211,6 +211,134 @@ class EscrowDispatchCompletionTest {
                 "only the seller may dispatch");
     }
 
+    // ── Dispatch: tracking-number uniqueness + format ───────────────────
+
+    @Test
+    @DisplayName("Dispatch stores the tracking number normalised to uppercase")
+    void dispatch_trackingNumber_storedUppercase() {
+        Transaction tx = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(tx);
+
+        // Lowercase input; the gate runs on the normalised (uppercased) value,
+        // so this passes and is stored uppercase.
+        Transaction result = escrowEngineService.confirmDispatch(
+                tx.getId(), seller, emptyDispatchDetails(), "track1234567", "GIG Logistics");
+
+        assertEquals("TRACK1234567", result.getTrackingNumber(),
+                "the tracking number must be stored trimmed and uppercased");
+    }
+
+    @Test
+    @DisplayName("Dispatch with a tracking number already used on another transaction is refused")
+    void dispatch_duplicateTrackingNumber_rejected() {
+        // Transaction A takes the number.
+        Transaction a = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(a);
+        escrowEngineService.confirmDispatch(
+                a.getId(), seller, emptyDispatchDetails(), TRACKING, "GIG");
+
+        // Transaction B tries to reuse it.
+        Transaction b = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(b);
+        EntityValidationException ex = assertThrows(EntityValidationException.class,
+                () -> escrowEngineService.confirmDispatch(
+                        b.getId(), seller, emptyDispatchDetails(), TRACKING, "GIG"),
+                "a tracking number already linked to another transaction must be refused");
+        assertEquals("This tracking number is already linked to another transaction.",
+                ex.getMessage(),
+                "the seller must be told the number is already in use");
+    }
+
+    @Test
+    @DisplayName("Dispatch with the same number in a different case is still a duplicate (case-insensitive)")
+    void dispatch_duplicateTrackingNumber_caseInsensitive() {
+        Transaction a = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(a);
+        escrowEngineService.confirmDispatch(
+                a.getId(), seller, emptyDispatchDetails(), "TRACK1234567", "GIG");
+
+        // Lowercase spelling of the same number → normalises to the same value.
+        Transaction b = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(b);
+        assertThrows(EntityValidationException.class,
+                () -> escrowEngineService.confirmDispatch(
+                        b.getId(), seller, emptyDispatchDetails(), "track1234567", "GIG"),
+                "the same number in a different case is the same number");
+    }
+
+    @Test
+    @DisplayName("Dispatch tracking-number format gate: 9 chars rejected, 10 accepted")
+    void dispatch_trackingFormat_lowerBoundary() {
+        // 9 characters — one under the minimum → rejected.
+        Transaction shortTx = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(shortTx);
+        assertThrows(EntityValidationException.class,
+                () -> escrowEngineService.confirmDispatch(
+                        shortTx.getId(), seller, emptyDispatchDetails(), "TRACK1234", "GIG"),
+                "9 characters is below the 10-character minimum");
+
+        // 10 characters — exactly the minimum → accepted.
+        Transaction okTx = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(okTx);
+        Transaction result = escrowEngineService.confirmDispatch(
+                okTx.getId(), seller, emptyDispatchDetails(), "TRACK12345", "GIG");
+        assertEquals(TransactionStatus.DISPATCHED, result.getStatus(),
+                "10 characters is exactly the minimum and must be accepted");
+    }
+
+    @Test
+    @DisplayName("Dispatch tracking-number format gate: 20 chars accepted, 21 rejected")
+    void dispatch_trackingFormat_upperBoundary() {
+        // 20 characters — exactly the maximum → accepted.
+        Transaction okTx = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(okTx);
+        Transaction result = escrowEngineService.confirmDispatch(
+                okTx.getId(), seller, emptyDispatchDetails(), "ABCDEFGHIJ1234567890", "GIG");
+        assertEquals(TransactionStatus.DISPATCHED, result.getStatus(),
+                "20 characters is exactly the maximum and must be accepted");
+
+        // 21 characters — one over → rejected.
+        Transaction longTx = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(longTx);
+        assertThrows(EntityValidationException.class,
+                () -> escrowEngineService.confirmDispatch(
+                        longTx.getId(), seller, emptyDispatchDetails(), "ABCDEFGHIJ12345678901", "GIG"),
+                "21 characters is above the 20-character maximum");
+    }
+
+    @Test
+    @DisplayName("Dispatch with a non-alphanumeric tracking number is refused")
+    void dispatch_nonAlphanumericTracking_rejected() {
+        Transaction tx = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(tx);
+        // Contains a hyphen → fails the letters/digits-only gate.
+        assertThrows(EntityValidationException.class,
+                () -> escrowEngineService.confirmDispatch(
+                        tx.getId(), seller, emptyDispatchDetails(), "TRACK-123456", "GIG"),
+                "a tracking number with a hyphen is not letters-or-digits only");
+    }
+
+    @Test
+    @DisplayName("existsByTrackingNumberAndIdNot excludes the transaction itself")
+    void trackingUniqueness_excludesSelf() {
+        // A holds the number.
+        Transaction a = persistTransaction(TransactionStatus.PAID);
+        persistConfirmedPlatformFee(a);
+        escrowEngineService.confirmDispatch(
+                a.getId(), seller, emptyDispatchDetails(), TRACKING, "GIG");
+
+        Transaction b = persistTransaction(TransactionStatus.PAID);
+
+        // A does NOT clash with itself (self-excluded) ...
+        assertFalse(
+                transactionRepository.existsByTrackingNumberAndIdNot(TRACKING, a.getId()),
+                "a transaction's own number must not count as a clash for itself");
+        // ... but B WOULD clash with A.
+        assertTrue(
+                transactionRepository.existsByTrackingNumberAndIdNot(TRACKING, b.getId()),
+                "another transaction with the same number is a clash");
+    }
+
     // ── Confirm receipt: DISPATCHED -> DELIVERED -> COMPLETED ───────────
 
     @Test
@@ -296,4 +424,6 @@ class EscrowDispatchCompletionTest {
                 escrowRecordRepository.findByTransactionId(tx.getId()).orElseThrow().getStatus(),
                 "auto-complete must release the escrow");
     }
+
+
 }
