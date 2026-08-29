@@ -27,7 +27,18 @@ codebase; where they disagree with the code, the code wins.
   to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
   and +2348012345678 are treated as the one number they are, at every write and
   lookup site. Suite 185.
-- **Last completed:** seller selection replaced with a private search
+- **Last completed:** courier tracking numbers made unique
+  (`fix/unique-tracking-number`) — a Standard Courier tracking number could be
+  entered on more than one transaction; it is now unique. At dispatch the number
+  is trimmed and uppercased, format-checked (10-20 letters or digits), and
+  checked against every other transaction; a seller who reuses one already linked
+  to another transaction is told so and cannot proceed. The whole rule lives in
+  `confirmDispatch` (the single place a tracking number is set); the uniqueness
+  query excludes the transaction itself so re-confirming its own dispatch is not
+  a false clash. Suite 209, incl. manual prod migration #7 (resolve existing
+  duplicates, then a `uk_transactions_tracking_number` unique constraint —
+  invisible to H2, so the tests prove the app check and SHOW INDEX proves the
+  constraint). Just before it, seller selection replaced with a private search
   (`feature/seller-by-identifier`) — the New Transaction page no longer shows a
   dropdown of every verified seller (which leaked the whole seller directory,
   names and emails, to any buyer). A buyer now types the exact email or phone of
@@ -61,10 +72,14 @@ codebase; where they disagree with the code, the code wins.
   to the seller (the enterer) instead of relayed via the buyer; and a
   display-scope bug fixed (the forward identity card lingered after a mandated
   return - now retired the moment a return exists).
-- **Next:** unique tracking numbers (`fix/unique-tracking-number`) — a Standard
-  Courier tracking number can currently be entered on more than one transaction;
-  make it unique so a seller who reuses one gets told it is already linked to
-  another transaction. THEN UAT + performance testing with real participants
+- **Next:** return-leg tracking numbers (`feature/return-tracking-number`) — the
+  forward (dispatch) leg now has unique tracking, but the RETURN leg stores no
+  tracking number at all: the return-dispatch flow issues a collection code for
+  Local Dispatch returns but captures nothing for Standard Courier returns,
+  though the design calls their tracking number "their trail." A green-field add
+  — new column (TEXT, since `return_requests` has hit InnoDB's row-size ceiling),
+  buyer-side capture at return-dispatch, seller-side display, then uniqueness
+  against the same pool. THEN UAT + performance testing with real participants
   (the agreed major piece; results must be real and measured, never fabricated -
   thesis integrity; needs T2unde's real-world constraints - testers, timeline,
   rubric - before the plan is designed). Other tracked items (admin-dashboard
@@ -575,6 +590,75 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Unique tracking numbers — COMPLETE + MERGED
+
+**What & why.** A Standard Courier tracking number could be entered on more
+than one transaction — the same number reused across different deals, with
+nothing to stop it. A tracking number is now unique: a seller who enters one
+already linked to another transaction is told so and cannot proceed with it.
+
+**Where it lives.** `confirmDispatch` in `EscrowEngineService` is the single
+place that sets a tracking number (at Standard Courier dispatch), so the whole
+rule lives there. When the seller submits a number, it is: (1) normalised —
+trimmed and uppercased; (2) format-checked — 10 to 20 letters or digits only
+(real courier numbers like UPS "1Z..." are alphanumeric, so digits-only would
+wrongly block them); (3) uniqueness-checked against every OTHER transaction. If
+the number is already in use, the seller gets "This tracking number is already
+linked to another transaction." — a field-level message, same mechanism as the
+other dispatch validations.
+
+**Uppercasing is the case-insensitivity mechanism.** Because the number is
+uppercased before both the application check and storage, and MySQL's default
+collation is case-insensitive, "ab12..." and "AB12..." are treated as the one
+number at both the application layer and the database constraint — the two
+enforcement layers apply exactly the same rule.
+
+**Self-exclusion.** The uniqueness query is `existsByTrackingNumberAndIdNot`
+(this number on a DIFFERENT transaction id), so re-confirming dispatch on the
+SAME transaction with its own number is not a false clash.
+
+**!! DEPLOY-BLOCKING — manual DB migration #7 (run on the live server, in
+order):**
+
+    -- 1. Resolve existing duplicates FIRST (the constraint cannot be added
+    --    while duplicate tracking numbers exist). On dev this was test data,
+    --    so all tracking numbers were nulled; production must resolve real
+    --    duplicates appropriately before step 2.
+    UPDATE transactions SET tracking_number = NULL WHERE tracking_number IS NOT NULL;
+
+    -- 2. Add the unique constraint.
+    ALTER TABLE transactions
+        ADD CONSTRAINT uk_transactions_tracking_number UNIQUE (tracking_number);
+
+Nullable-safe: MySQL allows multiple NULLs under a unique constraint, so
+transactions without a tracking number yet are unaffected — only real numbers
+must be unique. Verify:
+
+    SHOW INDEX FROM transactions WHERE Key_name = 'uk_transactions_tracking_number';
+
+The constraint is invisible to H2 (tests run against H2, which does not see
+this manually-applied MySQL constraint), so the tests prove the APPLICATION
+check; the constraint itself is proven by SHOW INDEX and this migration —
+same position as the phone `uk_users_phone` constraint.
+
+**Tests (suite 202 → 209, +7).** All in `EscrowDispatchCompletionTest`: a
+lowercase input is stored uppercased; a number reused on another transaction is
+refused with the exact message; the same number in a different case is still a
+duplicate; the format boundaries (9 rejected, 10 accepted, 20 accepted, 21
+rejected); a non-alphanumeric number is refused; and `existsByTrackingNumberAndIdNot`
+excludes the transaction itself (the sole guard that reds if the self-exclusion
+is dropped, since the plain duplicate test stays green without it).
+
+**Known gap — return tracking (next feature).** The forward (dispatch) leg now
+has unique tracking, but the RETURN leg stores no tracking number at all: the
+return-dispatch flow issues a collection code for Local Dispatch returns but
+captures nothing for Standard Courier returns, though the design refers to their
+tracking number as "their trail." This is a green-field add (new column, buyer-
+side capture at return-dispatch, seller-side display, then uniqueness against
+the same pool), scheduled as `feature/return-tracking-number`. The
+`return_requests` table has previously hit InnoDB's row-size ceiling, so the new
+column must be TEXT, not another inline varchar.
 
 ## Seller-by-identifier — COMPLETE + MERGED
 
