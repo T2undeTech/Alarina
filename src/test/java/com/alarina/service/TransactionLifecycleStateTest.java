@@ -68,15 +68,20 @@ class TransactionLifecycleStateTest {
 
     /** A KYC-VERIFIED, enabled, un-moderated user — clean enough to pass every gate. */
     private User persistUser(String email, String fullName, UserRole role) {
-        User u = new User();
-        u.setEmail(email);
-        u.setFullName(fullName);
-        u.setPasswordHash("$2a$12$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
-        u.setRole(role);
-        u.setKycStatus(KycStatus.VERIFIED);
-        u.setEnabled(true);
-        u.setPhoneNumber("+234800" + Math.abs(email.hashCode() % 10000000));
-        return userRepository.save(u);
+        User user = new User();
+        user.setEmail(email);
+        user.setFullName(fullName);
+        user.setPasswordHash("$2a$12$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
+        user.setRole(role);
+        user.setKycStatus(KycStatus.VERIFIED);
+        user.setEnabled(true);
+        user.setPhoneNumber("+234800" + Math.abs(email.hashCode() % 10000000));
+        // Sellers need a verified payout account (a Paystack recipient code) to
+        // pass the accept-time payout gate; give fixture sellers one by default.
+        if (role == UserRole.SELLER) {
+            user.setPaystackRecipientCode("RCP_test_fixture");
+        }
+        return userRepository.save(user);
     }
 
     /** Build and persist a Transaction in an exact state and delivery mode. */

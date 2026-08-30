@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.alarina.exception.InvalidStateException;
 import com.alarina.model.entity.Transaction;
 import com.alarina.model.entity.User;
 import com.alarina.model.enums.DeliveryMode;
@@ -81,15 +82,20 @@ class TransactionAuthorizationTest {
 
     /** A KYC-VERIFIED, enabled user in the given role. */
     private User persistUser(String email, String fullName, UserRole role) {
-        User u = new User();
-        u.setEmail(email);
-        u.setFullName(fullName);
-        u.setPasswordHash("$2a$12$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
-        u.setRole(role);
-        u.setKycStatus(KycStatus.VERIFIED);
-        u.setEnabled(true);
-        u.setPhoneNumber("+234800" + Math.abs(email.hashCode() % 10000000));
-        return userRepository.save(u);
+        User user = new User();
+        user.setEmail(email);
+        user.setFullName(fullName);
+        user.setPasswordHash("$2a$12$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWXYZ0123");
+        user.setRole(role);
+        user.setKycStatus(KycStatus.VERIFIED);
+        user.setEnabled(true);
+        user.setPhoneNumber("+234800" + Math.abs(email.hashCode() % 10000000));
+        // Sellers need a verified payout account (a Paystack recipient code) to
+        // pass the accept-time payout gate; give fixture sellers one by default.
+        if (role == UserRole.SELLER) {
+            user.setPaystackRecipientCode("RCP_test_fixture");
+        }
+        return userRepository.save(user);
     }
 
     /** Build and persist a Transaction in an exact state and delivery mode. */
@@ -128,6 +134,39 @@ class TransactionAuthorizationTest {
         assertThrows(AccessDeniedException.class,
                 () -> transactionService.acceptTransaction(tx.getId(), stranger),
                 "a stranger is refused at the participant gate before any accept logic");
+    }
+
+    // ══ Payout gate: a seller needs a verified payout account to accept ══════
+
+    @Test
+    @DisplayName("A seller with no verified payout account cannot accept a transaction")
+    void accept_bySellerWithoutPayoutAccount_throwsInvalidState() {
+        // The fixture funds sellers by default; strip this seller's payout account
+        // so they hit the gate. paystackRecipientCode == null means no verified
+        // payout destination, so the accept must be refused.
+        seller.setPaystackRecipientCode(null);
+        userRepository.save(seller);
+
+        Transaction unfundedSellerTransaction =
+                persist(TransactionStatus.INITIATED, DeliveryMode.STANDARD_COURIER);
+        assertThrows(InvalidStateException.class,
+                () -> transactionService.acceptTransaction(unfundedSellerTransaction.getId(), seller),
+                "a seller without a verified payout account must be blocked from accepting");
+    }
+
+    @Test
+    @DisplayName("A seller with a verified payout account can accept a transaction")
+    void accept_bySellerWithPayoutAccount_succeeds() {
+        // The fixture seller keeps its RCP_test_fixture recipient code, so the
+        // payout gate passes and the accept moves the transaction to ACCEPTED.
+        Transaction fundedSellerTransaction =
+                persist(TransactionStatus.INITIATED, DeliveryMode.STANDARD_COURIER);
+        transactionService.acceptTransaction(fundedSellerTransaction.getId(), seller);
+
+        Transaction acceptedTransaction =
+                transactionRepository.findById(fundedSellerTransaction.getId()).orElseThrow();
+        assertEquals(TransactionStatus.ACCEPTED, acceptedTransaction.getStatus(),
+                "a seller with a verified payout account accepts normally (INITIATED -> ACCEPTED)");
     }
 
     @Test

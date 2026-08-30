@@ -27,7 +27,20 @@ codebase; where they disagree with the code, the code wins.
   to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
   and +2348012345678 are treated as the one number they are, at every write and
   lookup site. Suite 185.
-- **Last completed:** return shipments now carry a tracking number
+- **Last completed:** sellers must have a verified payout account before they can
+  accept (`feature/seller-payout-gate`) — a seller could accept a transaction
+  (and become the party money is eventually released to) with no bank account set
+  up; the payout was only caught later by the hold-and-release safety net. Now the
+  accept step is gated: if the seller has no verified payout account (no Paystack
+  transfer-recipient code), the accept is refused and they are sent to the Payout
+  Account page to add and verify their bank account first. The gate lives in one
+  place (`acceptTransaction`) and covers both ways a person becomes a seller — the
+  normal accept and the invite-accept path, which delegates to the same method —
+  so there is no second copy to drift. Two controllers also pre-empt the gate with
+  a friendly redirect (mirroring the existing KYC-redirect pattern), and the
+  hold-and-release net is kept as the safety net for any legacy or slipped rows.
+  Enforcement only — no new columns, so no migration. Suite 217. Just before it,
+  return shipments now carry a tracking number
   (`feature/return-tracking-number`) — the forward leg already had unique
   tracking, but the RETURN leg stored none, though the design calls it "their
   trail." A Standard Courier return now captures a tracking number (required),
@@ -599,6 +612,64 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Seller payout gate — COMPLETE + MERGED
+
+**What & why.** A seller could accept a transaction — and so become the party the
+escrow money is eventually released to — without having set up a payout account
+at all. Nothing stopped them at accept time; the missing bank account was only
+caught later by the payout hold-and-release edge (a payout parked until a
+recipient code appears). This gates it up front: no verified payout account, no
+accepting. The rule is "no verified payout account = no selling."
+
+**The gate field.** A seller "has a verified payout account" means
+`paystackRecipientCode != null`. That code (a Paystack transfer-recipient handle,
+`RCP_...`) is created only after the seller resolves their account number with the
+bank, confirms the resolved name, and has the recipient created — so it is the
+right single signal that a real, verified payout destination exists.
+
+**One lock, both doors.** The gate lives in `TransactionService.acceptTransaction`
+only, placed after the authorization and state checks (so it never reveals a
+seller's payout state to anyone but the seller, on an otherwise-acceptable deal)
+and before the transition to ACCEPTED. It covers both ways a user becomes the
+seller of a live transaction: the normal accept, and the invite-accept path —
+`InviteService.acceptInvite` materialises the transaction then calls the very same
+`acceptTransaction`, so the gate is inherited by delegation, not duplicated.
+Because both are `@Transactional`, a gate-throw on the invite path also unwinds
+the freshly-created transaction.
+
+**Two friendly pre-flights.** Both `SellerController` (the seller's console accept)
+and `InviteController` (the invite accept) check the same condition before calling
+the service and, if the seller has no payout account, redirect to the Payout
+Account page (`/seller/bank-account`) with a clear message instead of surfacing the
+service's raw error. This mirrors the existing KYC-redirect pattern (the service
+stays the real guard behind the friendly redirect).
+
+**The hold-and-release net is intentionally retained.** `PayoutRepository`'s
+no-recipient hold-and-release edge (payouts parked awaiting bank setup, swept when
+a recipient code appears) is NOT removed. The gate is prevention up front; the net
+remains the safety net for any legacy or slipped rows. Two layers, on purpose.
+
+**Tests (suite 214 → 217, +3).** In `TransactionAuthorizationTest`: a seller with
+no verified payout account is blocked from accepting (`InvalidStateException`), and
+a seller with one accepts normally (INITIATED → ACCEPTED). In `InviteServiceTest`:
+an accepter with no payout account is blocked when accepting an invite, and the
+invite is left unconsumed — proving the gate carries through the delegation. That
+last test asserts the ordering fact (the gate throws before the invite-consume
+step, so the invite is never touched); in a shared-transaction test the production
+rollback is real but not separately observable, so the assertion is written to the
+ordering, not to rollback. A revert-proof (disabling the gate) reds exactly the two
+blocked-accept tests while the succeeds test stays green — proving both doors are
+covered and the invite test reds only because the gate reaches it by delegation.
+
+**Naming cleanup rode along.** The three affected test fixtures used a single-letter
+`u` for the `User`; renaming it to `user` (with the seller-branch that funds fixture
+sellers) was folded into the same change, so no bad name was propagated.
+
+**No migration.** The payout fields (`paystackRecipientCode`, `bankAccountNumber`,
+`bankCode`, `bankAccountName`) already existed on `users` from the payout-setup
+work; this feature adds no columns and only enforces on accept — so there is
+nothing to migrate.
 
 ## Return tracking numbers — COMPLETE + MERGED
 
