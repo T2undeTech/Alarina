@@ -25,6 +25,44 @@
 </div>
 
 <!-- ================================================================ -->
+<!-- WHY THIS IS NEEDED — shown only to a seller who has NOT yet set   -->
+<!-- up a payout account. Explains why a verified payout account is    -->
+<!-- required before accepting, what to do, and what happens after,    -->
+<!-- then points them at the setup form below. Hidden once they have   -->
+<!-- a recipient (they came to change it, not to be told why).         -->
+<!-- ================================================================ -->
+<div th:unless="${hasRecipient}" class="alarina-card p-4 mb-4 border-warning border-opacity-25">
+    <h5 class="mb-3">
+        <i class="bi bi-info-circle-fill text-warning me-2"></i>Link your payout account to start selling
+    </h5>
+    <p class="mb-3">
+        Alarina holds the buyer's payment securely in escrow and releases it to you when the transaction is completed.
+        To receive your payout, you need to have a verified bank account linked to your account,
+        this ensures we have a confirmed account to send your money to.
+        <br>
+        <strong>You can't accept a transaction as a seller until
+        your payout account is set up and verified.</strong>
+    </p>
+    <div class="mb-3">
+        <div class="text-muted small text-uppercase fw-semibold mb-2">What you'll do</div>
+        <ol class="mb-0 ps-3">
+            <li class="mb-1">Choose your bank and enter your account number below.</li>
+            <li class="mb-1">Click <span class="fw-semibold">"Verify account".</span>
+                We’ll check the account with your bank and show you the registered account name.</li>
+            <li class="mb-0">Confirm the name is yours, and we save it as your payout account.</li>
+        </ol>
+    </div>
+    <p class="text-muted small mb-3">
+        Once it's verified, you can accept transactions right away. When a sale is completed,
+        the full sale amount is paid out to this account. You pay the platform fee upfront before
+        dispatch, so nothing is deducted from your payout.
+    </p>
+    <a href="#bankCode" class="btn btn-alarina-primary">
+        <i class="bi bi-arrow-down-circle me-1"></i>Verify account now
+    </a>
+</div>
+
+<!-- ================================================================ -->
 <!-- CURRENT ACCOUNT — shown when a payout account is already set up.  -->
 <!-- Masked to the last 4 digits; the number itself is encrypted at    -->
 <!-- rest and never rendered in full.                                  -->
@@ -42,8 +80,11 @@
         </div>
     </div>
     <p class="text-muted small mt-3 mb-0">
-        Your completed sales are paid out to this account, minus the 1% platform fee.
-        To change it, verify a new account below — it replaces this one.
+        Your completed sales are paid out to this account in full. You pay the platform fee
+        upfront before dispatch, so nothing is deducted from your payout.
+
+        To change your payout account, verify a new account below. Once verified, it will
+        replace your current payout account.
     </p>
 </div>
 
