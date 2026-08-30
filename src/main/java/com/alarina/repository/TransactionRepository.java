@@ -35,6 +35,13 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
      */
     boolean existsByTrackingNumberAndIdNot(String trackingNumber, Long id);
 
+    /**
+     * True if ANY transaction carries this tracking number (no exclusion). Used
+     * by TrackingNumberService when checking a return's number against the
+     * forward pool, where no transaction is being excluded.
+     */
+    boolean existsByTrackingNumber(String trackingNumber);
+
     /** All transactions where the given user is the buyer. */
     List<Transaction> findByBuyer(User buyer);
 

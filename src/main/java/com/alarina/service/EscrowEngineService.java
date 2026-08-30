@@ -76,6 +76,7 @@ public class EscrowEngineService {
     private final PaystackService paystackService;
     private final RefundService refundService;
     private final com.alarina.repository.ReturnRequestRepository returnRequestRepository;
+    private final TrackingNumberService trackingNumberService;
 
     /** Browser-facing base URL for building Paystack's callback_url (ngrok in dev). */
     @org.springframework.beans.factory.annotation.Value("${alarina.public-base-url}")
@@ -103,6 +104,7 @@ public class EscrowEngineService {
                                PaystackService paystackService,
                                RefundService refundService,
                                com.alarina.repository.ReturnRequestRepository returnRequestRepository,
+                               TrackingNumberService trackingNumberService,
                                @Lazy EscrowEngineService self) {
         this.transactionRepository = transactionRepository;
         this.escrowRecordRepository = escrowRecordRepository;
@@ -118,6 +120,7 @@ public class EscrowEngineService {
         this.paystackService = paystackService;
         this.refundService = refundService;
         this.returnRequestRepository = returnRequestRepository;
+        this.trackingNumberService = trackingNumberService;
         this.self = self;
     }
 
@@ -792,25 +795,16 @@ public class EscrowEngineService {
                 throw new EntityValidationException(
                         "A tracking number is required to dispatch a Standard Courier shipment.");
             }
-            // Normalise once: trim, then uppercase. Uppercasing means the app
-            // check and MySQL's case-insensitive default collation apply the
-            // same rule, so "ab12..." and "AB12..." are the one number at both
-            // the application and the unique-constraint layers.
-            String normalisedTracking = trackingNumber.trim().toUpperCase(java.util.Locale.ROOT);
-
-            // Format gate: 10-20 letters/digits (real courier numbers, e.g. UPS
-            // "1Z..." or DHL, are alphanumeric). Blocks junk before it is stored.
-            if (!normalisedTracking.matches("^[A-Z0-9]{10,20}$")) {
+            // Tracking-number rules (normalise, format, global uniqueness) live
+            // in one shared service so the forward and return legs cannot drift.
+            // Uniqueness spans BOTH pools, so a forward number cannot collide with
+            // a return's either. Exclude this transaction (re-confirming its own
+            // dispatch is not a clash); no return-logistics row to exclude here.
+            String normalisedTracking = trackingNumberService.normalise(trackingNumber);
+            trackingNumberService.validateFormat(normalisedTracking);
+            if (trackingNumberService.isTakenAnywhere(normalisedTracking, tx.getId(), null)) {
                 throw new EntityValidationException(
-                        "A tracking number must be 10 to 20 letters or numbers.");
-            }
-
-            // Uniqueness: no OTHER transaction may already carry this number.
-            // Excludes this transaction so re-confirming its own dispatch is fine.
-            if (transactionRepository.existsByTrackingNumberAndIdNot(
-                    normalisedTracking, tx.getId())) {
-                throw new EntityValidationException(
-                        "This tracking number is already linked to another transaction.");
+                        "This tracking number is already linked to another shipment.");
             }
 
             tx.setTrackingNumber(normalisedTracking);

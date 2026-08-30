@@ -27,7 +27,23 @@ codebase; where they disagree with the code, the code wins.
   to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
   and +2348012345678 are treated as the one number they are, at every write and
   lookup site. Suite 185.
-- **Last completed:** courier tracking numbers made unique
+- **Last completed:** return shipments now carry a tracking number
+  (`feature/return-tracking-number`) — the forward leg already had unique
+  tracking, but the RETURN leg stored none, though the design calls it "their
+  trail." A Standard Courier return now captures a tracking number (required),
+  kept globally unique across BOTH the forward and return pools; the buyer also
+  enters their own (the sender's) phone, which replaces the carrier phone for
+  courier returns (Local Dispatch keeps the rider's phone). The
+  normalise/format/uniqueness rules moved into one shared `TrackingNumberService`
+  that both the forward dispatch and the return ship call, so the two legs cannot
+  drift. Suite 214, incl. manual prod migration #8 (a tracking-number and a
+  sender-phone column on `return_logistics`, the carrier-phone column relaxed to
+  nullable, and a `uk_return_logistics_tracking_number` unique constraint — all
+  four proven in dev). One honest note: the revert-proof for the new-record case
+  surfaced that the feared null-id trap cannot happen under Spring Data (it
+  rewrites a null-argument `IdNot` to `id IS NOT NULL`), so the null-branch is
+  kept for clarity while the tests guard duplicate-rejection and pool
+  independence. Just before it, courier tracking numbers made unique
   (`fix/unique-tracking-number`) — a Standard Courier tracking number could be
   entered on more than one transaction; it is now unique. At dispatch the number
   is trimmed and uppercased, format-checked (10-20 letters or digits), and
@@ -72,18 +88,11 @@ codebase; where they disagree with the code, the code wins.
   to the seller (the enterer) instead of relayed via the buyer; and a
   display-scope bug fixed (the forward identity card lingered after a mandated
   return - now retired the moment a return exists).
-- **Next:** return-leg tracking numbers (`feature/return-tracking-number`) — the
-  forward (dispatch) leg now has unique tracking, but the RETURN leg stores no
-  tracking number at all: the return-dispatch flow issues a collection code for
-  Local Dispatch returns but captures nothing for Standard Courier returns,
-  though the design calls their tracking number "their trail." A green-field add
-  — new column (TEXT, since `return_requests` has hit InnoDB's row-size ceiling),
-  buyer-side capture at return-dispatch, seller-side display, then uniqueness
-  against the same pool. THEN UAT + performance testing with real participants
-  (the agreed major piece; results must be real and measured, never fabricated -
-  thesis integrity; needs T2unde's real-world constraints - testers, timeline,
-  rubric - before the plan is designed). Other tracked items (admin-dashboard
-  redesign, remaining UI observations, the backlog) remain on the register below.
+- **Next:** UAT + performance testing with real participants (the agreed major
+  piece; results must be real and measured, never fabricated - thesis integrity;
+  needs T2unde's real-world constraints - testers, timeline, rubric - before the
+  plan is designed). Other tracked items (admin-dashboard redesign, remaining UI
+  observations, the backlog) remain on the register below.
 
 ## Phase checklist
 
@@ -590,6 +599,97 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Return tracking numbers — COMPLETE + MERGED
+
+**What & why.** The forward (dispatch) leg already had unique tracking, but the
+RETURN leg stored no tracking number at all — the return-ship flow issued a
+collection code for Local Dispatch returns but captured nothing for Standard
+Courier returns, though the design refers to their tracking number as "their
+trail." A Standard Courier return now captures a tracking number (required), and
+the buyer also gives their own (the sender's) phone.
+
+**Where it lives — `ReturnLogistics`, not `ReturnRequest`.** The tracking number
+and the sender phone are columns on `ReturnLogistics` (which already held the
+return's carrier name/phone), NOT on `return_requests`. This is deliberate:
+`return_requests` has previously hit InnoDB's row-size ceiling, so adding columns
+there is risky; `ReturnLogistics` is lean, so plain `varchar` columns fit with
+room to spare.
+
+**Sender phone vs carrier phone (two legs, two concepts).** A Standard Courier
+return has no single rider, so the useful contact is the SENDER's (buyer's)
+phone — a new `senderPhone`, prefilled from the buyer's profile, required for
+courier returns. A Local Dispatch return is carried by a rider, so it keeps the
+CARRIER's (rider's) phone in `carrierPhone` (unchanged). `markShipped` validates
+by leg: Standard Courier requires carrier name + sender phone + tracking number;
+Local Dispatch (and legacy/NONE) requires carrier name + carrier phone. Each
+branch sets its phone and NULLs the other, so a reused legacy row can't carry a
+stale phone from the wrong leg. (The `carrierPhone` column was relaxed to
+nullable to allow this — courier returns leave it null.)
+
+**One shared rule — `TrackingNumberService`.** The normalise (trim + uppercase),
+format (10-20 letters/digits), and uniqueness checks moved out of the forward
+`confirmDispatch` into a single `TrackingNumberService` that BOTH the forward
+dispatch and the return ship call. This is the same one-source-of-truth
+principle as `UserIdentifierResolver`: two hand-maintained copies of one rule
+would drift. The forward flow's behaviour is unchanged (its existing tests stayed
+green through the extraction).
+
+**Global uniqueness across both pools.** A tracking number is unique across
+forward transactions AND return shipments together — `isTakenAnywhere` queries
+both `transactions.tracking_number` and `return_logistics.tracking_number`. A DB
+constraint can't span two tables, so this cross-pool rule is enforced in the
+application; each table also has its own unique constraint as a per-table
+backstop. The forward duplicate message changed from "another transaction" to
+"another shipment" to reflect that a forward number can now clash with a return.
+
+**One honest note on the null-branch.** `isTakenAnywhere` uses a plain exists
+check when the exclude-id is null (a brand-new record) and the id-excluding check
+otherwise. The revert-proof for the brand-new-record case surfaced that the
+feared null-id trap (`id <> NULL` = UNKNOWN, letting a duplicate slip) cannot
+actually happen through Spring Data derived queries — Spring Data rewrites a
+null-argument `IdNot` to `id IS NOT NULL`, which still matches a saved duplicate.
+So the null-branch is kept as explicit, self-documenting code, not as a bug fix;
+the tests genuinely guard duplicate-rejection and that the two pools are checked
+independently (breaking the return-pool check reds exactly the two return-pool
+tests while the forward-pool test stays green).
+
+**Buyer & seller UI.** The return-ship form's Standard Courier branch now has a
+"Your phone number" field (prefilled from the buyer's profile) and a "Tracking
+number / waybill" field, both fee-gated like the carrier fields; the review modal
+shows the phone and the tracking number before submit. The seller's return view
+shows the right phone for the leg (sender's for courier, rider's for local
+dispatch) and the tracking number.
+
+**!! DEPLOY-BLOCKING — manual DB migration #8 (run on the live server; all four
+proven in dev):**
+
+    -- ddl-auto adds new nullable columns on startup, so check first and add
+    -- only if missing:
+    SHOW COLUMNS FROM return_logistics
+        WHERE Field IN ('tracking_number', 'sender_phone', 'carrier_phone');
+
+    ALTER TABLE return_logistics ADD COLUMN tracking_number VARCHAR(30) NULL;  -- if missing
+    ALTER TABLE return_logistics ADD COLUMN sender_phone VARCHAR(20) NULL;     -- if missing
+
+    -- These two ddl-auto can NEVER do (it never relaxes NOT NULL, never adds a
+    -- unique constraint to an existing column), so they are always required:
+    ALTER TABLE return_logistics MODIFY carrier_phone VARCHAR(20) NULL;
+    ALTER TABLE return_logistics
+        ADD CONSTRAINT uk_return_logistics_tracking_number UNIQUE (tracking_number);
+
+The `MODIFY carrier_phone ... NULL` matters because courier returns now leave
+carrier_phone null; without it, saving a courier return would fail the old NOT
+NULL. The unique constraint is invisible to H2, so the tests prove the
+application check while SHOW INDEX proves the constraint — same position as the
+phone and forward-tracking constraints.
+
+**Tests (suite 209 → 214, +5).** All in `ReturnFlowTest`: a brand-new return
+cannot reuse a taken number; a return cannot reuse a forward transaction's number
+and a return's number blocks a forward dispatch (cross-pool, both directions); a
+Local Dispatch return ships on the rider's phone with no tracking; and a
+malformed return tracking number is refused (the shared service's format gate
+applies on the return side too).
 
 ## Unique tracking numbers — COMPLETE + MERGED
 

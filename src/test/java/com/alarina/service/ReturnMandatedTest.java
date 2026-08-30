@@ -72,6 +72,8 @@ class ReturnMandatedTest {
     private static final String PHONE = "+2348000000000";
     private static final String CARRIER = "GIG Logistics";
     private static final String CARRIER_PHONE = "+2348111111111";
+    private static final String RETURN_TRACKING = "MANDATEDTRK1";
+    private static final String SENDER_PHONE = "+2348122222222";
 
     @Autowired
     private ReturnService returnService;
@@ -184,7 +186,7 @@ class ReturnMandatedTest {
 
         // Buyer ships it back (fee already confirmed, so the gate passes).
         ReturnRequest shipped = returnService.markShipped(
-                rr.getId(), buyer, CARRIER, CARRIER_PHONE, BigDecimal.ZERO, null);
+                rr.getId(), buyer, CARRIER, null, BigDecimal.ZERO, null, RETURN_TRACKING, SENDER_PHONE);
         assertEquals(ReturnStatus.IN_TRANSIT, shipped.getStatus(),
                 "the shipped mandated return must be IN_TRANSIT");
 

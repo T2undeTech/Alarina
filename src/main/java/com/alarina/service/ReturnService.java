@@ -97,6 +97,7 @@ public class ReturnService {
     private final com.alarina.repository.EvidenceFileRepository evidenceFileRepository;
     private final AuditService auditService;
     private final RefundService refundService;
+    private final TrackingNumberService trackingNumberService;
     private final ReturnService self;
 
     /**
@@ -122,6 +123,7 @@ public class ReturnService {
                          com.alarina.repository.EvidenceFileRepository evidenceFileRepository,
                          AuditService auditService,
                          RefundService refundService,
+                         TrackingNumberService trackingNumberService,
                          @Lazy ReturnService self) {
         this.returnRequestRepository = returnRequestRepository;
         this.returnLogisticsRepository = returnLogisticsRepository;
@@ -133,6 +135,7 @@ public class ReturnService {
         this.evidenceFileRepository = evidenceFileRepository;
         this.auditService = auditService;
         this.refundService = refundService;
+        this.trackingNumberService = trackingNumberService;
         this.self = self;
     }
 
@@ -751,7 +754,8 @@ public class ReturnService {
     @Transactional(rollbackFor = Exception.class)
     public ReturnRequest markShipped(Long returnId, User buyer,
                                      String carrierName, String carrierPhone,
-                                     BigDecimal cost, String vehicleReg) {
+                                     BigDecimal cost, String vehicleReg,
+                                     String trackingNumber, String senderPhone) {
         ReturnRequest rr = loadReturn(returnId);
         Transaction tx = rr.getTransaction();
 
@@ -763,10 +767,24 @@ public class ReturnService {
                     "Return can only be marked shipped from ACCEPTED state. Current: "
                             + rr.getStatus());
         }
-        if (carrierName == null || carrierName.isBlank()
-                || carrierPhone == null || carrierPhone.isBlank()) {
+        // Carrier name is always required. The phone requirement differs by leg:
+        // a Standard Courier return needs the SENDER's (buyer's) phone (the
+        // courier has no single rider); a Local Dispatch or legacy/NONE return
+        // needs the CARRIER's (rider's) phone. Branch on the return's own method.
+        if (carrierName == null || carrierName.isBlank()) {
             throw new EntityValidationException(
-                    "Carrier name and phone are required to mark a return as shipped");
+                    "Carrier name is required to mark a return as shipped");
+        }
+        if (rr.getShippingMethod() == ReturnShippingMethod.STANDARD_COURIER) {
+            if (senderPhone == null || senderPhone.isBlank()) {
+                throw new EntityValidationException(
+                        "Your phone number is required to ship a Standard Courier return.");
+            }
+        } else {
+            if (carrierPhone == null || carrierPhone.isBlank()) {
+                throw new EntityValidationException(
+                        "Carrier phone is required to mark a return as shipped");
+            }
         }
 
         // Fee-handshake gate (Section 4.3): when the seller owes a return-fee
@@ -792,7 +810,37 @@ public class ReturnService {
                 .orElseGet(ReturnLogistics::new);
         logistics.setReturnRequest(rr);
         logistics.setCarrierName(carrierName.trim());
-        logistics.setCarrierPhone(carrierPhone.trim());
+        // Set the phone that matches the leg (validated above) and NULL the other,
+        // so a reused legacy row can't carry a stale rider phone beside the
+        // sender's (both columns are nullable).
+        if (rr.getShippingMethod() == ReturnShippingMethod.STANDARD_COURIER) {
+            logistics.setSenderPhone(senderPhone.trim());
+            logistics.setCarrierPhone(null);
+        } else {
+            logistics.setCarrierPhone(carrierPhone.trim());
+            logistics.setSenderPhone(null);
+        }
+        // Standard Courier returns carry a tracking number (their trail, the
+        // return-leg analogue of the forward one); Local Dispatch returns use a
+        // collection code instead and carry none. Branch on the RETURN's own
+        // shipping method — never the transaction's forward deliveryMode; the
+        // legs are independent. Rules (normalise, format, global uniqueness across
+        // both pools) come from the shared service. logistics.getId() may be null
+        // for a brand-new record, which isTakenAnywhere handles null-safely.
+        if (rr.getShippingMethod() == ReturnShippingMethod.STANDARD_COURIER) {
+            if (trackingNumber == null || trackingNumber.isBlank()) {
+                throw new EntityValidationException(
+                        "A tracking number is required to ship a Standard Courier return.");
+            }
+            String normalisedTracking = trackingNumberService.normalise(trackingNumber);
+            trackingNumberService.validateFormat(normalisedTracking);
+            if (trackingNumberService.isTakenAnywhere(
+                    normalisedTracking, null, logistics.getId())) {
+                throw new EntityValidationException(
+                        "This tracking number is already linked to another shipment.");
+            }
+            logistics.setTrackingNumber(normalisedTracking);
+        }
         // Vehicle reg is optional and only meaningful for Local Dispatch returns;
         // store it when provided, leave null otherwise.
         logistics.setVehicleReg(

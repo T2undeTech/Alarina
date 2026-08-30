@@ -1328,10 +1328,9 @@
 
                             <div th:if="${returnRequest.proposedFee == null}">
                                 <p class="small text-muted mb-2">
-                                    The seller covers return shipping for this return. Call them to agree
-                                    the fee, then enter the agreed amount here — the seller reviews and
-                                    accepts it, which locks it as the official figure before they
-                                    transfer it to you.
+                                    The seller covers the return shipping cost for this return. Please contact them to agree on the shipping fee,
+                                    then enter the agreed amount here. The seller will review and accept the amount, which will lock it in as the official return shipping fee.
+                                    They will then transfer the agreed amount directly to you, and you must confirm receipt before shipping the item back.
                                 </p>
                                 <form th:action="@{/buyer/transactions/{id}/return-propose-fee(id=${tx.id})}"
                                       method="post" class="mb-0"
@@ -1661,9 +1660,16 @@
                                    th:disabled="${feeGateClosed}" required>
                         </div>
                         <div class="col-sm-6">
-                            <label for="shipCarrierPhone" class="form-label small fw-semibold">Tracking number</label>
-                            <input type="text" id="shipCarrierPhone" name="carrierPhone" class="form-control"
-                                   maxlength="100" placeholder="Tracking / waybill number"
+                            <label for="shipSenderPhone" class="form-label small fw-semibold">Your phone number</label>
+                            <input type="text" id="shipSenderPhone" name="senderPhone" class="form-control"
+                                   maxlength="20" placeholder="e.g. 0803 123 4567"
+                                   th:value="${tx.buyer.phoneNumber}"
+                                   th:disabled="${feeGateClosed}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="shipTrackingNumber" class="form-label small fw-semibold">Tracking number / waybill</label>
+                            <input type="text" id="shipTrackingNumber" name="trackingNumber" class="form-control"
+                                   minlength="10" maxlength="20" placeholder="Tracking / waybill number"
                                    th:disabled="${feeGateClosed}" required>
                         </div>
                         <div class="col-sm-6">
@@ -1768,9 +1774,13 @@
                                     <div class="text-muted small text-uppercase fw-semibold">Carrier / rider name</div>
                                     <div id="reviewShipCarrierName">—</div>
                                 </div>
-                                <div class="mb-0">
-                                    <div class="text-muted small text-uppercase fw-semibold">Carrier / rider phone</div>
+                                <div class="mb-2">
+                                    <div class="text-muted small text-uppercase fw-semibold">Phone</div>
                                     <div id="reviewShipCarrierPhone">—</div>
+                                </div>
+                                <div class="mb-0">
+                                    <div class="text-muted small text-uppercase fw-semibold">Tracking number</div>
+                                    <div id="reviewShipTracking">—</div>
                                 </div>
                             </div>
                             <div class="modal-footer">
@@ -1799,11 +1809,19 @@
                                 if (!form.checkValidity()) { form.reportValidity(); return; }
                                 // Field ids vary by method branch — read whichever rendered.
                                 var nameInput = form.querySelector('input[name="carrierName"]');
-                                var phoneInput = form.querySelector('input[name="carrierPhone"]');
+                                // Phone is carrierPhone (rider) for Local Dispatch/legacy, senderPhone
+                                // (buyer) for Standard Courier — read whichever the branch rendered.
+                                var phoneInput = form.querySelector('input[name="carrierPhone"]')
+                                    || form.querySelector('input[name="senderPhone"]');
+                                var trackingInput = form.querySelector('input[name="trackingNumber"]');
                                 document.getElementById('reviewShipCarrierName').textContent =
                                     nameInput ? nameInput.value : '';
                                 document.getElementById('reviewShipCarrierPhone').textContent =
                                     phoneInput ? phoneInput.value : '';
+                                var trackingReview = document.getElementById('reviewShipTracking');
+                                if (trackingReview) {
+                                    trackingReview.textContent = trackingInput ? trackingInput.value : '';
+                                }
                                 if (window.bootstrap) {
                                     window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
                                 } else {

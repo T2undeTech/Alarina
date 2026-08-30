@@ -71,6 +71,8 @@ class ReturnFlowTest {
     private static final String PHONE = "+2348000000000";
     private static final String CARRIER = "GIG Logistics";
     private static final String CARRIER_PHONE = "+2348111111111";
+    private static final String RETURN_TRACKING = "RETURNTRACK01";
+    private static final String SENDER_PHONE = "+2348122222222";
 
     @Autowired
     private ReturnService returnService;
@@ -89,6 +91,9 @@ class ReturnFlowTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private TrackingNumberService trackingNumberService;
 
     @MockitoBean
     private PaystackService paystackService;
@@ -142,6 +147,7 @@ class ReturnFlowTest {
         return escrowRecordRepository.save(e);
     }
 
+
     // ── The voluntary return, end to end ────────────────────────────────
 
     @Test
@@ -163,7 +169,7 @@ class ReturnFlowTest {
 
         // 3. Buyer ships it back (carrier details; no fee gate on a voluntary return).
         ReturnRequest shipped = returnService.markShipped(
-                raised.getId(), buyer, CARRIER, CARRIER_PHONE, BigDecimal.ZERO, null);
+                raised.getId(), buyer, CARRIER, null, BigDecimal.ZERO, null, RETURN_TRACKING, SENDER_PHONE);
         assertEquals(ReturnStatus.IN_TRANSIT, shipped.getStatus(),
                 "a shipped return must be IN_TRANSIT");
 
@@ -271,7 +277,7 @@ class ReturnFlowTest {
         ReturnRequest rr = acceptFor(raiseFor(persistWithEscrow()));
         assertThrows(AccessDeniedException.class,
                 () -> returnService.markShipped(
-                        rr.getId(), seller, CARRIER, CARRIER_PHONE, BigDecimal.ZERO, null),
+                        rr.getId(), seller, CARRIER, CARRIER_PHONE, BigDecimal.ZERO, null, null, null),
                 "only the buyer may mark a return shipped");
     }
 
@@ -281,7 +287,7 @@ class ReturnFlowTest {
         ReturnRequest rr = raiseFor(persistWithEscrow());   // still REQUESTED, not ACCEPTED
         assertThrows(InvalidStateException.class,
                 () -> returnService.markShipped(
-                        rr.getId(), buyer, CARRIER, CARRIER_PHONE, BigDecimal.ZERO, null),
+                        rr.getId(), buyer, CARRIER, CARRIER_PHONE, BigDecimal.ZERO, null, null, null),
                 "a return can only be marked shipped from ACCEPTED");
     }
 
@@ -291,8 +297,8 @@ class ReturnFlowTest {
         ReturnRequest rr = acceptFor(raiseFor(persistWithEscrow()));
         assertThrows(EntityValidationException.class,
                 () -> returnService.markShipped(
-                        rr.getId(), buyer, null, null, BigDecimal.ZERO, null),
-                "carrier name and phone are required to mark a return shipped");
+                        rr.getId(), buyer, null, null, BigDecimal.ZERO, null, null, null),
+                "carrier name is required to mark a return shipped");
     }
 
     // ── confirmReceived guards ──────────────────────────────────────────
@@ -315,6 +321,87 @@ class ReturnFlowTest {
                 "a return can only be confirmed received from IN_TRANSIT");
     }
 
+    // ── Return tracking-number uniqueness + validation ──────────────────
+
+    @Test
+    @DisplayName("A brand-new return (no logistics id yet) with a tracking number already used on another return is refused")
+    void shipReturn_duplicateTrackingOnNewRecord_rejected() {
+        // Return A ships with the number.
+        ReturnRequest a = acceptFor(raiseFor(persistWithEscrow()));
+        returnService.markShipped(
+                a.getId(), buyer, CARRIER, null, BigDecimal.ZERO, null, "DUPTRACK001", SENDER_PHONE);
+
+        // Return B is a different return whose logistics row does not exist yet
+        // (null id on first shipment). It must still be caught as a duplicate.
+        // isTakenAnywhere uses a plain exists check when the id is null; note
+        // Spring Data would anyway rewrite a null-arg IdNot to "id IS NOT NULL",
+        // so both forms catch a saved duplicate — the plain check is kept as
+        // explicit, self-documenting code, not because a null id could slip.
+        ReturnRequest b = acceptFor(raiseFor(persistWithEscrow()));
+        assertThrows(EntityValidationException.class,
+                () -> returnService.markShipped(
+                        b.getId(), buyer, CARRIER, null, BigDecimal.ZERO, null, "DUPTRACK001", SENDER_PHONE),
+                "a first-time return shipment must not slip a duplicate tracking number past the check");
+    }
+
+    @Test
+    @DisplayName("A return cannot reuse a tracking number already on a forward transaction (cross-pool)")
+    void shipReturn_trackingUsedOnForwardTransaction_rejected() {
+        // A forward transaction already carries this number.
+        Transaction forward = persistCompletedTransaction();
+        forward.setTrackingNumber("XPOOL00001");
+        transactionRepository.save(forward);
+
+        // A return trying to ship with the same number is refused — uniqueness
+        // spans both pools.
+        ReturnRequest rr = acceptFor(raiseFor(persistWithEscrow()));
+        assertThrows(EntityValidationException.class,
+                () -> returnService.markShipped(
+                        rr.getId(), buyer, CARRIER, null, BigDecimal.ZERO, null, "XPOOL00001", SENDER_PHONE),
+                "a return may not reuse a forward transaction's tracking number");
+    }
+
+    @Test
+    @DisplayName("A forward dispatch cannot reuse a tracking number already on a return (cross-pool, reverse)")
+    void forwardDispatch_trackingUsedOnReturn_seenAsTaken() {
+        // A return ships with this number (stored in return_logistics).
+        ReturnRequest rr = acceptFor(raiseFor(persistWithEscrow()));
+        returnService.markShipped(
+                rr.getId(), buyer, CARRIER, null, BigDecimal.ZERO, null, "XPOOL00002", SENDER_PHONE);
+
+        // From the forward side, the number is seen as taken: isTakenAnywhere
+        // (excluding some other transaction id) reports true because it queries
+        // the return pool too. This is the cross-pool check the forward dispatch
+        // relies on.
+        assertTrue(
+                trackingNumberService.isTakenAnywhere("XPOOL00002", 999999L, null),
+                "a return's tracking number must block a forward dispatch reusing it");
+    }
+
+    @Test
+    @DisplayName("A Local Dispatch return ships with the rider's phone and no tracking number")
+    void shipReturn_localDispatch_ridersPhoneNoTracking_succeeds() {
+        // Local Dispatch returns use the rider's (carrier's) phone and a
+        // collection code — no sender phone, no tracking number required.
+        ReturnRequest rr = acceptForLocalDispatch(raiseFor(persistWithEscrow()));
+        ReturnRequest shipped = returnService.markShipped(
+                rr.getId(), buyer, CARRIER, CARRIER_PHONE, BigDecimal.ZERO, "ABC-123-XY", null, null);
+        assertEquals(ReturnStatus.IN_TRANSIT, shipped.getStatus(),
+                "a Local Dispatch return ships on carrier name + phone, without tracking");
+    }
+
+    @Test
+    @DisplayName("A Standard Courier return with a malformed tracking number is refused")
+    void shipReturn_malformedTracking_rejected() {
+        // Too short for the 10-20 gate — the shared service's format rule applies
+        // on the return side exactly as on the forward side.
+        ReturnRequest rr = acceptFor(raiseFor(persistWithEscrow()));
+        assertThrows(EntityValidationException.class,
+                () -> returnService.markShipped(
+                        rr.getId(), buyer, CARRIER, null, BigDecimal.ZERO, null, "SHORT", SENDER_PHONE),
+                "a return tracking number shorter than 10 characters is refused");
+    }
+
     // ── small helpers to reach a given step ─────────────────────────────
 
     private Transaction persistWithEscrow() {
@@ -334,6 +421,11 @@ class ReturnFlowTest {
 
     private ReturnRequest shipFor(ReturnRequest rr) {
         return returnService.markShipped(
-                rr.getId(), buyer, CARRIER, CARRIER_PHONE, BigDecimal.ZERO, null);
+                rr.getId(), buyer, CARRIER, null, BigDecimal.ZERO, null, RETURN_TRACKING, SENDER_PHONE);
+    }
+
+    private ReturnRequest acceptForLocalDispatch(ReturnRequest rr) {
+        return returnService.acceptReturn(
+                rr.getId(), seller, ADDR, PHONE, ReturnShippingMethod.LOCAL_DISPATCH);
     }
 }
