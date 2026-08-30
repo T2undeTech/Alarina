@@ -1,6 +1,7 @@
 package com.alarina.controller;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.alarina.model.entity.User;
@@ -128,6 +129,31 @@ class WebSecurityAccessTest {
     void sellerCookie_sellerPage_isAllowed() throws Exception {
         mockMvc.perform(get("/seller/dashboard").cookie(cookieFor(seller)))
                 .andExpect(status().isOk());
+    }
+
+    // ── KYC gate on the Payout Account page ─────────────────────────────
+    @Test
+    @DisplayName("A seller who has not completed KYC is redirected from the Payout Account page to verification")
+    void sellerWithoutKyc_payoutAccountPage_redirectsToKycVerification() throws Exception {
+        // A SELLER whose identity is not yet verified (NOT_SUBMITTED — the state a
+        // user begins in). The role check passes (@PreAuthorize hasRole SELLER),
+        // but the KYC gate must still turn them away to the verification page.
+        User unverifiedSeller = persistUser(
+                "websec-unverified-seller@example.com", "Unverified Seller", UserRole.SELLER);
+        unverifiedSeller.setKycStatus(KycStatus.NOT_SUBMITTED);
+        userRepository.save(unverifiedSeller);
+
+        // Clean up in finally: this file is not @Transactional and @AfterEach only
+        // removes the three shared fixtures, so an assertion failure here must not
+        // strand the committed row (its unique email would then red every later run
+        // at persistUser).
+        try {
+            mockMvc.perform(get("/seller/bank-account").cookie(cookieFor(unverifiedSeller)))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(redirectedUrl("/kyc/submit"));
+        } finally {
+            userRepository.delete(unverifiedSeller);
+        }
     }
 
     // ── The wrong role is forbidden (the key authorization checks) ──────

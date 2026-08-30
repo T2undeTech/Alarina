@@ -27,9 +27,20 @@ codebase; where they disagree with the code, the code wins.
   to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
   and +2348012345678 are treated as the one number they are, at every write and
   lookup site. Suite 185.
-- **Last completed:** the Payout Account page now explains itself to sellers who
-  haven't set up payout, and its fee wording was corrected
-  (`feature/payout-account-explainer`) — a seller landing on the Payout Account
+- **Last completed:** only KYC-verified sellers can reach the Payout Account page
+  (`feature/payout-page-kyc-gate`) — a seller could open the Payout Account page
+  and try to add a bank account before completing identity (BVN/NIN) verification.
+  Now the page and its actions are gated: a seller whose KYC is not VERIFIED is
+  redirected to the verification page with a clear message. One shared check
+  (`redirectIfKycNotVerified`) runs at the top of all three handlers — the page
+  view, the resolve step, and the confirm step — so a direct POST can't slip past
+  the page gate. It mirrors the existing KYC-redirect pattern used for accepting an
+  invite, and composes with the explainer panel: an unverified seller is sent to
+  KYC first; a verified seller without a payout account sees the explainer; a
+  verified seller with one sees their account. Controller-only, no migration, suite
+    218. Just before it, the Payout Account page now explains itself to sellers who
+         haven't set up payout, and its fee wording was corrected
+         (`feature/payout-account-explainer`) — a seller landing on the Payout Account
   page (often sent there by the accept gate) now sees a clear panel explaining why
   a verified payout account is required, what to do, and what happens after, with a
   "Verify account now" button that jumps to the form. The panel shows only to
@@ -624,6 +635,44 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## KYC gate on the Payout Account page — COMPLETE + MERGED
+
+**What & why.** A seller could open the Payout Account page and start adding a bank
+account before completing identity (BVN/NIN) verification. Payout setup should come
+after identity is confirmed — you shouldn't be registering where money goes before
+we know who you are. This gates the page and its actions to KYC-verified sellers.
+
+**One shared check, all three handlers.** `BankAccountController` has three
+handlers: the page view (GET), the resolve step (POST /resolve), and the confirm
+step (POST /confirm). A single private helper, `redirectIfKycNotVerified`, runs at
+the top of each: if the seller's `kycStatus != VERIFIED` it returns a redirect to
+the verification page (`/kyc/submit`) with a clear message, otherwise null and the
+handler proceeds. Gating all three — not just the page view — matters because a
+direct POST to resolve or confirm would otherwise slip past a view-only gate. The
+class was already role-gated (`@PreAuthorize hasRole SELLER`); this adds the
+identity gate on top.
+
+**Mirrors the invite pattern.** This is the same shape as the existing
+`InviteController` KYC redirect (unverified accepter → friendly redirect to
+`/kyc/submit`), so the two places that need a verified identity behave the same way.
+
+**Composes with the explainer panel.** The three seller states now resolve cleanly:
+an unverified seller is redirected to KYC first (never reaches the page); a verified
+seller without a payout account sees the explainer panel (from the previous branch);
+a verified seller with a payout account sees their saved account. Each seller sees
+exactly the one thing that applies to them.
+
+**Test (suite 217 → 218, +1).** In `WebSecurityAccessTest` (the web-layer security
+suite, real JWT through the full chain): a SELLER whose KYC is `NOT_SUBMITTED` is
+redirected from `/seller/bank-account` to `/kyc/submit` — the role check passes but
+the identity gate turns them away. The test cleans up its own committed user in a
+`finally` (the file isn't `@Transactional`), and a revert-proof (disabling the gate)
+reds exactly this test — with the page returning 200 instead of the redirect —
+proving the test depends on the gate.
+
+**No migration.** Controller-only — one helper and a check at the top of each
+handler. No schema change.
 
 ## Payout account page explainer + fee-line fix — COMPLETE + MERGED
 

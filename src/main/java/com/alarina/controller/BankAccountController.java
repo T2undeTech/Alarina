@@ -2,6 +2,7 @@ package com.alarina.controller;
 
 import com.alarina.model.entity.Payout;
 import com.alarina.model.entity.User;
+import com.alarina.model.enums.KycStatus;
 import com.alarina.model.enums.PayoutStatus;
 import com.alarina.repository.PayoutRepository;
 import com.alarina.repository.UserRepository;
@@ -59,10 +60,32 @@ public class BankAccountController {
         this.payoutRepository = payoutRepository;
     }
 
+    /**
+     * KYC gate: a seller must have completed identity (BVN/NIN) verification
+     * before they can view or manage a payout account. Returns a redirect to the
+     * verification page (with a clear message) when KYC is not VERIFIED, or null
+     * when the seller may proceed. Each handler calls this at the top. The class
+     * is already role-gated (@PreAuthorize hasRole SELLER); this adds the identity
+     * gate, mirroring the InviteController KYC-redirect pattern.
+     */
+    private String redirectIfKycNotVerified(User seller, RedirectAttributes flash) {
+        if (seller.getKycStatus() != KycStatus.VERIFIED) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please complete your identity verification before setting up a payout account.");
+            return "redirect:/kyc/submit";
+        }
+        return null;
+    }
+
     /** Step 1: the setup form + the current saved account (masked), if any. */
     @GetMapping
-    public String bankAccountForm(@AuthenticationPrincipal UserPrincipal principal, Model model) {
+    public String bankAccountForm(@AuthenticationPrincipal UserPrincipal principal, Model model,
+                                  RedirectAttributes flash) {
         User seller = principal.getUser();
+        String kycRedirect = redirectIfKycNotVerified(seller, flash);
+        if (kycRedirect != null) {
+            return kycRedirect;
+        }
         model.addAttribute("banks", paystackService.listBanks());
         model.addAttribute("currentBankName", seller.getBankAccountName());
         model.addAttribute("currentBankCode", seller.getBankCode());
@@ -78,6 +101,10 @@ public class BankAccountController {
                                  @RequestParam("bankCode") String bankCode,
                                  RedirectAttributes flash,
                                  Model model) {
+        String kycRedirect = redirectIfKycNotVerified(principal.getUser(), flash);
+        if (kycRedirect != null) {
+            return kycRedirect;
+        }
         if (accountNumber == null || accountNumber.isBlank()
                 || bankCode == null || bankCode.isBlank()) {
             flash.addFlashAttribute("errorMessage",
@@ -117,6 +144,10 @@ public class BankAccountController {
                                  @RequestParam("bankCode") String bankCode,
                                  @RequestParam("confirmedName") String confirmedName,
                                  RedirectAttributes flash) {
+        String kycRedirect = redirectIfKycNotVerified(principal.getUser(), flash);
+        if (kycRedirect != null) {
+            return kycRedirect;
+        }
         String acct = accountNumber == null ? "" : accountNumber.trim();
         String code = bankCode == null ? "" : bankCode.trim();
         if (acct.isBlank() || code.isBlank() || confirmedName == null || confirmedName.isBlank()) {
