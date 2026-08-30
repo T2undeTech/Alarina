@@ -27,7 +27,19 @@ codebase; where they disagree with the code, the code wins.
   to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
   and +2348012345678 are treated as the one number they are, at every write and
   lookup site. Suite 185.
-- **Last completed:** sellers must have a verified payout account before they can
+- **Last completed:** the Payout Account page now explains itself to sellers who
+  haven't set up payout, and its fee wording was corrected
+  (`feature/payout-account-explainer`) — a seller landing on the Payout Account
+  page (often sent there by the accept gate) now sees a clear panel explaining why
+  a verified payout account is required, what to do, and what happens after, with a
+  "Verify account now" button that jumps to the form. The panel shows only to
+  sellers who don't yet have a payout account and is hidden for those who do. Same
+  change fixed two stale fee lines on that page: they said the payout is the sale
+  amount "minus the 1% platform fee," which is no longer true — the seller settles
+  the platform fee upfront before dispatch, so the full sale amount is paid out and
+  nothing is taken at payout. Template-only (the page already knew whether the
+  seller had an account), no migration, suite unchanged at 217. Just before it,
+  sellers must have a verified payout account before they can
   accept (`feature/seller-payout-gate`) — a seller could accept a transaction
   (and become the party money is eventually released to) with no bank account set
   up; the payout was only caught later by the hold-and-release safety net. Now the
@@ -612,6 +624,48 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Payout account page explainer + fee-line fix — COMPLETE + MERGED
+
+**What & why.** After the seller payout gate shipped, a seller with no payout
+account gets redirected to the Payout Account page — but that page only showed a
+one-line flash and jumped straight to the bank form, with no real explanation of
+why they need to link a bank account. Bank/payout setup deserves more than one
+line, so the page now carries a full explanation for sellers who haven't set up
+payout yet. The same change corrected the page's fee wording, which had gone
+stale.
+
+**The explanation panel.** A panel on `bank-account.html`, shown only to a seller
+without a payout account (`th:unless="${hasRecipient}"` — the page already receives
+`hasRecipient = paystackRecipientCode != null` from the controller, so no controller
+change was needed). It explains why a verified payout account is required (escrow
+holds the buyer's payment and releases it to the seller on completion, so a
+confirmed destination must exist; and the seller can't accept a transaction until
+it's set up), what to do (three numbered steps: choose bank + enter account number,
+Verify, confirm the resolved name), and what happens after (accept transactions
+right away; the full sale amount is paid out). A "Verify account now" call-to-action
+links to the bank form below. It is a panel, not a modal, deliberately — an
+always-visible explanation above the form, with no popup to dismiss on every visit.
+A seller who already has an account doesn't see the panel (they came to change their
+account, not to be told why).
+
+**Fee wording corrected (two lines, same page).** Both the new panel and the
+pre-existing "Your payout account" card said the payout is the sale amount "minus
+the 1% platform fee." That is no longer how the fee works: the seller settles the
+platform fee upfront before dispatch, so the full sale amount is paid out and
+nothing is deducted at payout. Both lines now say the full amount is paid out and
+explain that the fee is settled upfront before dispatch.
+
+**Scope.** Template-only — one file (`bank-account.html`), no controller/service
+change, no migration, no new tests (a display/content change; the funded/unfunded
+distinction was already a model attribute). Suite unchanged at 217.
+
+**Known follow-up (logged, not done here).** The stale "minus 1% platform fee"
+wording (or the older fee model generally) may appear elsewhere — other templates,
+notifications, or the thesis docs — from before the upfront-fee change. This branch
+fixed only the two instances on the Payout Account page; an app-wide sweep for any
+other "1% deducted from payout" claims is worth doing as its own small task so the
+whole app describes the fee model consistently.
 
 ## Seller payout gate — COMPLETE + MERGED
 
