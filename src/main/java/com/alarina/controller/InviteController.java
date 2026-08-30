@@ -117,6 +117,16 @@ public class InviteController {
                     "Please complete KYC verification before accepting a transaction invite.");
             return "redirect:/kyc/submit";
         }
+        // Payout gate (friendly pre-flight): an accepter becomes the seller of the
+        // materialised transaction, so they need a verified payout account first.
+        // Mirror the KYC redirect — the service (acceptTransaction, reached via
+        // acceptInvite) remains the real guard behind this.
+        if (accepter.getPaystackRecipientCode() == null) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please set up your payout account before accepting a transaction invite. "
+                            + "Add and verify your bank account, then try again.");
+            return "redirect:/seller/bank-account";
+        }
         try {
             Transaction tx = inviteService.acceptInvite(
                     token, accepter, Boolean.TRUE.equals(dispatchConsent));

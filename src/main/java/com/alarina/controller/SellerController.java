@@ -378,6 +378,16 @@ public class SellerController {
                                     @PathVariable Long id,
                                     RedirectAttributes flash) {
         User seller = principal.getUser();
+        // Payout gate (friendly pre-flight): send a seller with no verified payout
+        // account to the Payout Account page instead of surfacing the service's
+        // raw error. The service (acceptTransaction) remains the real guard behind
+        // this — this only improves the message and destination.
+        if (seller.getPaystackRecipientCode() == null) {
+            flash.addFlashAttribute("errorMessage",
+                    "Please set up your payout account before accepting a transaction. "
+                            + "Add and verify your bank account below, then try again.");
+            return "redirect:/seller/bank-account";
+        }
         try {
             transactionService.acceptTransaction(id, seller);
             flash.addFlashAttribute("successMessage",

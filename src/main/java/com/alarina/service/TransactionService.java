@@ -350,6 +350,20 @@ public class TransactionService {
                     "You must consent to Local Dispatch before accepting this transaction.");
         }
 
+        // Payout gate: a seller must have a verified payout account (a Paystack
+        // transfer-recipient code, created only after they resolve and confirm
+        // their bank account) before they can accept — so there is a valid payout
+        // destination in place before the deal progresses. This is the real gate;
+        // the controllers pre-empt it with a friendly redirect to the Payout
+        // Account page, and the invite-accept path inherits it by delegation.
+        // Placed after the authorization and state checks so it never reveals a
+        // seller's payout state to anyone but the seller, on an acceptable deal.
+        if (accepter.getPaystackRecipientCode() == null) {
+            throw new InvalidStateException(
+                    "You must set up your payout account before you can accept a transaction. "
+                            + "Add and verify your bank account, then try again.");
+        }
+
         tx.setStatus(TransactionStatus.ACCEPTED);
         tx.setAcceptedAt(Instant.now());
         Transaction saved = transactionRepository.save(tx);
