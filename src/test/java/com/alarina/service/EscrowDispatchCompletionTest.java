@@ -243,8 +243,8 @@ class EscrowDispatchCompletionTest {
         EntityValidationException ex = assertThrows(EntityValidationException.class,
                 () -> escrowEngineService.confirmDispatch(
                         b.getId(), seller, emptyDispatchDetails(), TRACKING, "GIG"),
-                "a tracking number already linked to another transaction must be refused");
-        assertEquals("This tracking number is already linked to another transaction.",
+                "a tracking number already linked to another shipment must be refused");
+        assertEquals("This tracking number is already linked to another shipment.",
                 ex.getMessage(),
                 "the seller must be told the number is already in use");
     }

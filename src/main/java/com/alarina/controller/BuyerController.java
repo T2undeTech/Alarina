@@ -1006,11 +1006,12 @@ public class BuyerController {
                              @RequestParam("carrierName") String carrierName,
                              @RequestParam("carrierPhone") String carrierPhone,
                              @RequestParam(value = "cost", required = false) BigDecimal cost,
-                             @RequestParam(value = "vehicleReg", required = false) String vehicleReg,
+                             @RequestParam(value = "vehicleReg", required = false) String vehicleReg,                             @RequestParam(value = "trackingNumber", required = false) String trackingNumber,
+                             @RequestParam(value = "senderPhone", required = false) String senderPhone,
                              RedirectAttributes flash) {
         User buyer = principal.getUser();
         try {
-            returnService.markShipped(returnId, buyer, carrierName, carrierPhone, cost, vehicleReg);
+            returnService.markShipped(returnId, buyer, carrierName, carrierPhone, cost, vehicleReg, trackingNumber, senderPhone);
             flash.addFlashAttribute("successMessage",
                     "Return marked as shipped for Transaction ID: " + id
                             + ". The seller will confirm receipt and your refund will be released.");

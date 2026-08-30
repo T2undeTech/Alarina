@@ -48,8 +48,21 @@ public class ReturnLogistics {
     private String carrierName;
 
     /** Contact phone for the carrier. */
-    @Column(nullable = false, length = 20)
+    // Nullable: only Local Dispatch (rider) and legacy/NONE returns record a
+    // carrier phone. Standard Courier returns record the sender's phone instead
+    // (senderPhone below), so a courier return leaves this null — hence the
+    // NOT NULL relaxation (migration #8 does the same on the live column).
+    @Column(length = 20)
     private String carrierPhone;
+
+    /**
+     * Sender's (buyer's) contact phone for a Standard Courier return — the
+     * courier leg's analogue of the rider phone. Nullable: only Standard Courier
+     * returns record it; Local Dispatch and legacy/NONE returns use carrierPhone
+     * (the rider's phone) instead.
+     */
+    @Column(name = "sender_phone", length = 20)
+    private String senderPhone;
 
     /**
      * Vehicle registration of the dispatch rider / bus, for a Local Dispatch
@@ -59,6 +72,16 @@ public class ReturnLogistics {
      */
     @Column(name = "vehicle_reg", length = 20)
     private String vehicleReg;
+
+    /**
+     * Courier tracking number for a Standard Courier return — the return-leg
+     * analogue of the forward tracking number. Nullable: Local Dispatch returns
+     * use a collection code instead, so they carry no tracking number. Normalised
+     * (trimmed + uppercased) and kept globally unique across forward and return
+     * shipments by TrackingNumberService.
+     */
+    @Column(name = "tracking_number", length = 30)
+    private String trackingNumber;
 
     /** Agreed cost of the return trip, in Nigerian Naira. */
     @Column(nullable = false, precision = 15, scale = 2)
@@ -106,8 +129,14 @@ public class ReturnLogistics {
     public String getCarrierPhone() { return carrierPhone; }
     public void setCarrierPhone(String carrierPhone) { this.carrierPhone = carrierPhone; }
 
+    public String getSenderPhone() { return senderPhone; }
+    public void setSenderPhone(String senderPhone) { this.senderPhone = senderPhone; }
+
     public String getVehicleReg() { return vehicleReg; }
     public void setVehicleReg(String vehicleReg) { this.vehicleReg = vehicleReg; }
+
+    public String getTrackingNumber() { return trackingNumber; }
+    public void setTrackingNumber(String trackingNumber) { this.trackingNumber = trackingNumber; }
 
     public BigDecimal getCost() { return cost; }
     public void setCost(BigDecimal cost) { this.cost = cost; }
