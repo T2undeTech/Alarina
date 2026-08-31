@@ -18,10 +18,33 @@
         </p>
     </div>
 
-    <!-- KYC banner: shows for NOT_SUBMITTED and REJECTED, hidden for PENDING and VERIFIED -->
-    <div th:replace="~{common/kyc-banner :: kyc-banner(${user})}"></div>
+<!-- KYC banner: shows for NOT_SUBMITTED and REJECTED, hidden for PENDING and VERIFIED -->
+<div th:replace="~{common/kyc-banner :: kyc-banner(${user})}"></div>
 
-    <!-- Action-required strip: surfaces buyer-initiated transactions awaiting the seller's response -->
+<!-- Payout-account prompt: shown to a seller who has finished identity
+     verification (VERIFIED) but has not yet linked a payout account. This is
+     the next setup step after KYC, surfaced proactively so the seller sets up
+     payout before a transaction arrives (they can't accept one without it).
+     Hidden once a payout account exists, and never shown before KYC is done
+     (the KYC banner covers that case first; a PENDING seller sees neither, by
+     the KYC fragment's stays-clean-during-review decision). Blue, to read as a
+     next-step prompt distinct from the gold/red KYC banners and the amber
+     action strip. -->
+<div th:if="${user.kycStatus.name() == 'VERIFIED' and user.paystackRecipientCode == null}"
+     class="alert alert-info d-flex align-items-center gap-3 mb-4">
+    <i class="bi bi-bank fs-4"></i>
+    <div>
+        <strong>Link Your Payout Account</strong>
+        <p class="mb-0 small">
+            You're verified. The last step before you can sell is to
+            <a th:href="@{/seller/bank-account}" class="fw-bold">link your payout account</a>.
+            Set up and verify your bank account so you're ready to accept transactions
+            and receive your payout when a sale is completed.
+        </p>
+    </div>
+</div>
+
+<!-- Action-required strip: surfaces buyer-initiated transactions awaiting the seller's response -->
     <div th:if="${pendingAcceptanceCount > 0}"
          class="alert alert-warning d-flex align-items-center gap-3 mb-4">
         <i class="bi bi-bell-fill fs-4"></i>
