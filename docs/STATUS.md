@@ -27,7 +27,17 @@ codebase; where they disagree with the code, the code wins.
   to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
   and +2348012345678 are treated as the one number they are, at every write and
   lookup site. Suite 185.
-- **Last completed:** only KYC-verified sellers can reach the Payout Account page
+- **Last completed:** the seller dashboard now nudges verified sellers to link a
+  payout account (`feature/dashboard-payout-prompt`) — a seller might not know they
+  need a payout account until a transaction arrives and the accept gate stops them.
+  Now, once a seller finishes identity verification, their dashboard shows a prompt
+  to link a payout account (a blue banner, distinct from the KYC banners) that links
+  to the Payout Account page. It shows only to a verified seller who hasn't set up
+  payout yet, and disappears once they have — so a seller sets up payout before a
+  transaction needs it, not after being blocked. This completes the seller's setup
+  journey: sign up, verify identity, link payout, ready to accept. Template-only, no
+  migration, suite 218. Just before it, only KYC-verified sellers can reach the
+  Payout Account page
   (`feature/payout-page-kyc-gate`) — a seller could open the Payout Account page
   and try to add a bank account before completing identity (BVN/NIN) verification.
   Now the page and its actions are gated: a seller whose KYC is not VERIFIED is
@@ -635,6 +645,47 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Dashboard payout prompt — COMPLETE + MERGED
+
+**What & why.** A seller might not learn they need a payout account until a
+transaction arrives and the accept gate stops them — a poor first experience. This
+surfaces the requirement proactively: once a seller has finished identity
+verification, their dashboard prompts them to link a payout account, so they can set
+it up before it's needed rather than being blocked mid-flow.
+
+**When it shows.** A banner on the seller dashboard, shown only to a seller who is
+KYC-verified AND has no payout account yet
+(`th:if="${user.kycStatus.name() == 'VERIFIED' and user.paystackRecipientCode == null}"`).
+It links to the Payout Account page. It disappears once the seller has a payout
+account, and it never shows before KYC is done — the sequencing is clean:
+- Not verified (NOT_SUBMITTED / REJECTED): the KYC banner shows; the payout prompt
+  does not (its VERIFIED condition is false).
+- Verified, no payout account: the payout prompt shows (the KYC banner renders
+  nothing for VERIFIED).
+- Verified, with a payout account: neither shows.
+- PENDING (under review): neither shows, inherited from the KYC fragment's
+  stays-clean-during-review decision.
+
+**Placement and colour.** The prompt sits right after the KYC banner on the
+dashboard, so it reads as the next step after verification. It uses Bootstrap's blue
+`alert alert-info` — deliberately distinct from the gold and red KYC banners and the
+amber action-required strip, so it reads as a helpful next step, not a problem.
+
+**Seller-only by construction.** The buyer and seller dashboards are separate
+templates; the prompt is in the seller dashboard only, so a buyer never sees it — no
+role branch needed.
+
+**Completes the seller setup journey.** With this, a new seller's path surfaces each
+step exactly when it's next: sign up → "verify your identity" (KYC banner) → verify →
+"link your payout account" (this prompt) → set up payout → ready to accept. The
+earlier accept gate remains the real enforcement; this prompt just means a
+well-behaved seller reaches it already set up.
+
+**Scope.** Template-only — one file (`seller/dashboard.html`). The dashboard already
+receives `user`, and `kycStatus` / `paystackRecipientCode` are entity getters, so no
+controller change. No migration, no new tests (a display change). Suite unchanged at
+218.
 
 ## KYC gate on the Payout Account page — COMPLETE + MERGED
 
