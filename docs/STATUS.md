@@ -27,7 +27,18 @@ codebase; where they disagree with the code, the code wins.
   to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
   and +2348012345678 are treated as the one number they are, at every write and
   lookup site. Suite 185.
-- **Last completed:** the seller dashboard now nudges verified sellers to link a
+- **Last completed:** sellers now see a disabled dispatch preview before they've paid
+  the platform fee (`feature/dispatch-button-hint`) — from user acceptance testing, a
+  seller reported hunting for the dispatch button before paying the platform fee,
+  because the whole Dispatch card only appears after the fee is paid, so pre-fee there
+  was nothing on screen to show that dispatch was the blocked next step. Now the "Pay
+  your platform fee" card shows a visible-but-disabled "Mark as dispatched" button
+  beneath the Pay button, with a hover note and a lock line explaining that paying the
+  fee unlocks dispatch. The tooltip sits on a wrapping span, not the button itself,
+  because disabled buttons don't fire hover events — the same pattern the buyer
+  dashboard uses for its KYC-gated New Transaction button. It's a hint, not a guard:
+  the server-side fee gate remains the real enforcement. Template-only, no migration,
+  suite 218. Just before it, the seller dashboard now nudges verified sellers to link a
   payout account (`feature/dashboard-payout-prompt`) — a seller might not know they
   need a payout account until a transaction arrives and the accept gate stops them.
   Now, once a seller finishes identity verification, their dashboard shows a prompt
@@ -645,6 +656,43 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## Dispatch button hint (UAT) — COMPLETE + MERGED
+
+**Where this came from.** User acceptance testing. A seller participant — a phone
+vendor — completed every task but reported that when he needed to dispatch, he went
+looking for the dispatch button before paying the platform fee and couldn't find it.
+This was accurate: the "Pay your platform fee" card and the "Dispatch" card are
+mutually exclusive on `sellerPlatformFeePaid`, so before the fee is paid the Dispatch
+card is absent entirely — not hidden-and-greyed, simply not on the page — leaving the
+seller with no on-screen sign that dispatch was the blocked next step.
+
+**The fix.** Inside the "Pay your platform fee" card, beneath the Pay button, a
+visible-but-disabled "Mark as dispatched" button now previews the next step. A hover
+note ("Pay your platform fee above to unlock dispatch") and a lock line beneath it
+explain why it's disabled and what unlocks it. Once the fee is paid, the whole Pay-fee
+card (preview included) is replaced by the real Dispatch card as before — so the
+working dispatch flow is untouched.
+
+**The span-wrap detail.** The tooltip sits on a `d-inline-block` span wrapping the
+button, not on the button itself, because disabled buttons don't fire hover events —
+a `title` on a disabled button would silently never show. This mirrors the existing
+pattern in the buyer dashboard, where the KYC-gated New Transaction button is a
+disabled button wrapped in a span carrying the tooltip. The lock line underneath
+carries the same message where there is no hover (mobile).
+
+**Hint, not guard.** This is a usability cue only. The real enforcement stays on the
+server: `confirmDispatch` refuses to dispatch until the platform fee is paid,
+regardless of what the UI shows. The button is a static `type="button"` with no form
+behind it — it cannot submit anything even if enabled.
+
+**Scope.** Template-only — one file (`seller/transaction-detail.html`). The preview
+sits inside the already-gated Pay-fee card, so it inherits that card's conditions
+(PAID, viewer is the seller, no active dispute, no pending cancellation, fee unpaid)
+with no new logic. No controller change, no migration, no new tests. Suite unchanged
+at 218. Verified with two visual checks: a pre-fee seller sees the Pay button plus the
+disabled preview with a working hover note; a post-fee seller sees the real Dispatch
+card with no preview.
 
 ## Dashboard payout prompt — COMPLETE + MERGED
 
