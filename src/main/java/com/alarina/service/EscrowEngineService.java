@@ -769,6 +769,7 @@ public class EscrowEngineService {
         // shipped has no confirmed platform fee and must pay it before dispatching
         // — dispatch hasn't happened yet, so the new model's line (fee due at
         // dispatch) applies. Ruled (a), no grandfathering.
+
         if (!hasConfirmedSellerPlatformFee(tx)) {
             throw new InvalidStateException(
                     "You must pay the platform platform fee before you can dispatch this "

@@ -1047,7 +1047,7 @@ public class SellerController {
             returnService.acceptProposedFee(returnId, principal.getUser());
             flash.addFlashAttribute("successMessage",
                     "Return fee accepted for Transaction ID: " + id
-                            + ". It is now locked — transfer it to the buyer, then mark it sent.");
+                            + ". It is now locked, transfer it to the buyer, then mark it sent.");
         } catch (EntityValidationException | InvalidStateException | AccessDeniedException e) {
             flash.addFlashAttribute("errorMessage", e.getMessage());
         }
