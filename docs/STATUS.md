@@ -27,7 +27,20 @@ codebase; where they disagree with the code, the code wins.
   to one canonical E.164 form (`fix/phone-number-normalisation`) — so 08012345678
   and +2348012345678 are treated as the one number they are, at every write and
   lookup site. Suite 185.
-- **Last completed:** sellers now see a disabled dispatch preview before they've paid
+- **Last completed:** the WebSocket foundation is in — a secured real-time pipe that
+  status updates (next) and support chat (later) will both ride
+  (`feature/websocket-foundation`) — this is infrastructure, not a user-facing feature
+  yet. It adds a single `/ws` endpoint that a logged-in browser connects to, so the
+  server can push updates to a user without the page reloading. The handshake is
+  authenticated by the existing security chain (the same `alarina_jwt` cookie and full
+  JWT validation, including the token-version revocation check), and it's locked to the
+  app's own origin as the defence against cross-site socket hijacking. Messages are
+  delivered to per-user queues, so one user can never receive another's data — proven
+  by a two-browser test where each user received only their own message. For now the
+  socket is receive-only: an inbound guard blocks all client-to-server messages until
+  the chat stage needs them. No feature rides it yet; status updates come next on their
+  own branch. Suite 218. Just before it, sellers now see a disabled dispatch preview
+  before they've paid
   the platform fee (`feature/dispatch-button-hint`) — from user acceptance testing, a
   seller reported hunting for the dispatch button before paying the platform fee,
   because the whole Dispatch card only appears after the fee is paid, so pre-fee there
@@ -656,6 +669,78 @@ Existing data: tx 79 / return 33 / escrow 70 are left as-is as evidence — do n
 "repair" them by hand; the fix branch decides whether/how to reconcile already-stranded
 transactions.
 
+
+## WebSocket foundation (stage 1) — COMPLETE + MERGED
+
+**What this is.** A secured real-time pipe — infrastructure, not a user-facing feature.
+It's stage 1 of three: (1) this foundation, (2) auto-updating transaction status
+(the UAT finding — both testers wanted the page to refresh itself), (3) support chat
+(later). Status updates and chat both ride this same pipe, which is why it was built
+first and built to support two-way, user-addressed messaging even though stage 1 is
+receive-only.
+
+**The endpoint and how it authenticates.** A single STOMP endpoint at `/ws`. The
+handshake is an ordinary HTTP upgrade carrying the `alarina_jwt` cookie, so it lands in
+the `@Order(2)` web security chain (chain 1 scopes itself to `/api/**` and
+`/actuator/**`) and is authenticated by `JwtAuthenticationFilter` before the endpoint
+is reached — the same full validation as every other request, including the
+token-version revocation check. There is zero parallel auth code. Spring's default
+handshake handler binds the authenticated principal to the socket session, so
+`convertAndSendToUser` routes to the right person (verified: the socket principal's
+name is the user's email). The moderation filter also screens the handshake for free —
+suspended or deactivated users can't open a socket.
+
+**The security decisions.**
+- **Origin lock (Cross-Site WebSocket Hijacking defence):** the endpoint's allowed
+  origins are restricted to the app's own origin, read from the existing
+  `alarina.public-base-url` property (no new property, no hardcoding). Because cookie
+  auth means any site a logged-in user visits could try to open a socket, this origin
+  list is the load-bearing defence, not optional hardening.
+- **Per-user queues, not per-transaction topics:** messages route to per-user
+  destinations (`/user/queue/...`) via `convertAndSendToUser`. Cross-user leakage is
+  impossible by construction — Spring appends an unguessable session id to resolved
+  user destinations. We deliberately never register `/topic`, so broadcast/topic
+  routing cannot exist, only per-user delivery. Status updates (stage 2) will be two
+  targeted sends per change: one to the buyer, one to the seller.
+- **Receive-only for now:** an inbound channel interceptor restricts SUBSCRIBE to the
+  caller's own `/user/queue/` destinations (belt-and-braces on top of the unguessable
+  session id) and denies **all** SEND frames. The socket cannot carry client-to-server
+  messages until the chat stage enables them — at which point SEND-enablement and the
+  token-expiry-mid-connection re-decision (below) land together.
+- **Option B on CONNECT-CSRF:** Spring Security's messaging integration is NOT enabled
+  (so no CSRF token is required in the STOMP CONNECT frame, which would otherwise make
+  every connect fail); the inbound interceptor above is the explicit substitute.
+- **No SockJS:** native WebSocket only — modern browsers support it, and the fallback
+  transports would only widen the attack surface.
+
+**How it was verified.** A manual two-browser isolation gate (an automated
+authenticated-handshake test was judged not worth the harness complexity for a
+foundation gate). Three assertions, all passed: user A received A's own message; user B
+received B's own message (the positive control — proving B's subscription actually
+works, so the next assertion isn't hollow); and when A sent repeatedly, B received
+none of A's. Per-user isolation proven. The dev-only echo harness used to run the gate
+(a controller plus a test page) was deleted in-branch before merge — since this project
+has no dev profile, delete-in-branch was its sole control, and the post-deletion
+compile confirmed nothing real depended on it.
+
+**On record for later.**
+- **Socket-outlives-token:** a socket may keep receiving past token expiry until it
+  disconnects. Accepted for stages 1-3, because status pushes are the user's own
+  low-sensitivity data and every state-changing action still goes through HTTP auth.
+  This MUST be re-decided before chat ships: a compromised-account password change
+  (which bumps the token version) does not kill an already-open socket, which is
+  trivial for status residue but not for live support chat. The chat stage either
+  implements disconnect-on-version-bump or re-accepts this explicitly.
+- **CSP `connect-src`:** currently `Content-Security-Policy-Report-Only` (blocks
+  nothing), so the socket connects today. When CSP is enforced (Phase 8), the WebSocket
+  connection must be allowed in `connect-src` (`'self'` should cover same-origin
+  `wss:`, but verify per-browser).
+
+**Scope.** Two new files — `WebSocketConfig` (config) and
+`WebSocketSubscriptionInterceptor` (security) — plus two dependencies
+(`spring-boot-starter-websocket` and the `stomp__stompjs` WebJar for the client, self-
+hosted, never a CDN). No controller change to existing endpoints, no migration, no
+change to any existing test. Suite unchanged at 218.
 
 ## Dispatch button hint (UAT) — COMPLETE + MERGED
 
